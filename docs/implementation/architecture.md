@@ -2,6 +2,8 @@
 
 本页说明当前实现；操作步骤见[使用指南](../install/terminal-quickstart.md)，概念、实例、源码追踪和同类产品对比见[架构 Wiki](../architecture-guide.html)。当前工作和最近验证在 [progress.json](progress.json)，历史记录从 Git 和冻结证据读取。
 
+[高清架构总图](architecture-overview.svg)从一条 coding 指令开始，展开会话装配、模型和工具循环、权限与进程、Journal、插件交付及独立评测。打开 SVG 可放大各区域并沿图中的路径查看源码。
+
 ## 0. 定位与组合
 
 ForgeCode 是轻量、可扩展的 Python Agent Harness。Coding Agent 与终端是默认应用；Personal、Robot 等领域通过插件组合相同内核，各领域适配另行验证。基础 SDK 提供模型/工具循环、权限、上下文、会话、取消和 Journal，不依赖工作区、Node、CLI、YAML 或具体模型 SDK。

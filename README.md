@@ -98,7 +98,7 @@ Journal 是默认执行事实源，记录实际模型请求、思考、工具结
 | 目标 | 入口 |
 |---|---|
 | 使用 CLI、配置模型、开发插件和交付 Agent | [使用指南](docs/install/terminal-quickstart.md) |
-| 理解内部调用、阅读源码和比较同类方案 | [架构 Wiki](docs/architecture-guide.html) |
+| 从一条请求了解全项目，再沿源码深入 | [高清架构总图](docs/implementation/architecture-overview.svg)、[架构 Wiki](docs/architecture-guide.html) |
 | 运行 benchmark、查看成绩和导出轨迹 | [评测指南](benchmark/README.md) |
 | 维护内核与接口 | [当前架构](docs/implementation/architecture.md)、[开发约定](AGENTS.md) |
 | 查找维护文档与已验证范围 | [文档导航](docs/README.md)、[当前进展](docs/implementation/progress.json) |

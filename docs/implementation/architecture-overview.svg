@@ -1,0 +1,829 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2080" height="5952" viewBox="0 0 2080 5952" role="img" aria-labelledby="diagram-title diagram-description">
+  <title id="diagram-title">ForgeCode 架构全景</title>
+  <desc id="diagram-description">从终端与 Python API 出发，沿一个 coding 请求了解会话装配、模型回路、授权与工具执行、Journal、插件交付、独立评测和项目边界。各块标有仓库源码入口。</desc>
+  <defs>
+    <style>
+      text { font-family: "Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", SimHei, sans-serif; fill: #172d3c; }
+      .code, .source, .version { font-family: "Cascadia Mono", Consolas, "Liberation Mono", "Microsoft YaHei", monospace; }
+      .canvas { fill: #edf2f4; }
+      .banner { fill: #142d3d; }
+      .banner-rule { stroke: #416071; stroke-width: 2; }
+      .version { fill: #b9e3e2; font-size: 23px; font-weight: 700; letter-spacing: 1px; }
+      .hero { fill: #ffffff; font-size: 68px; font-weight: 700; }
+      .hero-body { fill: #e4eef2; font-size: 29px; }
+      .legend { fill: #e4eef2; font-size: 21px; }
+      .panel { fill: #ffffff; stroke: #d4e0e5; stroke-width: 2; }
+      .index-flow { fill: #245d79; }
+      .index-record { fill: #176a5d; }
+      .index-optional { fill: #634d86; }
+      .section-index { fill: #ffffff; font-size: 26px; font-weight: 700; }
+      .section-title { font-size: 39px; font-weight: 700; }
+      .section-lede { fill: #385466; font-size: 23px; }
+      .card-bg { stroke-width: 2; }
+      .blue { fill: #f1f7fa; stroke: #c8dbe5; }
+      .mint { fill: #eef8f4; stroke: #bcdcd3; }
+      .lavender { fill: #f6f2fa; stroke: #dcd0eb; }
+      .sand { fill: #fdf5e9; stroke: #e9d4b4; }
+      .trace { fill: #e6f1f4; stroke: #c8dbe5; stroke-width: 2; }
+      .trace-step { fill: #ffffff; stroke: #c8dbe5; stroke-width: 1.5; }
+      .card-title { font-size: 27px; font-weight: 700; }
+      .body { font-size: 21px; }
+      .small { font-size: 20px; }
+      .code { font-size: 21px; }
+      .source { fill: #145b74; font-size: 19px; }
+      .footer-link { fill: #145b74; font-size: 22px; font-weight: 700; }
+      a:hover text, a:focus text { text-decoration: underline; }
+      .wire { fill: none; stroke-width: 3.5; stroke-linejoin: round; stroke-linecap: round; }
+      .wire-label { fill: #2b5166; font-size: 20px; font-weight: 700; }
+      .wire-note { fill: #634d86; font-size: 20px; font-weight: 700; }
+      .flow { stroke: #245d79; }
+      .record { stroke: #176a5d; }
+      .optional { stroke: #6d5492; stroke-dasharray: 9 8; }
+      .legend-flow { stroke: #92cef0; }
+      .legend-record { stroke: #91dfc4; }
+      .legend-optional { stroke: #dfcafa; stroke-dasharray: 9 8; }
+      .footer-rule { stroke: #c7d9df; stroke-width: 2; }
+    </style>
+    <marker id="arrow-flow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M 1 1 L 11 6 L 1 11 Z" fill="#245d79"/>
+    </marker>
+    <marker id="arrow-record" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M 1 1 L 11 6 L 1 11 Z" fill="#176a5d"/>
+    </marker>
+    <marker id="arrow-optional" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M 1 1 L 11 6 L 1 11 Z" fill="#6d5492"/>
+    </marker>
+    <marker id="arrow-legend-flow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M 1 1 L 11 6 L 1 11 Z" fill="#92cef0"/>
+    </marker>
+    <marker id="arrow-legend-record" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M 1 1 L 11 6 L 1 11 Z" fill="#91dfc4"/>
+    </marker>
+    <marker id="arrow-legend-optional" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M 1 1 L 11 6 L 1 11 Z" fill="#dfcafa"/>
+    </marker>
+  </defs>
+
+  <rect class="canvas" width="2080" height="5952"/>
+  <g id="intro">
+    <rect class="banner" x="0" y="0" width="2080" height="285"/>
+    <text class="version" x="96" y="55">ForgeCode 1.0.0  /  Python 3.12+</text>
+    <text class="hero" x="92" y="135">ForgeCode 架构全景</text>
+    <text class="hero-body" x="96" y="184">ForgeCode 是轻量、可组合的 Python Agent Harness。它让模型调用受控工具，保存会话，并把执行事实交给调用者验证。</text>
+    <path class="banner-rule" d="M 96 207 H 1984"/>
+    <path class="wire legend-flow" d="M 98 249 H 170" marker-end="url(#arrow-legend-flow)"/>
+    <text class="legend" x="187" y="256">调用与结果回传</text>
+    <path class="wire legend-record" d="M 492 249 H 564" marker-end="url(#arrow-legend-record)"/>
+    <text class="legend" x="581" y="256">写入或读取运行事实</text>
+    <path class="wire legend-optional" d="M 936 249 H 1008" marker-end="url(#arrow-legend-optional)"/>
+    <text class="legend" x="1025" y="256">显式启用的接入</text>
+    <text class="legend" x="1510" y="256">在 SVG 中点击路径查看源码</text>
+  </g>
+
+  <g id="overview" class="section">
+    <rect class="panel" x="64" y="310" width="1952" height="535" rx="24"/>
+    <rect class="index-flow" x="96" y="336" width="62" height="46" rx="10"/>
+    <text class="section-index" x="127" y="368" text-anchor="middle">01</text>
+    <text class="section-title" x="181" y="372">从指令到执行结果</text>
+    <text class="section-lede" x="96" y="409">先读这条链路，再向下查看接口与失败分支。终端是默认应用，SDK 与评测使用同一模型和工具循环。</text>
+    <path class="wire flow" d="M 550 536 H 571" marker-end="url(#arrow-flow)"/>
+    <path class="wire flow" d="M 1028 536 H 1049" marker-end="url(#arrow-flow)"/>
+    <path class="wire flow" d="M 1506 536 H 1527" marker-end="url(#arrow-flow)"/>
+    <g class="card">
+      <rect class="card-bg blue" x="96" y="428" width="454" height="220" rx="13"/>
+      <text class="card-title" x="120" y="470">使用入口</text>
+      <text class="body" x="120" y="505">终端 CLI 与 Python SDK</text>
+      <text class="body" x="120" y="532">飞书 Gateway 与兼容 RPC</text>
+      <text class="body" x="120" y="559">Harbor 公共评测与本地夹具</text>
+      <text class="body" x="120" y="586">指令、Agent 配置与运行参数</text>
+      <a href="../../forge/launch.py">
+        <text class="source" x="120" y="632">forge/launch.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg blue" x="574" y="428" width="454" height="220" rx="13"/>
+      <text class="card-title" x="598" y="470">会话装配</text>
+      <text class="code" x="598" y="505">open_runtime</text>
+      <text class="code" x="598" y="532">→ create_runtime</text>
+      <text class="body" x="598" y="559">创建或恢复 Conversation</text>
+      <text class="body" x="598" y="586">绑定工具、模型、权限与会话记录</text>
+      <a href="../../forge/runtime/factory.py">
+        <text class="source" x="598" y="632">forge/runtime/factory.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg blue" x="1052" y="428" width="454" height="220" rx="13"/>
+      <text class="card-title" x="1076" y="470">模型与工具回路</text>
+      <text class="body" x="1076" y="505">TurnRunner 构造并发出请求</text>
+      <text class="body" x="1076" y="532">模型流式返回正文或工具调用</text>
+      <text class="body" x="1076" y="559">ToolExecutor 校验与执行</text>
+      <text class="body" x="1076" y="586">工具结果追加到下一次模型输入</text>
+      <a href="../../forge/runtime/runner.py">
+        <text class="source" x="1076" y="632">forge/runtime/runner.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg mint" x="1530" y="428" width="454" height="220" rx="13"/>
+      <text class="card-title" x="1554" y="470">回答与运行记录</text>
+      <text class="body" x="1554" y="505">流事件 → 终端或 Python 调用方</text>
+      <text class="body" x="1554" y="532">TurnResult → 文本、状态和用量</text>
+      <text class="body" x="1554" y="559">Journal 事件日志 → 恢复与导出</text>
+      <text class="body" x="1554" y="586">独立验收见插件与评测流程</text>
+      <a href="../../forge/runtime/state.py">
+        <text class="source" x="1554" y="632">forge/runtime/state.py</text>
+      </a>
+    </g>
+    <rect class="trace" x="96" y="668" width="1888" height="149" rx="13"/>
+    <text class="card-title" x="120" y="708">示例请求 · 给计算器补一条回归测试并运行</text>
+    <path class="wire flow" d="M 469 760 H 490" marker-end="url(#arrow-flow)"/>
+    <path class="wire flow" d="M 842 760 H 863" marker-end="url(#arrow-flow)"/>
+    <path class="wire flow" d="M 1215 760 H 1236" marker-end="url(#arrow-flow)"/>
+    <path class="wire flow" d="M 1588 760 H 1609" marker-end="url(#arrow-flow)"/>
+    <rect class="trace-step" x="120" y="724" width="349" height="73" rx="9"/>
+    <text class="code" x="138" y="754">grep / read_file</text>
+    <text class="small" x="138" y="782">定位实现和已有测试</text>
+    <rect class="trace-step" x="493" y="724" width="349" height="73" rx="9"/>
+    <text class="code" x="511" y="754">apply_patch</text>
+    <text class="small" x="511" y="782">写入测试并观察改动</text>
+    <rect class="trace-step" x="866" y="724" width="349" height="73" rx="9"/>
+    <text class="code" x="884" y="754">verify</text>
+    <text class="small" x="884" y="782">运行测试并读取退出码</text>
+    <rect class="trace-step" x="1239" y="724" width="349" height="73" rx="9"/>
+    <text class="code" x="1257" y="754">ToolResult → 模型</text>
+    <text class="small" x="1257" y="782">根据输出决定修复或完成</text>
+    <rect class="trace-step" x="1612" y="724" width="349" height="73" rx="9"/>
+    <text class="code" x="1630" y="754">TurnResult</text>
+    <text class="small" x="1630" y="782">交付结论与本轮状态</text>
+  </g>
+
+  <g id="assembly" class="section">
+    <rect class="panel" x="64" y="869" width="1952" height="696" rx="24"/>
+    <rect class="index-flow" x="96" y="895" width="62" height="46" rx="10"/>
+    <text class="section-index" x="127" y="927" text-anchor="middle">02</text>
+    <text class="section-title" x="181" y="931">入口、配置与装配</text>
+    <text class="section-lede" x="96" y="968">会话工厂绑定模型、工具、运行边界与历史。ModelStartup 在装配失败时关闭模型客户端，成功后由 Conversation 持有。</text>
+    <g class="card">
+      <rect class="card-bg blue" x="96" y="987" width="454" height="164" rx="13"/>
+      <text class="card-title" x="120" y="1027">终端 CLI</text>
+      <text class="code" x="120" y="1060">forge.launch:main → Typer</text>
+      <text class="body" x="120" y="1088">流式渲染、Ctrl+C、继续与恢复</text>
+      <a href="../../forge/cli.py">
+        <text class="source" x="120" y="1135">forge/cli.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg blue" x="574" y="987" width="454" height="164" rx="13"/>
+      <text class="card-title" x="598" y="1027">Python SDK</text>
+      <text class="code" x="598" y="1060">HarnessSession.open</text>
+      <text class="body" x="598" y="1088">提供 stream、run、cancel、close</text>
+      <a href="../../forge/api.py">
+        <text class="source" x="598" y="1135">forge/api.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg lavender" x="1052" y="987" width="454" height="164" rx="13"/>
+      <text class="card-title" x="1076" y="1027">飞书 Gateway</text>
+      <text class="body" x="1076" y="1060">WebSocket 接收消息，按会话复用</text>
+      <text class="body" x="1076" y="1088">注入 create_session_runtime 工厂</text>
+      <a href="../../forge/channels/gateway.py">
+        <text class="source" x="1076" y="1135">forge/channels/gateway.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg lavender" x="1530" y="987" width="454" height="164" rx="13"/>
+      <text class="card-title" x="1554" y="1027">评测入口</text>
+      <text class="body" x="1554" y="1060">Harbor 作答进程调用 open_runtime</text>
+      <text class="body" x="1554" y="1088">本地夹具通过 HarnessSession 作答</text>
+      <a href="../../benchmark/harbor/run_forge.py">
+        <text class="source" x="1554" y="1135">benchmark/harbor/run_forge.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg blue" x="96" y="1167" width="612" height="189" rx="13"/>
+      <text class="card-title" x="120" y="1209">AgentDefinition · 可复用能力</text>
+      <text class="body" x="120" y="1240">base 选择 core 或 coding</text>
+      <text class="body" x="120" y="1268">tools、features、plugins 挑选能力</text>
+      <text class="body" x="120" y="1296">role_models、completion、context_options 配置行为</text>
+      <a href="../../forge/agents.py">
+        <text class="source" x="120" y="1340">forge/agents.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg blue" x="734" y="1167" width="612" height="189" rx="13"/>
+      <text class="card-title" x="758" y="1209">SessionOptions · 运行参数</text>
+      <text class="body" x="758" y="1240">root 与 data_root 分离工作区和会话数据</text>
+      <text class="body" x="758" y="1268">sandbox、approval、读写根决定执行边界</text>
+      <text class="body" x="758" y="1296">config、models、caller_deadline 可由调用方提供</text>
+      <a href="../../forge/api.py">
+        <text class="source" x="758" y="1340">forge/api.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg blue" x="1372" y="1167" width="612" height="189" rx="13"/>
+      <text class="card-title" x="1396" y="1209">RunProfile · 入口策略</text>
+      <text class="body" x="1396" y="1240">terminal / evaluation，意图路由默认关闭</text>
+      <text class="body" x="1396" y="1268">环境配置优先级为进程、项目 .env、用户 .env</text>
+      <text class="body" x="1396" y="1296">evaluation 停用机器上的权限规则、目录 Hooks 与 MCP</text>
+      <a href="../../forge/api.py">
+        <text class="source" x="1396" y="1340">forge/api.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg mint" x="96" y="1372" width="932" height="164" rx="13"/>
+      <text class="card-title" x="120" y="1412">core · 基础 SDK</text>
+      <text class="body" x="120" y="1445">同一模型循环、权限、上下文、Journal 与取消机制，可直接注册插件工具</text>
+      <text class="body" x="120" y="1473">以专用逻辑域存储会话，启动无须代码仓库及原生执行 Worker</text>
+      <a href="../../forge/api.py">
+        <text class="source" x="120" y="1520">forge/api.py  /  _open_core_runtime</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg blue" x="1052" y="1372" width="932" height="164" rx="13"/>
+      <text class="card-title" x="1076" y="1412">coding · 工作区能力组合</text>
+      <text class="body" x="1076" y="1445">features 可选 tasks、repository、skills、hooks、mcp、checkpoints</text>
+      <text class="body" x="1076" y="1473">普通默认是聚焦工具集。计划、检查点和严格完成检查按实际组合使用</text>
+      <a href="../../forge/runtime/factory.py">
+        <text class="source" x="1076" y="1520">forge/runtime/factory.py  /  create_runtime</text>
+      </a>
+    </g>
+  </g>
+
+  <g id="turn-loop" class="section">
+    <rect class="panel" x="64" y="1589" width="1952" height="900" rx="24"/>
+    <rect class="index-flow" x="96" y="1615" width="62" height="46" rx="10"/>
+    <text class="section-index" x="127" y="1647" text-anchor="middle">03</text>
+    <text class="section-title" x="181" y="1651">一次回合如何运行</text>
+    <text class="section-lede" x="96" y="1688">Conversation.stream 接收一条用户指令。TurnRunner 在同一回合中多次请求模型，直到完成、失败或取消。</text>
+    <path class="wire flow" d="M 550 1814 H 571" marker-end="url(#arrow-flow)"/>
+    <path class="wire flow" d="M 1028 1814 H 1049" marker-end="url(#arrow-flow)"/>
+    <path class="wire flow" d="M 1506 1814 H 1527" marker-end="url(#arrow-flow)"/>
+    <path class="wire flow" d="M 1757 1921 V 1958 H 1040 V 1997" marker-end="url(#arrow-flow)"/>
+    <path class="wire flow" d="M 1757 1958 V 1997" marker-end="url(#arrow-flow)"/>
+    <path class="wire flow" d="M 734 2100 H 720 V 1924" marker-end="url(#arrow-flow)"/>
+    <path class="wire flow" d="M 1346 2100 H 1369" marker-end="url(#arrow-flow)"/>
+    <text class="wire-label" x="749" y="1980">工具结果回到下一次请求</text>
+    <g class="card">
+      <rect class="card-bg blue" x="96" y="1707" width="454" height="214" rx="13"/>
+      <text class="card-title" x="120" y="1749">接收并登记指令</text>
+      <text class="code" x="120" y="1784">Conversation.stream</text>
+      <text class="body" x="120" y="1811">Journal 先记录回合与用户原文</text>
+      <text class="body" x="120" y="1838">steering 在请求边界消费</text>
+      <text class="body" x="120" y="1865">follow_up 等待下一回合</text>
+      <a href="../../forge/runtime/agent_loop.py">
+        <text class="source" x="120" y="1905">forge/runtime/agent_loop.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg blue" x="574" y="1707" width="454" height="214" rx="13"/>
+      <text class="card-title" x="598" y="1749">构造请求与快照</text>
+      <text class="body" x="598" y="1784">根据模型能力和权限筛选工具</text>
+      <text class="body" x="598" y="1811">加入运行信息、规则与历史窗口</text>
+      <text class="body" x="598" y="1838">上下文达到阈值时压缩</text>
+      <text class="body" x="598" y="1865">ObservedModelClient 记录输入快照</text>
+      <a href="../../forge/context/manager.py">
+        <text class="source" x="598" y="1905">forge/context/manager.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg blue" x="1052" y="1707" width="454" height="214" rx="13"/>
+      <text class="card-title" x="1076" y="1749">流式调用模型</text>
+      <text class="body" x="1076" y="1784">各适配器产出统一模型事件</text>
+      <text class="body" x="1076" y="1811">正文、思考与参数增量实时发出</text>
+      <text class="body" x="1076" y="1838">工具调用先暂存，并记录实际用量</text>
+      <text class="body" x="1076" y="1865">同一回合可执行多个模型请求</text>
+      <a href="../../forge/runtime/model_observation.py">
+        <text class="source" x="1076" y="1905">forge/runtime/model_observation.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg blue" x="1530" y="1707" width="454" height="214" rx="13"/>
+      <text class="card-title" x="1554" y="1749">检查完整响应</text>
+      <text class="body" x="1554" y="1784">按提供方协议拼接并验证结束状态</text>
+      <text class="body" x="1554" y="1811">校验工具名称和参数块完整性</text>
+      <text class="body" x="1554" y="1838">有效工具调用交给执行批次</text>
+      <text class="body" x="1554" y="1865">中断响应保留片段与执行状态</text>
+      <a href="../../forge/runtime/runner.py">
+        <text class="source" x="1554" y="1905">forge/runtime/runner.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg sand" x="96" y="2000" width="612" height="206" rx="13"/>
+      <text class="card-title" x="120" y="2042">调用方取消或到期</text>
+      <text class="body" x="120" y="2077">caller_deadline 可中止准备、模型与前台工具</text>
+      <text class="body" x="120" y="2104">用单调时钟判定到期，收尾本轮有限后台命令</text>
+      <text class="body" x="120" y="2131">记录 caller_deadline_exceeded，主动取消单独传播</text>
+      <text class="body" x="120" y="2158">执行事实与已知用量仍写入 Journal</text>
+      <a href="../../forge/runtime/deadline.py">
+        <text class="source" x="120" y="2190">forge/runtime/deadline.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg blue" x="734" y="2000" width="612" height="206" rx="13"/>
+      <text class="card-title" x="758" y="2042">有工具调用 · 批次执行</text>
+      <text class="body" x="758" y="2077">ToolCall → ToolExecutor → ToolResult</text>
+      <text class="body" x="758" y="2104">按调用顺序提交结果，覆盖普通失败与未派发调用</text>
+      <text class="body" x="758" y="2131">完成声明可结束本轮，其余结果反馈模型后继续</text>
+      <a href="../../forge/runtime/tool_batch.py">
+        <text class="source" x="758" y="2190">forge/runtime/tool_batch.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg blue" x="1372" y="2000" width="612" height="206" rx="13"/>
+      <text class="card-title" x="1396" y="2042">正文结束或工具提交 · 结算</text>
+      <text class="body" x="1396" y="2077">无工具的最终正文与 finish_task 导向统一终态</text>
+      <text class="body" x="1396" y="2104">有限后台命令仍运行时，等待或停止后再完成</text>
+      <text class="body" x="1396" y="2131">显式 strict 装配 TaskPolicy 与验收检查</text>
+      <text class="body" x="1396" y="2158">TurnResult 保存状态、原因、文本与已知用量</text>
+      <a href="../../forge/runtime/completion.py">
+        <text class="source" x="1396" y="2190">forge/runtime/completion.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg blue" x="96" y="2235" width="612" height="223" rx="13"/>
+      <text class="card-title" x="120" y="2277">上下文窗口与规则</text>
+      <text class="body" x="120" y="2309">默认窗口 262,144 tokens，单次输出上限 65,536</text>
+      <text class="body" x="120" y="2335">压缩预留 49,152 tokens，原始用户指令保留</text>
+      <text class="body" x="120" y="2361">工具结果超过 8,192 字符时裁剪摘要，原载荷留存</text>
+      <text class="body" x="120" y="2387">RepositoryContext 按路径加载 AGENTS.md / FORGE.md</text>
+      <text class="body" x="120" y="2413">新路径规则进入后续请求，再重试相应写入</text>
+      <a href="../../forge/context/compactor.py">
+        <text class="source" x="120" y="2442">forge/context/compactor.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg blue" x="734" y="2235" width="612" height="223" rx="13"/>
+      <text class="card-title" x="758" y="2277">模型适配与失败重试</text>
+      <text class="body" x="758" y="2309">ProviderRegistry 按需加载 Anthropic、Gemini</text>
+      <text class="body" x="758" y="2335">和 OpenAI Chat Completions / Responses</text>
+      <text class="body" x="758" y="2361">网络、限流等仅在语义输出前自动重试，默认最多 2 次</text>
+      <text class="body" x="758" y="2387">Retry-After 超 60 秒停止自动重试</text>
+      <text class="body" x="758" y="2413">同提供方同模型可续传，切换后使用可移植消息</text>
+      <a href="../../forge/runtime/model_registry.py">
+        <text class="source" x="758" y="2442">forge/runtime/model_registry.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg mint" x="1372" y="2235" width="612" height="223" rx="13"/>
+      <text class="card-title" x="1396" y="2277">模型用量与时间边界</text>
+      <text class="body" x="1396" y="2309">TurnState 按请求归集模型和工具次数及已知 token</text>
+      <text class="body" x="1396" y="2335">上下文估算用于裁剪，请求用量来自提供方</text>
+      <text class="body" x="1396" y="2361">工具退出、单次命令超时和评测期限各有记录</text>
+      <text class="body" x="1396" y="2387">Harness 按次记录用量，无累计调用或回合预算</text>
+      <text class="body" x="1396" y="2413">正文和事件可在回合运行期间由调用方实时消费</text>
+      <a href="../../forge/runtime/turn_state.py">
+        <text class="source" x="1396" y="2442">forge/runtime/turn_state.py</text>
+      </a>
+    </g>
+  </g>
+
+  <g id="tool-execution" class="section">
+    <rect class="panel" x="64" y="2513" width="1952" height="854" rx="24"/>
+    <rect class="index-flow" x="96" y="2539" width="62" height="46" rx="10"/>
+    <text class="section-index" x="127" y="2571" text-anchor="middle">04</text>
+    <text class="section-title" x="181" y="2575">工具、权限与执行边界</text>
+    <text class="section-lede" x="96" y="2612">内置工具、插件工具和 MCP 工具进入同一 ToolExecutor。该执行器负责校验参数、授权、派发以及过程记录。</text>
+    <path class="wire flow" d="M 708 2735 H 731" marker-end="url(#arrow-flow)"/>
+    <path class="wire flow" d="M 1346 2735 H 1369" marker-end="url(#arrow-flow)"/>
+    <g class="card">
+      <rect class="card-bg blue" x="96" y="2631" width="612" height="209" rx="13"/>
+      <text class="card-title" x="120" y="2673">prepare · 校验并授权</text>
+      <text class="body" x="120" y="2708">解析 ToolCall，验证 schema、路径、任务范围和文件版本</text>
+      <text class="body" x="120" y="2735">运行前置 Hook，并按 PermissionManager 判定授权</text>
+      <text class="body" x="120" y="2762">允许一次扩大权限时，为本次操作建立临时后端</text>
+      <text class="body" x="120" y="2789">新目录规则可使写入等待一次新的模型请求</text>
+      <a href="../../forge/runtime/executor.py">
+        <text class="source" x="120" y="2824">forge/runtime/executor.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg blue" x="734" y="2631" width="612" height="209" rx="13"/>
+      <text class="card-title" x="758" y="2673">dispatch · 运行工具体</text>
+      <text class="body" x="758" y="2708">在已选后端调用文件工具、命令、Git 或 verify</text>
+      <text class="body" x="758" y="2735">路径快照、实际写入与观察使用同一执行后端</text>
+      <text class="body" x="758" y="2762">MCP／Python 插件按注册的工具契约调用</text>
+      <text class="body" x="758" y="2789">后台命令进入 CommandJobs，启动回执表示受理</text>
+      <a href="../../forge/runtime/executor.py">
+        <text class="source" x="758" y="2824">forge/runtime/executor.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg mint" x="1372" y="2631" width="612" height="209" rx="13"/>
+      <text class="card-title" x="1396" y="2673">finish · 观察并结算</text>
+      <text class="body" x="1396" y="2708">采集返回值、写入副作用与工作区状态</text>
+      <text class="body" x="1396" y="2735">执行后置 Hook，记录结果、异常和清理事实</text>
+      <text class="body" x="1396" y="2762">普通 verify 记录命令退出码、输出、耗时和工作区状态</text>
+      <text class="body" x="1396" y="2789">严格验收接口可额外绑定验证证据与任务要求</text>
+      <a href="../../forge/tools/verify.py">
+        <text class="source" x="1396" y="2824">forge/tools/verify.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg blue" x="96" y="2866" width="612" height="222" rx="13"/>
+      <text class="card-title" x="120" y="2908">并发调度 · 工具体最多 10 个</text>
+      <text class="body" x="120" y="2940">max_parallel_tools 默认 10，可设 1 以串行运行</text>
+      <text class="body" x="120" y="2966">授权、前置 Hook 和结算保持模型顺序</text>
+      <text class="body" x="120" y="2992">安全声明允许并行，独占调用和读写分组设屏障</text>
+      <text class="body" x="120" y="3018">拒绝、取消或副作用不确定时停止补充调用</text>
+      <text class="body" x="120" y="3044">已启动调用继续有界结算，结果按模型顺序返回</text>
+      <a href="../../forge/runtime/tool_batch.py">
+        <text class="source" x="120" y="3072">forge/runtime/tool_batch.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg blue" x="734" y="2866" width="612" height="222" rx="13"/>
+      <text class="card-title" x="758" y="2908">写入协调 · 文件目标租约</text>
+      <text class="body" x="758" y="2940">根据规范路径、文件身份及缺失父目录识别冲突</text>
+      <text class="body" x="758" y="2966">同文件或别名串行，不同目标可并行</text>
+      <text class="body" x="758" y="2992">多文件补丁一次占用全部目标，直到写入观察完成</text>
+      <text class="body" x="758" y="3018">租约覆盖内置工具声明的目标</text>
+      <text class="body" x="758" y="3044">shell 内的文件写入由所运行程序自行管理</text>
+      <a href="../../forge/file_mutations.py">
+        <text class="source" x="758" y="3072">forge/file_mutations.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg blue" x="1372" y="2866" width="612" height="222" rx="13"/>
+      <text class="card-title" x="1396" y="2908">前台命令与后台作业</text>
+      <text class="body" x="1396" y="2940">run_command 可前台或 run_in_background</text>
+      <text class="body" x="1396" y="2966">前台与有限后台命令默认 120 秒</text>
+      <text class="body" x="1396" y="2992">job_output 按字符游标分页，可等待新输出或完成</text>
+      <text class="body" x="1396" y="3018">单次等待最多 3,600 秒，受调用方截止时间限制</text>
+      <text class="body" x="1396" y="3044">job_kill 限当前会话，确认停止后可以继续回合</text>
+      <a href="../../forge/runtime/jobs.py">
+        <text class="source" x="1396" y="3072">forge/runtime/jobs.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg sand" x="96" y="3111" width="612" height="223" rx="13"/>
+      <text class="card-title" x="120" y="3153">权限预设 · 模式与审批</text>
+      <text class="body" x="120" y="3185">默认 danger-full-access 对应宿主 full-access + never</text>
+      <text class="body" x="120" y="3211">显式 deny、任务范围、文件版本与工具策略仍生效</text>
+      <text class="body" x="120" y="3237">受限模式使用配置的提供方，初始化失败会返回错误</text>
+      <text class="body" x="120" y="3263">allow_once 仅作用于当前操作，临时后端随后关闭</text>
+      <text class="body" x="120" y="3289">空闲时才可切换，确认清理并持久化后发布</text>
+      <a href="../../forge/execution.py">
+        <text class="source" x="120" y="3318">forge/execution.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg sand" x="734" y="3111" width="612" height="223" rx="13"/>
+      <text class="card-title" x="758" y="3153">执行提供方 · 宿主、DSH、插件</text>
+      <text class="body" x="758" y="3185">宿主过滤凭据，保留任务 PATH、HOME 与临时目录</text>
+      <text class="body" x="758" y="3211">read-only / workspace-write 可选择 DSH 原生提供方</text>
+      <text class="body" x="758" y="3237">文件按实际目标检查，命令按需创建原生 runner</text>
+      <text class="body" x="758" y="3263">Windows 原生写限制需要相应 ACL／完整性标签权限</text>
+      <text class="body" x="758" y="3289">原生能力为 partial，完整强隔离的准入仍拒绝</text>
+      <a href="../../forge/sandbox/provider.py">
+        <text class="source" x="758" y="3318">forge/sandbox/provider.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg sand" x="1372" y="3111" width="612" height="223" rx="13"/>
+      <text class="card-title" x="1396" y="3153">进程所有权与服务寿命</text>
+      <text class="body" x="1396" y="3185">Windows Job / Linux subreaper 管理命令进程树</text>
+      <text class="body" x="1396" y="3211">超时或取消时回收子树，未知清理标记 indeterminate</text>
+      <text class="body" x="1396" y="3237">lifetime=session 无默认时限，可跨回合由会话管理</text>
+      <text class="body" x="1396" y="3263">Linux 评测可向 supervisor 移交身份匹配的服务</text>
+      <text class="body" x="1396" y="3289">确认进程停止后，仍须根据文件观察判断写入结果</text>
+      <a href="../../forge/workers.py">
+        <text class="source" x="1396" y="3318">forge/workers.py</text>
+      </a>
+    </g>
+  </g>
+
+  <g id="journal" class="section">
+    <rect class="panel" x="64" y="3391" width="1952" height="636" rx="24"/>
+    <rect class="index-record" x="96" y="3417" width="62" height="46" rx="10"/>
+    <text class="section-index" x="127" y="3449" text-anchor="middle">05</text>
+    <text class="section-title" x="181" y="3453">Journal 如何支撑恢复与诊断</text>
+    <text class="section-lede" x="96" y="3490">Journal 是 CLI 与 SDK 的默认运行事实源。恢复、诊断和轨迹导出读取同一条事件链。</text>
+    <path class="wire record" d="M 708 3612 H 731" marker-end="url(#arrow-record)"/>
+    <path class="wire record" d="M 1346 3612 H 1369" marker-end="url(#arrow-record)"/>
+    <path class="wire record" d="M 1040 3715 V 3743 H 402 V 3778" marker-end="url(#arrow-record)"/>
+    <path class="wire record" d="M 1040 3743 V 3778" marker-end="url(#arrow-record)"/>
+    <text class="wire-label" x="580" y="3769">读取 JSONL 与校验过的载荷</text>
+    <g class="card">
+      <rect class="card-bg mint" x="96" y="3509" width="612" height="206" rx="13"/>
+      <text class="card-title" x="120" y="3551">事件写入 · SessionJournal</text>
+      <text class="body" x="120" y="3586">用户输入、请求快照、流片段、审批、工具结果与终态</text>
+      <text class="body" x="120" y="3613">会话、回合、请求、工具调用和后台作业各有标识</text>
+      <text class="body" x="120" y="3640">流式诊断分批持久化，重要执行事实同步记录</text>
+      <text class="body" x="120" y="3667">终态、重试、取消和关闭时排空模型诊断缓冲</text>
+      <a href="../../forge/runtime/model_observation.py">
+        <text class="source" x="120" y="3699">forge/runtime/model_observation.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg mint" x="734" y="3509" width="612" height="206" rx="13"/>
+      <text class="card-title" x="758" y="3551">追加式 JSONL · SessionStore</text>
+      <text class="code" x="758" y="3586">data_root/projects/&lt;key&gt;/sessions/&lt;id&gt;.jsonl</text>
+      <text class="body" x="758" y="3613">数据根依次取 data_root、FORGE_DATA_DIR、~/.forge</text>
+      <text class="body" x="758" y="3640">sequence 与 parent_uuid 检查追加点，阻止分叉写入</text>
+      <text class="body" x="758" y="3667">每次持久化追加刷新文件并执行 fsync</text>
+      <a href="../../forge/sessions/store.py">
+        <text class="source" x="758" y="3699">forge/sessions/store.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg mint" x="1372" y="3509" width="612" height="206" rx="13"/>
+      <text class="card-title" x="1396" y="3551">外置载荷与请求快照</text>
+      <text class="body" x="1396" y="3586">大载荷通过 payload_ref 指向受限 artifact</text>
+      <text class="body" x="1396" y="3613">按 SHA-256 校验载荷和模型快照</text>
+      <text class="body" x="1396" y="3640">记录完整工具输出后才裁剪模型可见内容</text>
+      <text class="body" x="1396" y="3667">模型对话窗口与运行记录各自保留需要的数据</text>
+      <a href="../../forge/runtime/request_snapshot.py">
+        <text class="source" x="1396" y="3699">forge/runtime/request_snapshot.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg mint" x="96" y="3781" width="612" height="212" rx="13"/>
+      <text class="card-title" x="120" y="3823">恢复与分支</text>
+      <text class="body" x="120" y="3858">从 Journal 重建消息、待消费输入、任务与权限</text>
+      <text class="body" x="120" y="3885">resume 续接会话，fork 建立新历史</text>
+      <text class="body" x="120" y="3912">已提交工具副作用保留，恢复仅重建会话状态</text>
+      <text class="body" x="120" y="3939">显式 checkpoint 恢复文件仍检查授权与版本</text>
+      <a href="../../forge/sessions/store.py">
+        <text class="source" x="120" y="3977">forge/sessions/store.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg mint" x="734" y="3781" width="612" height="212" rx="13"/>
+      <text class="card-title" x="758" y="3823">离线轨迹导出</text>
+      <text class="body" x="758" y="3858">ATIF v1.7 / OpenAI messages JSONL</text>
+      <text class="body" x="758" y="3885">脱敏导出实际片段、用量、调用关联与所有回合终态</text>
+      <text class="body" x="758" y="3912">后台作业保留 origin_turn_id、活跃或移交状态</text>
+      <text class="body" x="758" y="3939">导出读取事件投影，原始记录仍可用于审计</text>
+      <a href="../../forge/sessions/trajectory.py">
+        <text class="source" x="758" y="3977">forge/sessions/trajectory.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg sand" x="1372" y="3781" width="612" height="212" rx="13"/>
+      <text class="card-title" x="1396" y="3823">诊断保留原始状态</text>
+      <text class="body" x="1396" y="3858">失败、取消、部分响应和不确定副作用各有证据</text>
+      <text class="body" x="1396" y="3885">异常链与 stderr 诊断脱敏且有长度上限</text>
+      <text class="body" x="1396" y="3912">进程退出、清理证据与输出是否完整一并记录</text>
+      <text class="body" x="1396" y="3939">未知用量保持 unknown，已知部分可另计小计</text>
+      <a href="../../forge/runtime/provider_errors.py">
+        <text class="source" x="1396" y="3977">forge/runtime/provider_errors.py</text>
+      </a>
+    </g>
+  </g>
+
+  <g id="plugins-delivery" class="section">
+    <rect class="panel" x="64" y="4051" width="1952" height="680" rx="24"/>
+    <rect class="index-optional" x="96" y="4077" width="62" height="46" rx="10"/>
+    <text class="section-index" x="127" y="4109" text-anchor="middle">06</text>
+    <text class="section-title" x="181" y="4113">插件开发、独立验收与交付</text>
+    <text class="section-lede" x="96" y="4150">同一 PluginHost 支持领域 Agent。工具、服务、模型和执行提供方在会话装配时注册，可复用现有内核。</text>
+    <path class="wire flow" d="M 550 4288 H 571" marker-end="url(#arrow-flow)"/>
+    <path class="wire flow" d="M 1028 4288 H 1049" marker-end="url(#arrow-flow)"/>
+    <path class="wire flow" d="M 1506 4288 H 1527" marker-end="url(#arrow-flow)"/>
+    <path class="wire optional" d="M 1757 4407 V 4438 H 402 V 4475" marker-end="url(#arrow-optional)"/>
+    <text class="wire-note" x="445" y="4466">显式信任并启用后，交付的插件才在会话中加载</text>
+    <path class="wire optional" d="M 708 4588 H 731" marker-end="url(#arrow-optional)"/>
+    <g class="card">
+      <rect class="card-bg lavender" x="96" y="4169" width="454" height="238" rx="13"/>
+      <text class="card-title" x="120" y="4211">开发候选</text>
+      <text class="code" x="120" y="4243">forge plugin init / develop</text>
+      <text class="body" x="120" y="4269">自然语言需求加固定独立用例</text>
+      <text class="body" x="120" y="4295">选择 --execute 才调用配置模型</text>
+      <text class="body" x="120" y="4321">开发复用 strict coding 回合</text>
+      <text class="body" x="120" y="4347">候选代码、自测和 Agent 配置可迭代</text>
+      <a href="../../forge/development.py">
+        <text class="source" x="120" y="4391">forge/development.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg lavender" x="574" y="4169" width="454" height="238" rx="13"/>
+      <text class="card-title" x="598" y="4211">独立验收</text>
+      <text class="code" x="598" y="4243">forge agent check --trust</text>
+      <text class="body" x="598" y="4269">受管 worker 执行可信候选</text>
+      <text class="body" x="598" y="4295">控制器持有预期并比对观察结果</text>
+      <text class="body" x="598" y="4321">框架接口、自测、业务用例分别记录</text>
+      <text class="body" x="598" y="4347">校验源码、配置、依赖与环境绑定</text>
+      <a href="../../forge/validation.py">
+        <text class="source" x="598" y="4391">forge/validation.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg lavender" x="1052" y="4169" width="454" height="238" rx="13"/>
+      <text class="card-title" x="1076" y="4211">导出交付包</text>
+      <text class="code" x="1076" y="4243">forge agent export</text>
+      <text class="body" x="1076" y="4269">显式源码清单、agent.json</text>
+      <text class="body" x="1076" y="4295">acceptance.json、requirements.lock</text>
+      <text class="body" x="1076" y="4321">可附与源码匹配的 SDK wheel</text>
+      <text class="body" x="1076" y="4347">交付清单绑定文件摘要和 SDK 源码</text>
+      <a href="../../forge/delivery.py">
+        <text class="source" x="1076" y="4391">forge/delivery.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg lavender" x="1530" y="4169" width="454" height="238" rx="13"/>
+      <text class="card-title" x="1554" y="4211">导入与复验</text>
+      <text class="code" x="1554" y="4243">forge agent import</text>
+      <text class="body" x="1554" y="4269">校验 ZIP 路径、清单和哈希</text>
+      <text class="body" x="1554" y="4295">候选以禁用及未信任状态解包</text>
+      <text class="body" x="1554" y="4321">环境安装、授权与 check 由接收方执行</text>
+      <text class="body" x="1554" y="4347">新环境验收从 unverified 开始</text>
+      <a href="../../forge/delivery.py">
+        <text class="source" x="1554" y="4391">forge/delivery.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg lavender" x="96" y="4478" width="612" height="221" rx="13"/>
+      <text class="card-title" x="120" y="4520">PluginHost · 受信任的加载器</text>
+      <text class="body" x="120" y="4552">PluginSpec 显式 trusted，来源可为源码目录或入口点</text>
+      <text class="body" x="120" y="4578">源码目录携带 forge-plugin.json</text>
+      <text class="body" x="120" y="4604">安装包通过 forge.plugins.v1 入口点加载</text>
+      <text class="body" x="120" y="4630">按依赖顺序启动，失败撤销并逆序关闭</text>
+      <text class="body" x="120" y="4656">插件 Python 以受信任宿主代码执行</text>
+      <a href="../../forge/plugins.py">
+        <text class="source" x="120" y="4683">forge/plugins.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg lavender" x="734" y="4478" width="612" height="221" rx="13"/>
+      <text class="card-title" x="758" y="4520">PluginContext · 注册与调用</text>
+      <text class="body" x="758" y="4555">注册 ToolContract、服务、模型／执行提供方和 Hooks</text>
+      <text class="body" x="758" y="4582">插件工具仍经 schema 校验、授权和 Journal</text>
+      <text class="body" x="758" y="4609">受管子任务复用同一运行时，并继承父权限</text>
+      <text class="body" x="758" y="4636">可以追加独立完成检查。Personal／Robot 按领域扩展</text>
+      <a href="../../forge/plugins.py">
+        <text class="source" x="758" y="4683">forge/plugins.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg lavender" x="1372" y="4478" width="612" height="221" rx="13"/>
+      <text class="card-title" x="1396" y="4520">coding 的可选集成</text>
+      <text class="body" x="1396" y="4555">Hooks 根据规则匹配运行事件，受管进程返回限量 JSON</text>
+      <text class="body" x="1396" y="4582">MCP 管理连接与进程，把可用工具注入注册表</text>
+      <text class="body" x="1396" y="4609">Skills 发现目录并渐进读取文档和资源</text>
+      <text class="body" x="1396" y="4636">examples/agents 展示 notes、expenses 和 coordinator</text>
+      <a href="../../examples/agents">
+        <text class="source" x="1396" y="4683">examples/agents</text>
+      </a>
+    </g>
+  </g>
+
+  <g id="evaluation" class="section">
+    <rect class="panel" x="64" y="4755" width="1952" height="667" rx="24"/>
+    <rect class="index-optional" x="96" y="4781" width="62" height="46" rx="10"/>
+    <text class="section-index" x="127" y="4813" text-anchor="middle">07</text>
+    <text class="section-title" x="181" y="4817">复现公共评测与本地检查</text>
+    <text class="section-lede" x="96" y="4854">公共基准冻结条件后在官方任务环境作答。独立 grader 判分，Agent 终态、判分、基础设施与清理事实分别保留。</text>
+    <path class="wire flow" d="M 550 4988 H 571" marker-end="url(#arrow-flow)"/>
+    <path class="wire flow" d="M 1028 4988 H 1049" marker-end="url(#arrow-flow)"/>
+    <path class="wire flow" d="M 1506 4988 H 1527" marker-end="url(#arrow-flow)"/>
+    <path class="wire record" d="M 1757 5103 V 5117 H 1040 V 5129" marker-end="url(#arrow-record)"/>
+    <g class="card">
+      <rect class="card-bg lavender" x="96" y="4873" width="454" height="230" rx="13"/>
+      <text class="card-title" x="120" y="4915">冻结评测计划</text>
+      <text class="code" x="120" y="4947">forge eval plan → plan.json</text>
+      <text class="body" x="120" y="4973">冻结任务、源码、模型、插件和条件</text>
+      <text class="body" x="120" y="4999">保存凭据引用与内容摘要</text>
+      <text class="body" x="120" y="5025">新计划默认 normal，可显式 strict</text>
+      <text class="body" x="120" y="5051">旧计划缺完成策略时沿用 strict</text>
+      <a href="../../benchmark/harbor/platform.py">
+        <text class="source" x="120" y="5087">benchmark/harbor/platform.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg lavender" x="574" y="4873" width="454" height="230" rx="13"/>
+      <text class="card-title" x="598" y="4915">Harbor 准备任务</text>
+      <text class="code" x="598" y="4947">forge eval run</text>
+      <text class="body" x="598" y="4973">Docker 直接使用官方预构建镜像</text>
+      <text class="body" x="598" y="4999">默认一次尝试，任务级重试为零</text>
+      <text class="body" x="598" y="5025">准备槽默认 4，排队在官方计时外</text>
+      <text class="body" x="598" y="5051">镜像／环境缺失时保留未验证状态</text>
+      <a href="../../benchmark/harbor/deadline_plugin.py">
+        <text class="source" x="598" y="5087">benchmark/harbor/deadline_plugin.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg lavender" x="1052" y="4873" width="454" height="230" rx="13"/>
+      <text class="card-title" x="1076" y="4915">Agent 在容器内作答</text>
+      <text class="code" x="1076" y="4947">run_forge → open_runtime</text>
+      <text class="body" x="1076" y="4973">evaluation profile + full-access/never</text>
+      <text class="body" x="1076" y="4999">只加载冻结且显式受信任的插件</text>
+      <text class="body" x="1076" y="5025">调用方截止时间留出协作收尾空间</text>
+      <text class="body" x="1076" y="5051">写出 Journal 与 forgecode-result.json</text>
+      <a href="../../benchmark/harbor/run_forge.py">
+        <text class="source" x="1076" y="5087">benchmark/harbor/run_forge.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg mint" x="1530" y="4873" width="454" height="230" rx="13"/>
+      <text class="card-title" x="1554" y="4915">采集补丁与官方判分</text>
+      <text class="body" x="1554" y="4947">Agent 计时结束后采集补丁</text>
+      <text class="body" x="1554" y="4973">采集限时 30 秒，大小上限 100 MiB</text>
+      <text class="body" x="1554" y="4999">采集失败有专用回执，判分继续</text>
+      <text class="body" x="1554" y="5025">官方 verifier 在独立期限内评分</text>
+      <text class="body" x="1554" y="5051">grader_health 与原始 reward 各自保留</text>
+      <a href="../../benchmark/harbor/forgecode_agent.py">
+        <text class="source" x="1554" y="5087">benchmark/harbor/forgecode_agent.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg lavender" x="96" y="5132" width="612" height="225" rx="13"/>
+      <text class="card-title" x="120" y="5174">运行控制 · drain / cancel</text>
+      <text class="body" x="120" y="5209">drain 停止接收新题，已接收试题继续完成各阶段</text>
+      <text class="body" x="120" y="5236">存在未派发试题时标记 paused 并保留实际退出码</text>
+      <text class="body" x="120" y="5263">cancel 先停止本轮容器，再回收有所有权的卷和网络</text>
+      <text class="body" x="120" y="5290">清理阶段保留心跳，资源最终查询确认结果</text>
+      <a href="../../benchmark/harbor/controller.py">
+        <text class="source" x="120" y="5341">benchmark/harbor/controller.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg mint" x="734" y="5132" width="612" height="225" rx="13"/>
+      <text class="card-title" x="758" y="5174">报告与诊断导出</text>
+      <text class="body" x="758" y="5206">report 保留所有尝试、未启动、未判分和阶段错误</text>
+      <text class="body" x="758" y="5232">结合 verifier 证据报告 grader_health 与原始 reward</text>
+      <text class="body" x="758" y="5258">保留 partial 声明、退出码、清理状态与已知用量</text>
+      <text class="body" x="758" y="5284">export 读取可用 Journal，轨迹标记 evaluation-only</text>
+      <text class="body" x="758" y="5310">历史 Aider 反馈修复协议单列，保留原版本归属</text>
+      <a href="../../benchmark/harbor/summarize.py">
+        <text class="source" x="758" y="5341">benchmark/harbor/summarize.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg lavender" x="1372" y="5132" width="612" height="225" rx="13"/>
+      <text class="card-title" x="1396" y="5174">本地工程夹具</text>
+      <text class="body" x="1396" y="5206">evals.runner 以 HarnessSession 运行 Agent</text>
+      <text class="body" x="1396" y="5232">Agent 与独立 verifier 默认 workspace-write</text>
+      <text class="body" x="1396" y="5258">运行前预检原生命令边界，再调用模型与独立检查</text>
+      <text class="body" x="1396" y="5284">setup、公开／隐藏测试及 diff check 独立结算</text>
+      <text class="body" x="1396" y="5310">最终结果以独立验证为准</text>
+      <a href="../../evals/runner.py">
+        <text class="source" x="1396" y="5341">evals/runner.py</text>
+      </a>
+    </g>
+    <a href="../../benchmark/README.md">
+      <text class="source" x="96" y="5397">benchmark/README.md</text>
+    </a>
+    <text class="small" x="383" y="5397">覆盖 Terminal-Bench 2.0、SWE-bench Verified 和 Aider Polyglot。以冻结计划、官方环境与实际判分记录为准。</text>
+  </g>
+
+  <g id="distribution-verification" class="section">
+    <rect class="panel" x="64" y="5446" width="1952" height="357" rx="24"/>
+    <rect class="index-flow" x="96" y="5472" width="62" height="46" rx="10"/>
+    <text class="section-index" x="127" y="5504" text-anchor="middle">08</text>
+    <text class="section-title" x="181" y="5508">分发、兼容与验证范围</text>
+    <text class="section-lede" x="96" y="5545">主线 T03 是可组合的 Python Harness、可验证插件与可复现评测。发布标签、平台验收和实测成绩各有独立证据。</text>
+    <g class="card">
+      <rect class="card-bg blue" x="96" y="5564" width="612" height="208" rx="13"/>
+      <text class="card-title" x="120" y="5606">单 Python 分发 · forge-code</text>
+      <text class="body" x="120" y="5641">Python ≥ 3.12，核心为可独立导入的 SDK</text>
+      <text class="body" x="120" y="5668">CLI、coding、模型、MCP、渠道、评测按 extra 安装</text>
+      <text class="body" x="120" y="5695">npm run setup 从源码构建终端和本机依赖</text>
+      <text class="body" x="120" y="5722">日常 CLI / SDK 直接使用宿主，Docker 用于公共评测</text>
+      <a href="../../pyproject.toml">
+        <text class="source" x="120" y="5756">pyproject.toml</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg blue" x="734" y="5564" width="612" height="208" rx="13"/>
+      <text class="card-title" x="758" y="5606">兼容入口 · application / engine</text>
+      <text class="body" x="758" y="5641">显式旧 RPC 和 SQLite 支持历史控制面与读取</text>
+      <text class="body" x="758" y="5668">HarnessAdapter 调用 create_runtime，保留旧工具清单</text>
+      <text class="body" x="758" y="5695">CLI、SDK、benchmark 与 worker 使用独立运行时</text>
+      <text class="body" x="758" y="5722">DSH 贡献原生执行能力，许可与贡献见第三方声明</text>
+      <a href="../../forge/application/harness_adapter.py">
+        <text class="source" x="758" y="5756">forge/application/harness_adapter.py</text>
+      </a>
+    </g>
+    <g class="card">
+      <rect class="card-bg sand" x="1372" y="5564" width="612" height="208" rx="13"/>
+      <text class="card-title" x="1396" y="5606">验证 · 当前证据边界</text>
+      <text class="body" x="1396" y="5641">Portable CI 覆盖 Windows、Ubuntu、契约与 SDK 交付</text>
+      <text class="body" x="1396" y="5668">提交级检查状态以实际 CI 和 progress.json 为准</text>
+      <text class="body" x="1396" y="5695">完整读取／网络／硬资源隔离及 macOS 原生仍待验收</text>
+      <text class="body" x="1396" y="5722">领域适配、新模型成绩与 registry 发布各自验证</text>
+      <a href="../../.github/workflows/portable.yml">
+        <text class="source" x="1396" y="5756">.github/workflows/portable.yml</text>
+      </a>
+    </g>
+  </g>
+
+  <g id="reading-links">
+    <path class="footer-rule" d="M 96 5835 H 1984"/>
+    <text class="card-title" x="96" y="5876">继续读源码与操作指南</text>
+    <a href="../../docs/implementation/architecture.md">
+      <text class="footer-link" x="96" y="5916">架构说明</text>
+    </a>
+    <a href="../../docs/architecture-guide.html">
+      <text class="footer-link" x="286" y="5916">架构 Wiki</text>
+    </a>
+    <a href="../../docs/install/terminal-quickstart.md">
+      <text class="footer-link" x="475" y="5916">安装与使用</text>
+    </a>
+    <a href="../../docs/implementation/progress.json">
+      <text class="footer-link" x="686" y="5916">项目进展</text>
+    </a>
+    <a href="../../THIRD_PARTY_NOTICES.md">
+      <text class="footer-link" x="875" y="5916">第三方贡献与许可</text>
+    </a>
+    <text class="small" x="1489" y="5916">源码路径相对于仓库根目录</text>
+  </g>
+</svg>
