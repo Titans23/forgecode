@@ -7,6 +7,7 @@
 | 需要了解什么 | 文档 |
 |---|---|
 | 项目定位、安装和最小 SDK 示例 | [项目首页](../README.md) |
+| 比较四种 Agent 方案，动手体验点云去噪验收 | [为什么还要做 ForgeCode？](why-forgecode.html)，可离线打开 |
 | 配置模型、终端会话、权限、后台作业、插件与交付 | [使用指南](install/terminal-quickstart.md) |
 | 跟随调用链阅读源码、理解概念和比较同类方案 | [架构 Wiki](architecture-guide.html)，可离线打开 |
 

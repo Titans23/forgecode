@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>为什么还要做 ForgeCode？ · ForgeCode 图解</title>
+<meta name="description" content="从 Codex、Claude Code、DeepSeek Harness 到 ForgeCode，用一座点云山和一组可调的实验，理解如何构建、验收和复用自己的 Agent。">
+<style>
+:root{--ink:#121c32;--sub:#516078;--blue:#184fef;--line:#dce3ef;--paper:#f7f9fd;--mono:Consolas,monospace}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;color:var(--ink);font:16px/1.75 Arial,"Microsoft YaHei","PingFang SC",sans-serif}
+a,button{color:inherit;text-decoration:none}
+button,input{font:inherit;cursor:pointer}
+button{background:none;border:0;padding:0}
+:focus-visible{outline:3px solid #ec8d3e;outline-offset:4px}
+svg{display:block;flex-shrink:0}
+.icon{width:1.15em;height:1.15em;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+h1,h2,h3,p,figure{margin:0}
+p{color:var(--sub);text-wrap:pretty}
+.wrap{width:min(86%,1240px);margin:auto}
+.row,.brand,nav,.external,.cta,.more,.switch,.legend,.number,.caption,footer a{display:flex;align-items:center}
+.row,.caption{justify-content:space-between}
+header{border-bottom:1px solid var(--line)}
+header .wrap{height:78px}
+.brand{font-size:24px;font-weight:750;letter-spacing:-1px;gap:10px}
+.brand svg{width:35px;height:36px}
+nav{gap:clamp(24px,3.5vw,60px);font-size:15px;color:#39455c}
+nav a:hover,.more:hover,footer a:hover,.external:hover{color:var(--blue)}
+.external{gap:8px;font-size:14px;font-weight:600;border:1px solid #d5deed;border-radius:8px;padding:7px 14px}
+.hero{border-bottom:1px solid var(--line);background:linear-gradient(108deg,#fafcff 25%,#f0f6ff 85%,#f6faff);position:relative;overflow:hidden}
+.hero:before{content:"";position:absolute;inset:0;background-image:linear-gradient(#7da3e01b 1px,transparent 1px),linear-gradient(90deg,#7da3e01b 1px,transparent 1px);background-size:44px 44px;mask-image:linear-gradient(90deg,transparent 28%,black)}
+.intro{position:relative;display:grid;grid-template-columns:43% 57%;align-items:center;min-height:clamp(540px,42vw,640px);padding:54px 0}
+.kicker,.number{font:600 13px/1.4 var(--mono);letter-spacing:1.5px;color:var(--blue);text-transform:uppercase}
+.kicker{display:flex;align-items:center;gap:12px}
+.kicker:before{content:"";height:2px;width:32px;background:currentColor}
+h1{font-size:clamp(48px,4.8vw,72px);line-height:1.17;letter-spacing:-.02em;margin:24px 0 22px;font-weight:800}
+h1 span{font-size:1.14em;color:var(--blue);letter-spacing:-.045em}
+.lead{max-width:25em;font-size:clamp(16px,1.3vw,19px);line-height:1.9}
+.actions{display:flex;align-items:center;gap:30px;margin-top:32px;font-size:15px;font-weight:600}
+.cta,.more{gap:10px}
+.cta{background:var(--blue);color:white;padding:13px 22px;border-radius:8px;box-shadow:0 6px 16px #1b50e122;transition:background .2s,transform .2s}
+.cta:hover{background:#103ec4;transform:translateY(-2px)}
+.landscape{margin:-24px -6% -16px 0;position:relative}
+canvas{display:block;width:100%;height:auto}
+#mountain{cursor:grab;touch-action:pan-y}
+#mountain:active{cursor:grabbing}
+.caption{position:relative;margin:0 7% 0 8%;font-size:13px;color:#475e80;gap:12px}
+.caption span{display:flex;align-items:center;gap:7px}
+.switch{background:#ffffffc9;padding:3px;border-radius:8px;box-shadow:0 0 0 1px #d5e1f2}
+.switch button{padding:4px 13px;border-radius:6px;display:flex;gap:6px;align-items:center}
+.switch button[aria-pressed=true]{color:white;background:var(--blue)}
+.block{padding:clamp(56px,5vw,80px) 0}
+.number{gap:12px;margin-bottom:14px}
+.number:after{content:"";width:38px;height:1px;background:currentColor}
+h2{font-size:clamp(30px,2.65vw,42px);letter-spacing:-.04em;line-height:1.32}
+.subtitle{margin-top:13px;max-width:48em}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-top:32px}
+.card{padding:24px;border:1px solid var(--line);border-radius:15px;display:flex;flex-direction:column;position:relative;background:#fff}
+.card:last-child{border-color:#adc6ff;background:linear-gradient(#eff5ff,#f8faff)}
+.card h3{display:flex;align-items:center;font-size:22px;gap:11px;letter-spacing:-.03em}
+.card h3 svg{width:33px;height:33px}
+.card strong{font-size:16px}
+.card p{font-size:14px;margin:8px 0 22px;line-height:1.85}
+.card a{font-size:13px;margin-top:auto;gap:6px;color:var(--blue);align-self:flex-start}
+.card a:hover{text-decoration:underline}
+.diagram{margin:21px 0;width:100%;font:600 13px Arial,"Microsoft YaHei",sans-serif;fill:var(--ink)}
+.takeaway{margin-top:24px;border-left:3px solid var(--blue);padding-left:18px;font-size:15px}
+.takeaway b{color:var(--ink)}
+.case{background:var(--paper);border-block:1px solid var(--line)}
+.lab{display:grid;grid-template-columns:58% 42%;margin:34px 0 32px;overflow:hidden;border-radius:18px;background:white;border:1px solid var(--line)}
+.preview{background:#0b1834;color:#e6efff;display:flex;flex-direction:column;justify-content:space-between;padding:22px 26px;min-width:0}
+.preview .row{font:14px var(--mono);letter-spacing:.04em}
+.preview button{color:#f0f5ff;font:14px Arial,"Microsoft YaHei",sans-serif;border:1px solid #6880a5;padding:8px 12px;border-radius:6px}
+.preview button:hover{background:#1c3760}
+.legend{gap:20px;font-size:13px;flex-wrap:wrap}
+.legend span:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--dot);margin-right:7px}
+.panel{padding:clamp(24px,3vw,48px);display:flex;flex-direction:column;justify-content:center}
+.panel h3{font-size:22px}
+.panel p,.steps p,.evidence p{font-size:15px;margin-top:8px}
+label{font-weight:bold;font-size:15px}
+.control{margin:24px 0}
+output{font:700 20px var(--mono);color:var(--blue)}
+input{width:100%;accent-color:var(--blue);margin:14px 0 0}
+.control .row:last-child{font-size:12px;color:var(--sub)}
+.reading{font-size:14px;margin-bottom:16px}
+.reading b{font:700 18px var(--mono)}
+meter{display:block;width:100%;height:8px;margin-top:6px;border:0;background:#edf1f8;border-radius:8px}
+meter::-webkit-meter-bar{background:#edf1f8;border:0}
+meter::-webkit-meter-optimum-value{background:#108568}
+meter::-webkit-meter-suboptimum-value{background:#da701d}
+#verdict{background:#e5f7f1;color:#05654c;border-radius:8px;font-size:14px;padding:12px 15px}
+#verdict.fail{color:#8b430b;background:#fff2df}
+.steps,.evidence{display:grid;grid-template-columns:repeat(3,1fr);gap:4%}
+.steps article{position:relative}
+.steps code{color:var(--blue);font:600 14px var(--mono)}
+.steps h3{margin-top:6px}
+.evidence{margin-top:36px}
+.evidence article{border-top:1px solid var(--line);padding-top:24px}
+.evidence svg{width:28px;height:28px;color:var(--blue);margin-bottom:16px}
+.conclusion{background:#123fce;color:white;border-radius:16px;margin-top:44px;padding:34px 38px;display:flex;align-items:center;gap:28px}
+.conclusion svg{width:62px;height:62px}
+.conclusion h3{font-size:clamp(20px,2vw,30px);line-height:1.5}
+.conclusion p{color:#e4ebff;margin-top:6px}
+footer{border-top:1px solid var(--line);padding:26px 0 34px;font-size:14px;color:var(--sub)}
+footer .row{flex-wrap:wrap;gap:16px}
+footer a{gap:6px}
+footer div div{display:flex;gap:22px;flex-wrap:wrap}
+@media(max-width:1100px){
+ .wrap{width:90%}.cards{grid-template-columns:1fr 1fr}.diagram{max-height:114px}.lab{grid-template-columns:54% 46%}.actions{gap:17px}
+ .intro{min-height:500px}.caption{margin-left:4%}
+}
+@media(max-width:850px){
+ nav{display:none}.intro,.lab{grid-template-columns:1fr}.intro{padding:48px 0 32px}
+ .landscape{margin:-12px auto 0;width:100%;max-width:650px}.caption{margin:0 3%}
+ .lead{max-width:32em}.steps,.evidence{grid-template-columns:1fr;gap:26px}.wrap{width:89%}
+ h1{font-size:clamp(44px,8.8vw,64px);margin:20px 0}.hero:before{mask-image:linear-gradient(transparent 18%,black)}
+}
+@media(max-width:550px){
+ .cards{grid-template-columns:1fr}.brand{font-size:21px;gap:6px}.brand svg{width:30px}.external{padding:5px 11px}
+ header .wrap{height:64px}.kicker,.number{font-size:12px}.actions{font-size:14px;gap:18px;margin-top:24px}
+ .cta{padding:11px 15px}.landscape{margin:16px -5% 0;width:110%}
+ .caption{font-size:12px;margin:6px 5% 0}.switch button{padding:4px 9px}
+ .preview{padding:18px 14px}.legend{gap:12px;font-size:12px}.panel{padding:23px 19px}
+ .conclusion{padding:24px}.conclusion svg{display:none}.card{padding:22px}.block{padding:46px 0}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.cta{transition:none}}
+@media print{
+ header nav,.actions,.caption,.preview button,input,.control .row:last-child,footer{display:none}
+ *{print-color-adjust:exact}.wrap{width:96%}.intro{grid-template-columns:42% 58%;min-height:0;padding:20px 0}
+ .block{padding:24px 0}.cards{grid-template-columns:1fr 1fr;gap:10px}.card,.lab,.steps,.evidence,.conclusion{break-inside:avoid}
+ .card{padding:14px}.diagram{max-height:80px;margin:8px 0}.lab{grid-template-columns:1fr 1fr}
+ .steps,.evidence{grid-template-columns:repeat(3,1fr)}.case{break-before:page}.panel{padding:17px}h1{font-size:42px}
+}
+</style>
+</head>
+<body id="top">
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+ <symbol id="forge" viewBox="0 0 40 40">
+  <path fill="#164bf0" d="M2 10 20 1l18 9-18 9z"/>
+  <path fill="#1639be" d="M2 10l18 9v20L2 30z"/>
+  <path fill="#488fff" d="M20 19l18-9v7l-12 6v4l9-4.5V29l-9 4.5V36l-6 3z"/>
+  <path fill="#77b5ff" d="m2 10 18-9 6 3-18 9z"/>
+ </symbol>
+ <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+ <symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+ <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 10a8.5 8.5 0 1 0 0 5M20 4v6h-6"/></symbol>
+</svg>
+<header><div class="wrap row">
+ <a class="brand" href="#top"><svg aria-hidden="true"><use href="#forge"/></svg>ForgeCode</a>
+ <nav aria-label="页面导航"><a href="#compare">方案对比</a><a href="#demo">点云实验</a><a href="#value">项目价值</a></nav>
+ <a class="external" href="https://github.com/Titans23/forgecode">GitHub <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
+</div></header>
+<main>
+<section class="hero"><div class="wrap intro">
+ <div>
+  <div class="kicker">Python Agent Harness</div>
+  <h1>为什么还要做<br><span>ForgeCode?</span></h1>
+  <p class="lead">让 AI 写出工具只是第一步。用 Python 定制自己的 Agent，按你的标准验收，再交给团队复用。</p>
+  <div class="actions">
+   <a href="#compare" class="cta">对比四种方案 <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+   <a href="#demo" class="more">试试点云实验 <svg class="icon" style="transform:rotate(90deg)" aria-hidden="true"><use href="#arrow"/></svg></a>
+  </div>
+ </div>
+ <figure class="landscape">
+  <canvas id="mountain" width="760" height="488" tabindex="0" aria-label="合成三维山地，左右拖动或按左右方向键旋转，按 Home 复位">一座由三维采样点构成的山。</canvas>
+  <figcaption class="caption">
+   <span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8C0 9 0 15 7 16m10-8c7 1 7 7 0 8m-3-3 3 3-3 3M12 3v18"/></svg>拖动旋转</span>
+   <div class="switch" role="group" aria-label="山地显示方式">
+    <button id="cloud" aria-pressed="true"><svg class="icon" viewBox="0 0 18 18" stroke-width="3" aria-hidden="true"><path d="M3 3h0m6 0h0m6 0h0M3 9h0m6 0h0m6 0h0M3 15h0m6 0h0m6 0h0"/></svg>点云</button>
+    <button id="mesh" aria-pressed="false"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2h16v16H2zm0 8h16M10 2v16"/></svg>网格</button>
+   </div>
+  </figcaption>
+ </figure>
+</div></section>
+
+<section id="compare" class="wrap block">
+ <div class="number">01 / Comparison</div>
+ <h2>四种方案，差别在哪里？</h2>
+ <p class="subtitle">四种方案都能接入 Python。选哪一个，取决于你想复用现成的编程能力，还是亲自设计 Agent 如何工作。</p>
+ <div class="cards">
+  <article class="card">
+   <h3><svg viewBox="0 0 36 36" aria-hidden="true"><rect x="1" y="1" width="34" height="34" rx="10" fill="#172338"/><path d="m9 12 6 6-6 6m9 0h9" fill="none" stroke="white" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></svg>Codex</h3>
+   <svg class="diagram" viewBox="0 0 224 112" role="img" aria-label="Python SDK 通过 JSON-RPC 控制本地 Codex 服务">
+    <rect x="34" y="2" width="156" height="30" rx="6" fill="#f3f6fb" stroke="#c9d4e7"/>
+    <text x="112" y="22" text-anchor="middle">Python SDK</text>
+    <path d="M112 32v43m-5-6 5 6 5-6" fill="none" stroke="#647895" stroke-width="1.5"/>
+    <text x="122" y="57" style="font:11px Consolas,monospace;fill:#5c6c82">JSON-RPC</text>
+    <rect x="13" y="78" width="198" height="32" rx="6" fill="#24354d"/>
+    <text x="112" y="99" fill="white" text-anchor="middle">Codex app-server</text>
+   </svg>
+   <strong>把编程任务交给 Codex</strong>
+   <p>例如在 CI 里调查测试失败。用 SDK 启动或恢复线程，把 Codex 接入现有开发流程。</p>
+   <a href="https://learn.chatgpt.com/docs/codex-sdk" class="more">Codex SDK <svg class="icon"><use href="#out"/></svg></a>
+  </article>
+  <article class="card">
+   <h3><svg viewBox="0 0 36 36" aria-hidden="true"><path stroke="#d66e47" stroke-width="4.3" d="M18 1v34M1 18h34M3 9.5l30 17m-30 0 30-17M9.5 3l17 30m-17 0 17-30"/></svg>Claude Code</h3>
+   <svg class="diagram" viewBox="0 0 224 112" role="img" aria-label="Claude Agent SDK 复用 Claude Code 的循环、工具和上下文">
+    <rect x="24" y="2" width="176" height="30" rx="6" fill="#fff4ee" stroke="#eabca7"/>
+    <text x="112" y="22" text-anchor="middle">Claude Agent SDK</text>
+    <path d="M112 32v21m-6-6 6 6 6-6" stroke="#b95c3b" stroke-width="1.5" fill="none"/>
+    <rect x="5" y="56" width="214" height="54" rx="7" fill="#a94723"/>
+    <g fill="white" text-anchor="middle"><text x="112" y="76">Claude Code</text><text x="112" y="98" font-weight="400">循环　·　工具　·　上下文</text></g>
+   </svg>
+   <strong>复用 Claude Code 的工作流</strong>
+   <p>例如做代码审查助手。直接使用现有工具和上下文管理，再用技能、插件或钩子定制行为。</p>
+   <a href="https://code.claude.com/docs/en/agent-sdk/overview" class="more">Claude Agent SDK <svg class="icon"><use href="#out"/></svg></a>
+  </article>
+  <article class="card">
+   <h3><svg viewBox="0 0 36 36" aria-hidden="true"><g stroke="#087e82" stroke-width="2.4" fill="none"><rect x="3" y="3" width="12" height="12" rx="3"/><rect x="3" y="21" width="12" height="12" rx="3"/><rect x="21" y="21" width="12" height="12" rx="3"/><path fill="#087e82" d="m20 9 7-7 7 7-7 7z"/></g></svg>DSH</h3>
+   <svg class="diagram" viewBox="0 0 224 112" role="img" aria-label="DeepSeek Harness 通过 Cordis 组合插件树">
+    <rect x="32" y="2" width="160" height="30" rx="6" fill="#08767a"/>
+    <text x="112" y="22" text-anchor="middle" fill="white">Cordis</text>
+    <path d="M112 32v46M36 78V55h152v23" stroke="#329c99" stroke-width="1.5" fill="none"/>
+    <g fill="#e8f8f6" stroke="#90d0c7"><rect x="3" y="78" width="66" height="32" rx="6"/><rect x="79" y="78" width="66" height="32" rx="6"/><rect x="155" y="78" width="66" height="32" rx="6"/></g>
+    <text x="112" y="99" text-anchor="middle"><tspan x="36">循环</tspan><tspan x="112">日志</tspan><tspan x="188">工具</tspan></text>
+   </svg>
+   <strong>用插件搭建运行环境</strong>
+   <p>DeepSeek Harness 把主循环、日志等组件也做成插件。想深度替换这些组件时，插件树提供了很大的自由度。</p>
+   <a href="https://github.com/deepseek-ai/deepseek-harness" class="more">DeepSeek Harness <svg class="icon"><use href="#out"/></svg></a>
+  </article>
+  <article class="card">
+   <h3><svg aria-hidden="true"><use href="#forge"/></svg>ForgeCode</h3>
+   <svg class="diagram" viewBox="0 0 224 112" role="img" aria-label="Python 内核装配业务插件，插件交给独立用例验收">
+    <g fill="white" stroke="#9cbaff"><rect x="5" y="2" width="100" height="30" rx="6"/><rect x="119" y="2" width="100" height="30" rx="6"/></g>
+    <path d="M55 32v12m114-12v12m-57 30v22" stroke="#184fef" stroke-width="1.6"/>
+    <rect x="5" y="44" width="214" height="30" rx="6" fill="#184fef"/>
+    <rect x="36" y="86" width="152" height="24" rx="6" fill="#dce9ff"/>
+    <g text-anchor="middle"><text x="55" y="22">业务插件</text><text x="169" y="22">模型适配</text><text x="112" y="64" fill="white">Python 主循环</text><text x="112" y="103" fill="#123fce">独立验收</text></g>
+   </svg>
+   <strong>自己设计和验收 Agent</strong>
+   <p>例如给实验室做点云助手。直接修改工具调度或上下文策略，固定验收用例，打包后换个环境再测。</p>
+   <a href="https://github.com/Titans23/forgecode/blob/main/docs/implementation/architecture.md" class="more">ForgeCode 架构 <svg class="icon"><use href="#out"/></svg></a>
+  </article>
+ </div>
+ <p class="takeaway"><b>这些工具可以一起用。</b> 例如用 Codex 或 Claude Code 编写插件，再由 ForgeCode 按实验室的标准验收。ForgeCode 也复用了 DSH 的部分沙盒和进程组件。</p>
+</section>
+
+<section class="case" id="demo"><div class="wrap block">
+ <div class="number">02 / Interactive lab</div>
+ <h2>一座山，怎么才算清理干净？</h2>
+ <p class="subtitle">假设同事想要一个点云去噪工具。删得太少，山顶还漂着杂点。删得太多，山脊也会消失。于是你们先约定两条验收标准，再让 Agent 开发插件。</p>
+ <div class="lab">
+  <figure class="preview">
+   <div class="row"><span id="sample"></span><button id="next" class="more"><svg class="icon"><use href="#refresh"/></svg>换一批数据</button></div>
+   <canvas id="result" width="680" height="370" aria-label="过滤后保留的地形点和残留的噪点"></canvas>
+   <figcaption class="legend"><span style="--dot:#7ecbff">保留的地形点</span><span style="--dot:#ffae51">残留噪点</span></figcaption>
+  </figure>
+  <div class="panel">
+   <h3>调一调，能同时达标吗？</h3>
+   <p>每个点都有一个偏离参考地表的距离。超过阈值的点会被删除，试试把滑块向左拖。</p>
+   <div class="control">
+    <div class="row"><label for="limit">距离阈值</label><output for="limit" id="distance"></output></div>
+    <input id="limit" type="range" min="0" max="30" step="1" value="22">
+    <div class="row"><span>0 cm · 更严格</span><span>30 cm · 更宽松</span></div>
+   </div>
+   <div class="reading">
+    <div class="row"><span id="retain-label">地形保留率 ≥ 98%</span><b id="retain"></b></div>
+    <meter id="keep" aria-labelledby="retain-label" min="0" max="100" low="98" optimum="100"></meter>
+   </div>
+   <div class="reading">
+    <div class="row"><span id="remove-label">噪点去除率 ≥ 95%</span><b id="remove"></b></div>
+    <meter id="clean" aria-labelledby="remove-label" min="0" max="100" low="95" optimum="100"></meter>
+   </div>
+   <div id="verdict" role="status"></div>
+  </div>
+ </div>
+ <div class="steps">
+  <article><code>01 / plugin develop</code><h3>把需求写成插件</h3><p>用自然语言描述需求，提供样本和期望输出。由你固定验收用例，Agent 编写插件。通过检查后，插件仍需手动启用。</p></article>
+  <article><code>02 / agent check</code><h3>按约定验收</h3><p>把两项指标的计算写进测试，用已标注样本检查输出。即使模型说“已完成”，任一指标没达标就要继续修复。</p></article>
+  <article><code>03 / agent export &amp; import</code><h3>交给同事复用</h3><p>把插件、Agent 配置和验收用例一起交付。同事在新环境中安装依赖，重新检查这批样本，再用自己的数据复验。</p></article>
+ </div>
+ <p class="takeaway"><b>演示范围</b>　浏览器根据合成样本的已知标签实时计数。阈值和标准仅用于说明验收思路，页面没有调用模型或运行 ForgeCode，也没有验证真实点云算法。</p>
+</div></section>
+
+<section class="wrap block" id="value">
+ <div class="number">03 / Why build it</div>
+ <h2>做完一个任务，下一次能留下什么？</h2>
+ <div class="evidence">
+  <article><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 6-6 6 6 6m10-12 6 6-6 6M14 3l-4 18"/></svg><h3>一套能修改的运行逻辑</h3><p>从模型请求到工具执行，主循环都在 Python 里。想研究上下文压缩的影响，可以只换压缩策略，保留同一组任务和模型。</p></article>
+  <article><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 10 5v10l-10 5-10-5V7zM2 7l10 5 10-5M12 12v10M7 4.5l10 5"/></svg><h3>一份可以复验的交付物</h3><p>把业务规则、工具和验收用例一起维护。下次换模型、升级依赖或交给同事，仍能按同一套标准判断结果。</p></article>
+  <article><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18M7 16v-5m6 5V5m6 11V8"/></svg><h3>一次能追查原因的实验</h3><p>运行日志保留工具结果、失败、取消和已知用量。配合冻结的评测条件和独立判分，能查清是工具报错、环境异常，还是结果不达标。</p></article>
+ </div>
+ <div class="conclusion">
+  <svg viewBox="0 0 64 64" fill="none" stroke="white" stroke-width="2" aria-hidden="true"><path d="m2 19 30-15 30 15-30 15zM2 32l30 15 30-15M2 45l30 15 30-15"/></svg>
+  <div><h3>如果你想反复改进自己的 Agent，ForgeCode 就值得做。</h3><p>只想让 AI 帮你写代码，可以先用现成的编程助手。需要长期维护专用工具时，自己掌握运行逻辑、验收标准和交付流程才有持续价值。</p></div>
+ </div>
+ <p class="takeaway"><b>尚待验证</b>　目前缺少四款工具在相同条件下的直接对照，无法判断谁更快、更省或编程成功率更高。ForgeCode 的严格验收需要显式启用，可信插件会在宿主运行，原生隔离仍不完整。</p>
+</section>
+</main>
+<footer><div class="wrap row">
+ <strong>ForgeCode · 1.0.0</strong>
+ <div><a href="https://github.com/Titans23/forgecode/blob/main/docs/install/terminal-quickstart.md">使用指南 ↗</a><a href="https://github.com/Titans23/forgecode/blob/main/docs/implementation/progress.json">验证进度 ↗</a><a href="#top">回到顶部 ↑</a></div>
+</div></footer>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+function surface(id) {
+  const canvas = byId(id);
+  const scale = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width *= scale;
+  canvas.height *= scale;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(scale, scale);
+  return ctx;
+}
+const scene = surface("mountain"), lab = surface("result");
+function generator(seed) {
+  return () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+}
+const random = generator(310);
+const lattice = Array.from({length:256*256}, () => random()*2-1);
+function noise(x,y) {
+  const ix = Math.floor(x), iy = Math.floor(y);
+  const read = (a,b) => lattice[(a&255) + (b&255)*256];
+  const smooth = n => n*n*(3-2*n);
+  const u = smooth(x-ix), v = smooth(y-iy);
+  return (read(ix,iy)*(1-u)+read(ix+1,iy)*u)*(1-v)
+       + (read(ix,iy+1)*(1-u)+read(ix+1,iy+1)*u)*v;
+}
+// A continuous height field supplies both the mesh and the point samples.
+function elevation(x,y) {
+  const a=x+.07*noise(4*x,4*y), b=y+.08*noise(4*y+3,4*x);
+  const peak=(u,v,w,h) => Math.max(0,1-Math.hypot((a-u)/w,(b-v)/h));
+  const mass=Math.max(peak(.03,-.22,.78,.98), .68*peak(-.56,-.18,.55,.9),
+    .67*peak(.57,.11,.57,.93), .42*peak(-.2,.48,.6,.5));
+  let ridge=0;
+  for(let i=0;i<6;i++) {
+    const f=3*2**i;
+    ridge+=(.37-Math.abs(noise(f*a+11,f*b+7)))*(.26*.51**i);
+  }
+  const edge=Math.min(1,4*(1-Math.max(Math.abs(x),Math.abs(y))));
+  return .02 + Math.max(0,edge)*Math.max(0,.07+mass**1.3+ridge*(.36+mass));
+}
+const points=[], side=222;
+let summit=[0,0,0];
+for(let i=0;i<side;i++) for(let j=0;j<side;j++) {
+  const x=(i+random()*.72)*2/side-1, y=(j+random()*.72)*2/side-1;
+  const z=elevation(x,y);
+  const shade=Math.min(1,Math.max(0,.47+8*(elevation(x+.018,y-.012)-z)+random()*.42-z*.22));
+  points.push([x,y,z,shade]);
+  if(z>summit[2]) summit=[x,y,z];
+}
+function line(ctx,coords,stroke,width=1) {
+  ctx.beginPath();
+  for(const [x,y] of coords) ctx.lineTo(x,y);
+  ctx.strokeStyle=stroke;
+  ctx.lineWidth=width;
+  ctx.stroke();
+}
+function disc(ctx,x,y,r,color) {
+  ctx.fillStyle=color;
+  ctx.beginPath();
+  ctx.arc(x,y,r,0,Math.PI*2);
+  ctx.fill();
+}
+const startAngle=.64;
+let angle=startAngle, mesh=false;
+function draw() {
+  const c=Math.cos(angle), s=Math.sin(angle);
+  const project=(x,y,z=0) => [380+243*(x*c-y*s),311+99*(x*s+y*c)-225*z];
+  scene.clearRect(0,0,760,488);
+  for(let n=-10;n<=10;n++) {
+    const t=n/10;
+    line(scene,[project(t,-1,0),project(t,1,0)],"#a3beed88",.8);
+    line(scene,[project(-1,t,0),project(1,t,0)],"#a3beed88",.8);
+  }
+  const corners=[[-1,-1],[1,-1],[1,1],[-1,1]];
+  for(const [i,[x,y]] of corners.entries()) {
+    const [X,Y]=corners[(i+1)%4];
+    line(scene,[project(x,y,.05),project(x,y,-.07),project(X,Y,-.07)],"#7c9fda",1);
+    line(scene,[project(x,y),project(X,Y)],"#3464d8",1.3);
+    disc(scene,...project(x,y),3.1,"#225be7");
+  }
+  if(mesh) {
+    const count=88;
+    for(const swap of [false,true]) for(let i=0;i<=count;i++) {
+      const row=[];
+      for(let j=0;j<=count;j++) {
+        const x=(swap?j:i)*2/count-1,y=(swap?i:j)*2/count-1;
+        row.push(project(x,y,elevation(x,y)));
+      }
+      line(scene,row,"#1753d5b3",.9);
+    }
+  } else {
+    for(const [x,y,z,shade] of points) {
+      const [px,py]=project(x,y,z);
+      const r=.72+.56*Math.min(z*2,1);
+      const color=shade<.27?"#4cbfff":shade<.55?"#1476ff":shade<.83?"#1047e6":"#072a98";
+      scene.globalAlpha=Math.min(.96,.37+z*1.05+shade*.22);
+      disc(scene,px,py,r,color);
+    }
+    scene.globalAlpha=1;
+  }
+  const [px,py]=project(...summit);
+  const top=Math.max(24,py-56);
+  line(scene,[[px,py],[px+42,top],[px+85,top]],"#2959c8",1.2);
+  disc(scene,px,py,10,"#185bff33");
+  disc(scene,px,py,5,"white");
+  disc(scene,px,py,3.5,"#164ff0");
+  scene.font="600 15px Consolas, monospace";
+  scene.fillStyle="#22489b";
+  scene.fillText(mesh?"MESH / 88 × 88":points.length.toLocaleString("en-US")+" PTS",px+93,top+5);
+  const base=[71,438];
+  for(const [x,y,label] of [[c,s,"X"],[-s,c,"Y"]]) {
+    line(scene,[base,[71+36*x,438+19*y]],"#4a70bf",1.5);
+    scene.fillText(label,66+50*x,443+30*y);
+  }
+  line(scene,[base,[71,397]],"#4a70bf",1.5);
+  scene.fillText("Z",67,390);
+}
+let drag=null, frame=0;
+const canvas=byId("mountain");
+function redraw() {
+  if(!frame) frame=requestAnimationFrame(()=>{frame=0;draw()});
+}
+canvas.onpointerdown=e=>{
+  canvas.setPointerCapture(e.pointerId);
+  drag={x:e.clientX, angle};
+};
+canvas.onpointermove=e=>{
+  if(!drag) return;
+  angle=drag.angle+(e.clientX-drag.x)*4/canvas.clientWidth;
+  redraw();
+};
+canvas.onlostpointercapture=()=>{drag=null};
+canvas.onkeydown=e=>{
+  if(!["ArrowLeft","ArrowRight","Home"].includes(e.key)) return;
+  e.preventDefault();
+  angle=e.key==="Home"?startAngle:angle+(e.key==="ArrowLeft"?-.12:.12);
+  redraw();
+};
+for(const mode of ["cloud","mesh"]) {
+  byId(mode).onclick=()=>{
+    mesh=mode==="mesh";
+    byId("mesh").setAttribute("aria-pressed",String(mesh));
+    byId("cloud").setAttribute("aria-pressed",String(!mesh));
+    redraw();
+  };
+}
+draw();
+
+// Each batch has labelled terrain and outliers. Only distance enters the filter.
+let batch=0;
+const terrain=[], outliers=[];
+function newSample() {
+  batch++;
+  const rng=generator(batch*811);
+  terrain.length=outliers.length=0;
+  for(let i=0;i<13600;i++) {
+    const x=rng()*2-1,y=rng()*2-1,z=elevation(x,y);
+    const d=rng()*(5+z*5+batch%3);
+    terrain.push([340+224*(.8*x-.6*y),239+82*(.6*x+.8*y)-165*z+(rng()-.5)*d,d]);
+  }
+  for(let i=0;i<250;i++) {
+    const [x,y]=terrain[Math.floor(rng()*terrain.length)];
+    const d=10+batch%4+rng()*(20-batch%4);
+    outliers.push([x,y-3.4*d,d]);
+  }
+  byId("sample").textContent="SAMPLE / "+String(batch).padStart(2,"0");
+  evaluate();
+}
+function evaluate() {
+  const threshold=Number(byId("limit").value);
+  byId("distance").textContent=threshold+" cm";
+  lab.clearRect(0,0,680,370);
+  const paint=(data,r,color)=>{
+    let count=0;
+    for(const [x,y,d] of data) {
+      if(d>threshold) continue;
+      count++;
+      disc(lab,x,y,r,color);
+    }
+    return count;
+  };
+  const retained=100*paint(terrain,1.1,"#7ecbffc9")/terrain.length;
+  const removed=100*(1-paint(outliers,2.5,"#ffae51")/outliers.length);
+  byId("keep").value=retained;
+  byId("clean").value=removed;
+  byId("retain").textContent=retained.toFixed(2)+"%";
+  byId("remove").textContent=removed.toFixed(2)+"%";
+  const verdict=byId("verdict");
+  verdict.classList.toggle("fail",retained<98||removed<95);
+  verdict.textContent=retained<98?"未通过 · 误删了地形点，试着调高阈值。":
+    removed<95?"未通过 · 噪点还太多，试着调低阈值。":
+    "两项通过 · 保持当前阈值，换一批样本复验。";
+}
+byId("limit").oninput=evaluate;
+byId("next").onclick=newSample;
+newSample();
+</script>
+</body>
+</html>
