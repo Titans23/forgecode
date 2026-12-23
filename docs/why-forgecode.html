@@ -351,7 +351,7 @@ agent = AgentDefinition.core(
     system_prompt="你是研究助手，请区分实验记录和推断。",
 )
 options = SessionOptions(agent=agent)</code></pre>
-  <p>这里只创建配置，不会调用模型。<a href="https://github.com/Titans23/forgecode/blob/main/forge/agents.py#L78">core() 工厂方法</a>默认给出通用助手提示词。直接写 <code>AgentDefinition(base="core")</code> 并省略提示词时，当前实现会回退到<a href="https://github.com/Titans23/forgecode/blob/main/forge/prompts/system.md">终端编程提示词</a>，工具表仍然为空。</p>
+  <p>这里只创建配置，不会调用模型。<a href="https://github.com/Titans23/forgecode/blob/main/forge/agents.py#L81">core() 工厂方法</a>默认使用名称 <code>core</code>。直接指定 <code>base="core"</code> 或从 JSON 创建时，使用相同的通用助手提示词。建议为不同助手显式命名，以区分会话存储范围。</p>
  </details>
 </section>
 <section id="compare" class="soft"><div class="wrap block">

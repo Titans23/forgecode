@@ -25,6 +25,45 @@ class Model:
         self.closed = True
 
 
+def test_core_prompt_across_sdk_json_and_cli(tmp_path):
+    from forge.compositions import resolve_agent
+    from forge.runtime.agent_loop import Conversation, load_system_prompt
+
+    class Capture(Model):
+        async def stream(self, messages, tools=None, system=None):
+            self.prompt = system
+            async for event in super().stream(messages, tools, system):
+                yield event
+
+    default = 'You are a helpful assistant.'
+    cases = [
+        (AgentDefinition.core(), default),
+        (AgentDefinition(base='core'), default),
+        (AgentDefinition.from_dict({'base': 'core'}), default),
+        (resolve_agent('core', settings={}), default),
+        (resolve_agent('notes', settings={'agents': {'notes': {'base': 'core'}}}), default),
+        (AgentDefinition.core(system_prompt=''), ''),
+        (AgentDefinition.from_dict({'base': 'core', 'system_prompt': 'Domain rules'}), 'Domain rules'),
+    ]
+
+    async def run():
+        for agent, expected in cases:
+            model = Capture()
+            options = SessionOptions(agent=agent, data_root=tmp_path,
+                config=ForgeConfig(api_key='fixture', model_id='offline'))
+            async with await HarnessSession.open(options, model_client_factory=lambda *a, **kw: model) as session:
+                await session.run('hello')
+                assert model.prompt == expected, agent
+                assert agent.system_prompt == expected
+                assert session.conversation.context_root == tmp_path / 'agents' / agent.name
+
+    asyncio.run(run())
+    assert AgentDefinition(base='core').name == 'coding'  # Retain the existing storage scope.
+    assert Conversation(client=Model(), coding=False).system_prompt == default
+    assert Conversation(client=Model()).system_prompt == load_system_prompt()
+    assert Conversation(client=Model(), system_prompt='custom').system_prompt == 'custom'
+
+
 def test_core_roundtrip_and_storage_scope(tmp_path):
     async def run():
         opts = SessionOptions(agent=AgentDefinition.core('notes'), data_root=tmp_path,

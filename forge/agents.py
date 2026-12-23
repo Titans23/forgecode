@@ -3,6 +3,7 @@ from dataclasses import dataclass, field, asdict
 from typing import Literal
 import re
 
+CORE_SYSTEM_PROMPT = 'You are a helpful assistant.'
 CODING_FEATURES = frozenset({'tasks', 'repository', 'skills', 'hooks', 'mcp', 'checkpoints'})
 
 # Built-in tools for ordinary work. Skills contribute their readers when enabled;
@@ -58,6 +59,8 @@ class AgentDefinition:
             raise ValueError('Agent name must be a simple identifier')
         if self.base not in {'coding', 'core'}:
             raise ValueError('Agent base must be coding or core')
+        if self.base == 'core' and self.system_prompt is None:
+            object.__setattr__(self, 'system_prompt', CORE_SYSTEM_PROMPT)
         if self.sandbox_provider == 'auto':
             object.__setattr__(self, 'sandbox_provider', 'native' if self.base == 'coding' else None)
         if self.sandbox_provider is not None and (not isinstance(self.sandbox_provider, str)
@@ -75,7 +78,7 @@ class AgentDefinition:
             raise ValueError('Context options must be an object')
 
     @classmethod
-    def core(cls, name='core', *, system_prompt='You are a helpful assistant.'):
+    def core(cls, name='core', *, system_prompt=CORE_SYSTEM_PROMPT):
         return cls(name=name, base='core', system_prompt=system_prompt)
 
     def as_dict(self):

@@ -113,7 +113,7 @@ class Conversation:
         self.max_parallel_tools = max_parallel_tools
         self.caller_deadline = caller_deadline
         self.coding = coding
-        from forge.agents import CODING_FEATURES
+        from forge.agents import CODING_FEATURES, CORE_SYSTEM_PROMPT
         self.features = frozenset(CODING_FEATURES if features is None and coding else features or ())
         if tools is not None and registry is not None:
             raise ValueError('Pass tools or registry, not both.')
@@ -150,7 +150,7 @@ class Conversation:
         self.system_prompt = (
             system_prompt
             if system_prompt is not None
-            else load_system_prompt()
+            else (load_system_prompt() if coding else CORE_SYSTEM_PROMPT)
         )
         from forge.sessions.inbox import SessionInbox
         self._messages = [dict(message) for message in (initial_messages or ())]

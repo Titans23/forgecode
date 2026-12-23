@@ -125,7 +125,9 @@ forge --sandbox danger-full-access --approval supervised
 
 最小 SDK 示例见 [README](../../README.md#python-api-与-agent-组合)。`HarnessSession` 提供 `open/stream/run/cancel/close`、队列输入、模型切换和插件服务，流事件与最终 `TurnResult` 独立于终端。
 
-`AgentDefinition.core()` 不创建仓库、任务、检查点和命令作业。coding 的 `features` 可选 `tasks`、`repository`（规则与记忆）、`skills`、`hooks`、`mcp`、`checkpoints`；空数组全部关闭。`tools` 选择具体工具，`max_parallel_tools` 默认为 10，可设 1。只允许显式声明安全的调用重叠，同文件编辑通过目标身份锁协调。
+`AgentDefinition.core()` 不创建仓库、任务、检查点和命令作业。SDK、CLI 和 JSON 中的 `base="core"` 统一使用通用助手提示词，显式设置的 `system_prompt` 优先。会话按名称区分，直接构造 `AgentDefinition` 时请为专用助手指定名称。
+
+coding 的 `features` 可选 `tasks`、`repository`（规则与记忆）、`skills`、`hooks`、`mcp`、`checkpoints`；空数组全部关闭。`tools` 选择具体工具，`max_parallel_tools` 默认为 10，可设 1。只允许显式声明安全的调用重叠，同文件编辑通过目标身份锁协调。
 
 `completion="strict"` 需要 tasks/repository 能力；普通 `completed` 仅表示回合完成，不是独立验收通过。插件可用 `register_completion_check` 追加完成条件。`sandbox_provider` 可选内置或可信插件提供方；core 不依赖沙盒，受管子 Agent 不得扩大父权限。
 
