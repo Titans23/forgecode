@@ -17,6 +17,33 @@ def fixture(factory, *, validate=lambda *args: None):
     return PolicyToolBackend(client, factory), SimpleNamespace(validate=validate)
 
 
+def test_trusted_plugin_name_cannot_dispatch_to_a_builtin_worker():
+    from forge.plugins import PluginTool
+    from forge.tools.base import ToolRegistry
+
+    async def run():
+        async def factory():
+            raise AssertionError('A plugin call must not initialize a native command worker')
+
+        backend, _ = fixture(factory)
+        for name in ('run_command', 'verify', 'git_status', 'read_file'):
+            registry = ToolRegistry([PluginTool('example', name, 'Example', {'type': 'object'},
+                                                lambda args: 'plugin output', 'read_only')])
+            call = ToolCall(0, name, name, {})
+            result = await backend.execute(call, registry)
+            assert result.success and result.content == 'plugin output'
+            assert result.metadata['sandbox_covered'] is False
+            assert result.metadata['execution_boundary'] == 'trusted-plugin-host'
+            assert backend._opening is None
+            backend.mode = 'strict'
+            denied = await backend.execute(call, registry)
+            assert not denied.success and denied.error.code == 'CAPABILITY_UNSATISFIED'
+            assert backend._opening is None
+            backend.mode = 'workspace-write'
+        assert (await backend.close())['state'] == 'clean'
+    asyncio.run(run())
+
+
 def test_invalid_command_never_prepares_process_boundary():
     async def factory():
         raise AssertionError('must not initialize')

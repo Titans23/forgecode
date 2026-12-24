@@ -217,14 +217,11 @@ class Conversation:
             from forge.context.working import WorkingState
             self.working_state = WorkingState()
         self.command_jobs = None
-        if registry is not None and getattr(registry.implementation('run_command'), 'supports_background', False):
+        if registry is not None and registry.has_background_tools:
             from forge.runtime.jobs import CommandJobs
             self.command_jobs = CommandJobs(limit=max_parallel_tools, journal=session_journal,
                                             caller_deadline=caller_deadline)
-            from forge.tools.jobs import JobOutputTool, JobKillTool
-            for tool in (JobOutputTool(resolved_context_root, self.command_jobs), JobKillTool(resolved_context_root, self.command_jobs)):
-                if tool.name not in registry.names:
-                    registry.register(tool)
+            self.command_jobs.attach_controls(registry, resolved_context_root)
         if registry is not None and include_task_tools and self.task_manager is not None:
             from forge.tools.task import create_task_tools
             for task_tool in create_task_tools(
@@ -233,9 +230,7 @@ class Conversation:
             ):
                 registry.register(task_tool)
         self.tools = registry.definitions if registry is not None else tools
-        self.finish_protocol = (
-            registry is not None and 'finish_task' in registry.names
-        )
+        self.finish_protocol = registry is not None and registry.has_submission
         self.context = ContextManager(
             self.messages,
             resolved_context_root,
@@ -404,24 +399,15 @@ class Conversation:
         return repository_context(self, query)
 
     def _tool_definitions(self) -> list[dict[str, Any]] | None:
-        definitions = self.registry.definitions if self.registry is not None else self.tools
         from forge.runtime.capabilities import capabilities_for
-        if not capabilities_for(self.client).accepts_images and definitions:
-            definitions = [item for item in definitions if item['name'] != 'view_image']
-        if (self.registry and definitions and 'run_command' in self.registry.names
-                and not {'job_output', 'job_kill'}.issubset(self.registry.names)):
-            # The executor requires both controls before admitting background work.
-            from forge.tools.shell import DEFAULT_COMMAND_TIMEOUT, RunCommandTool
-            for index, item in enumerate(definitions):
-                if item['name'] == 'run_command' and isinstance(self.registry.implementation('run_command'), RunCommandTool):
-                    schema = item['input_schema']
-                    props = {key: value for key, value in schema['properties'].items()
-                             if key not in {'run_in_background', 'lifetime'}}
-                    props['timeout_seconds'] = {'type': 'number', 'exclusiveMinimum': 0,
-                        'default': props['timeout_seconds'].get('default', DEFAULT_COMMAND_TIMEOUT),
-                        'description': 'Maximum command lifetime in seconds.'}
-                    definitions[index] = {**item, 'input_schema': {**schema, 'properties': props}}
-        return definitions
+        accepts_images = capabilities_for(self.client).accepts_images
+        if self.registry is not None:
+            return self.registry.request_definitions(
+                accepts_images=accepts_images, jobs=getattr(self, 'command_jobs', None))
+        # Older direct clients supply schemas only, with no implementation metadata.
+        if not accepts_images and self.tools:
+            return [item for item in self.tools if item['name'] != 'view_image']
+        return self.tools
 
     @property
     def capabilities(self) -> dict:
@@ -536,7 +522,7 @@ class Conversation:
             for definition in tools
             if self.registry.effect(str(definition.get('name', '')))
             == 'read_only'
-            and str(definition.get('name', '')) != 'finish_task'
+            and self.registry.result_kind(definition['name']) != 'submission'
         ]
 
     def _permission_system_context(self) -> str:

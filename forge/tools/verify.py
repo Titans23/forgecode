@@ -59,6 +59,7 @@ class VerifyInput(CheckCommandInput):
 
 class VerifyTool(Tool[CheckCommandInput]):
     name = 'verify'
+    result_kind = 'verification'
     description = (
         'Run an authorized command and register its actual result as verification '
         'evidence. Uses the same subprocess capability as run_command; accepts '
@@ -86,6 +87,13 @@ class VerifyTool(Tool[CheckCommandInput]):
             self.description = ('Run an authorized check command and record its exit code, output and duration. '
                 'Use assertions or the test runner exit code for pass/fail. No special output format or check IDs '
                 'are required. A zero exit code describes this command, not completion of the whole task.')
+
+    def resolve_arguments(self, arguments, evidence):
+        if not self.strict or not (arguments.get('inherit_checks_from') or arguments.get('check_id')):
+            return arguments
+        from forge.runtime.check_contracts import inherit_check_arguments, resolve_stored_check
+        resolved = resolve_stored_check(arguments, evidence)
+        return inherit_check_arguments(resolved, evidence) if resolved.get('inherit_checks_from') else resolved
 
     async def execute(self, arguments: CheckCommandInput) -> ToolResult:
         if not arguments.command.strip():

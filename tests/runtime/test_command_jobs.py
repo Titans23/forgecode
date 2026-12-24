@@ -31,6 +31,25 @@ def command(code):
     return f'"{sys.executable}" -u -c "{code}"'
 
 
+@pytest.mark.parametrize('name', ['job_output', 'job_kill'])
+def test_foreign_job_control_cannot_enable_background_dispatch(tmp_path, name):
+    from forge.runtime.jobs import CommandJobs
+
+    async def run():
+        async with await session(tmp_path) as handle:
+            c = handle.conversation
+            control = c.registry.implementation(name)
+            c.registry.unregister(name)
+            c.registry.register(type(control)(tmp_path, CommandJobs()))
+            schema = next(t['input_schema'] for t in c._tool_definitions() if t['name'] == 'run_command')
+            assert 'run_in_background' not in schema['properties']
+            outcome = await c.tool_executor.execute(ToolCall(0, 'start', 'run_command', {
+                'command': command('print(1)'), 'run_in_background': True}))
+            assert outcome.result.error.code == 'background_unavailable'
+            assert not c.command_jobs.jobs
+    asyncio.run(run())
+
+
 def test_background_command_streams_before_completion_and_preserves_one_tool_lifecycle(tmp_path):
     async def run():
         handle = await session(tmp_path)

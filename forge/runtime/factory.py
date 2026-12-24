@@ -158,7 +158,7 @@ def create_runtime(
             if name not in agent.tools:
                 registry.unregister(name)
         conversation.tools = registry.definitions
-        conversation.finish_protocol = 'finish_task' in registry.names
+        conversation.finish_protocol = registry.has_submission
     if state is not None:
         conversation.verification_history = list(state.verification_history)
         if hasattr(conversation, 'inbox'):

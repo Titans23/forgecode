@@ -53,6 +53,30 @@ def request(*calls: ToolCall) -> list[Any]:
     ]
 
 
+def test_submission_semantics_follow_the_implementation(tmp_path):
+    from forge.tools.base import ToolRegistry
+    from forge.tools.finish import FinishTaskTool
+
+    class Submit(FinishTaskTool):
+        name = 'deliver_result'
+
+    async def run():
+        args = {'status': 'completed', 'task_kind': 'answer', 'summary': 'Delivered'}
+        client = ScriptedClient(
+            request(ToolCall(0, 'one', Submit.name, args), ToolCall(1, 'two', Submit.name, args)),
+            request(ToolCall(0, 'three', Submit.name, args)))
+        conversation = Conversation(client=client, registry=ToolRegistry([Submit(tmp_path)]),
+                                    context_root=tmp_path, features=frozenset())
+        assert conversation.finish_protocol
+        events = [event async for event in conversation.stream('Submit an answer.')]
+        results = tool_results(events)
+        assert results['one'].error.code == results['two'].error.code == 'finish_must_be_alone'
+        assert results['three'].success and events[-1].result.text == 'Delivered'
+        await conversation.runtime_close()
+
+    asyncio.run(run())
+
+
 def stop() -> list[Any]:
     return request(ToolCall(0, 'stop', 'finish_task', {
         'task_kind': 'change', 'status': 'failed',

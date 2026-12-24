@@ -222,10 +222,11 @@ class ToolExecutor:
                 )
 
         request = self.registry.permission_request(call.name, arguments)
-        if self.jobs is not None and self.jobs.pending_commands and call.name == 'verify':
-            return self._outcome(call, ToolResult.fail('background_jobs_running',
-                'Wait for finite command jobs with job_output, or stop them with job_kill, before verifying. Session services may remain running.'),
-                'rejected', started, arguments, revision, epoch)
+        verification = self.registry.result_kind(call.name) == 'verification'
+        if self.jobs is not None and verification:
+            blocked = self.jobs.verification_blocker()
+            if blocked is not None:
+                return self._outcome(call, blocked, 'rejected', started, arguments, revision, epoch)
         if request is None:
             request = classify_tool_call(effective_call, effect)
             if self.permission_manager.execution_mode is not None:
@@ -237,8 +238,9 @@ class ToolExecutor:
         wider_mode = None
         from forge.tools.base import SandboxInput
         implementation = self.registry.implementation(call.name)
-        background = bool(getattr(implementation, 'supports_background', False) and arguments.get('run_in_background'))
-        if call.name == 'run_command' and arguments.get('lifetime') == 'session':
+        supports_background = getattr(implementation, 'supports_background', False)
+        background = bool(supports_background and arguments.get('run_in_background'))
+        if supports_background and arguments.get('lifetime') == 'session':
             if not background:
                 return self._outcome(call, ToolResult.fail('invalid_arguments',
                     'Session services require run_in_background=true.'), 'rejected', started, arguments, revision, epoch)
@@ -248,7 +250,7 @@ class ToolExecutor:
                 return self._outcome(call, ToolResult.fail('CAPABILITY_UNSATISFIED',
                     'This provider cannot own session services. A supporting full-access session is required; no fallback was used.'),
                     'rejected', started, arguments, revision, epoch)
-        if background and (self.jobs is None or 'job_output' not in self.registry.names or 'job_kill' not in self.registry.names):
+        if background and (self.jobs is None or not self.jobs.has_controls(self.registry)):
             return self._outcome(call, ToolResult.fail('background_unavailable',
                 'This runtime has no owned command job tools. Run in the foreground.'),
                 'rejected', started, arguments, revision, epoch)
@@ -337,7 +339,8 @@ class ToolExecutor:
                     if self.checkpoint_store is None:
                         raise CheckpointError('Checkpoint store is unavailable.')
                     if execution_backend is not None and hasattr(execution_backend, 'snapshot'):
-                        observed = await execution_backend.snapshot(checkpoint_paths, recursive=call.name == 'remove_directory')
+                        observed = await execution_backend.snapshot(checkpoint_paths,
+                            recursive=getattr(implementation, 'recursive_snapshot', False))
                         self.checkpoint_store.capture_observations(checkpoint_id, observed['files'],
                             host=True)
                         checkpoint_paths = tuple(observed['files'])
@@ -435,7 +438,7 @@ class ToolExecutor:
                     and result.error.details.get('command_started') is False)
                 if (
                     not not_started and effect == 'process'
-                    and call.name != 'verify'
+                    and not verification
                     and self.workspace_tracker is not None
                     and hasattr(self.workspace_tracker, 'mark_environment_change')
                 ):
@@ -540,18 +543,7 @@ class ToolExecutor:
             async def run_job():
                 return await self.finish(await operation())
             identity = self.jobs.start(effective_call, run_job, owner=parent_turn.get())
-            hints = [f'job_id: {identity} (queued)']
-            if 'job_output' in self.registry.names:
-                if arguments.get('lifetime') == 'session':
-                    hints.append('Use job_output with after=0 for initial output. Check service readiness separately.')
-                else:
-                    hints.append('Use job_output with wait_for="completion" and wait_seconds=30 to await exit.')
-                hints.append('For new output, pass after=next_cursor from the last response.')
-            if 'job_kill' in self.registry.names:
-                hints.append('Use job_kill to cancel this job.')
-            result = ToolResult.ok('Background command accepted; it has not completed.',
-                content='\n'.join(hints),
-                metadata={'job_id': identity, 'state': 'queued', 'background': True})
+            result = self.jobs.accepted(identity, service=arguments.get('lifetime') == 'session')
             async def finish_start():
                 await self._hook('PostToolUse', effective_call, arguments, result=result)
                 return self._outcome(call, result, 'executed', started, arguments, *self._state())
@@ -638,7 +630,7 @@ class ToolExecutor:
         from forge.observability.events import current
         recorder=current()
         if recorder:
-            if call.name=='verify':
+            if self.registry.result_kind(call.name) == 'verification':
                 await recorder.before_verification()
             recorder.tool_started(call,workspace_revision=self._state()[0],environment_epoch=self._state()[1])
 
@@ -697,7 +689,7 @@ class ToolExecutor:
         # directory listings, commands, task state and MCP reads are not cached.
         if self.backend is not None and hasattr(self.backend, 'observer'):
             return None
-        if call.name != 'read_file' or self.workspace_tracker is None:
+        if self.workspace_tracker is None or not getattr(self.registry.implementation(call.name), 'cache_file_content', False):
             return None
         path = call.arguments.get('path')
         if not isinstance(path, str):
@@ -711,7 +703,7 @@ class ToolExecutor:
             fingerprint = fingerprint_path(self.workspace_tracker.root, str(resolved))
         except (OSError, ValueError, ToolExecutionError):
             return None
-        return json.dumps(call.arguments, sort_keys=True, ensure_ascii=False) + fingerprint
+        return json.dumps([call.name, call.arguments], sort_keys=True, ensure_ascii=False) + fingerprint
 
 
 def default_tool_paths(call: ToolCall) -> tuple[str, ...]:

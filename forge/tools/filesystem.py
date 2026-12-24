@@ -138,6 +138,7 @@ class RemoveDirectoryInput(SandboxInput):
 
 class RemoveDirectoryTool(Tool[RemoveDirectoryInput]):
     name = 'remove_directory'
+    recursive_snapshot = True
     description = (
         'Delete a directory only with explicit authorization. recursive=true includes descendants; add '
         'contents_only=true to keep the parent. The repository root, control paths and trees containing symlinks are rejected.'
@@ -264,6 +265,7 @@ class ReadFileInput(ToolInput):
 class ReadFileTool(Tool[ReadFileInput]):
     concurrency_safe = True
     name = 'read_file'
+    cache_file_content = True
     description = (
         'Read numbered lines from a UTF-8 file. Use inclusive start_line/end_line to select a range; '
         'at most 400 lines are returned per call. Follow continuation metadata for the next page.'

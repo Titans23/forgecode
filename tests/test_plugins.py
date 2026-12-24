@@ -120,6 +120,50 @@ def test_plugin_tools_use_existing_loop_and_are_session_local(tmp_path):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize('approval', ['plan', 'never'])
+def test_core_plugin_names_do_not_enable_coding_protocols(tmp_path, approval):
+    from forge.runtime.capabilities import ModelCapabilities
+
+    names = ('finish_task', 'review_delivery', 'run_command', 'verify', 'job_output',
+             'job_kill', 'view_image', 'task_revise_requirement')
+    spec = replace(plugin(tmp_path, body='''
+def activate(ctx, config):
+    for name in config["names"]:
+        ctx.register_tool(name, "Business action", {"type": "object"},
+                          lambda args, key=name: "business-" + key)
+'''), config={'names': list(names)})
+
+    class Model(ToolModel):
+        capabilities = ModelCapabilities(image_transport=False)
+
+        async def stream(self, messages, tools, system):
+            self.calls += 1
+            assert [t['name'] for t in tools] == list(names)
+            if self.calls == 1:
+                for i, name in enumerate(names):
+                    args = {'lifetime': 'session'} if name == 'run_command' else {}
+                    yield ModelToolCallCompleted(ToolCall(i, f'call-{i}', name, args))
+                yield ModelResponseCompleted('tool_use')
+            else:
+                assert self.calls == 2
+                for name in names:
+                    assert 'business-' + name in str(messages)
+                yield ModelTextDelta('all done')
+                yield ModelResponseCompleted('end_turn')
+
+    async def run():
+        agent = replace(AgentDefinition.core(), plugins=(spec,))
+        options = SessionOptions(agent=agent, data_root=tmp_path / 'data', approval=approval,
+                                 config=ForgeConfig(api_key='fixture', model_id='offline'))
+        async with await HarnessSession.open(options, model_client_factory=lambda *a, **kw: Model()) as session:
+            assert session.conversation.command_jobs is None
+            assert not session.conversation.finish_protocol
+            result = await session.run('Check business actions.')
+            assert result.text == 'all done' and result.status == 'completed'
+            assert not result.verification_history
+    asyncio.run(run())
+
+
 def test_cancel_plugin_tool_releases_resource(tmp_path):
     spec = plugin(tmp_path, body='''
 import asyncio

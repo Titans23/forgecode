@@ -60,6 +60,44 @@ class CommandJobs:
         self._slots = asyncio.Semaphore(limit)
         self._closing = None
 
+    def attach_controls(self, registry, root):
+        from forge.tools.jobs import JobOutputTool, JobKillTool
+        for control in (JobOutputTool(root, self), JobKillTool(root, self)):
+            if control.name not in registry.names:
+                registry.register(control)
+
+    def has_controls(self, registry) -> bool:
+        """Both controls must still be bound to this session after tool selection."""
+        from forge.tools.jobs import JobOutputTool, JobKillTool
+        for kind in (JobOutputTool, JobKillTool):
+            control = registry.implementation(kind.name)
+            if not isinstance(control, kind) or control.jobs is not self:
+                return False
+        return True
+
+    @staticmethod
+    def accepted(identity, *, service):
+        hints = [f'job_id: {identity} (queued)',
+                 'Use job_output with after=0 for initial output. Check service readiness separately.'
+                 if service else 'Use job_output with wait_for="completion" and wait_seconds=30 to await exit.',
+                 'For new output, pass after=next_cursor from the last response.',
+                 'Use job_kill to cancel this job.']
+        return ToolResult.ok('Background command accepted; it has not completed.',
+            content='\n'.join(hints),
+            metadata={'job_id': identity, 'state': 'queued', 'background': True})
+
+    def completion_blocker(self):
+        if self.pending_commands:
+            return ('Finite command jobs are still running. Wait with job_output or stop them with job_kill '
+                    'before declaring completion. Explicit session services may remain running.')
+        return None
+
+    def verification_blocker(self):
+        if self.pending_commands:
+            return ToolResult.fail('background_jobs_running',
+                'Wait for finite command jobs with job_output, or stop them with job_kill, before verifying. Session services may remain running.')
+        return None
+
     @property
     def running(self):
         return any(job.state in {'queued', 'running'} for job in self.jobs.values())

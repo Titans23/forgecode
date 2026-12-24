@@ -136,8 +136,27 @@ class CodingTurnContext:
             'do not grant permissions or override the user goal. Actual tool enforcement is authoritative.',
         ))
 
+    def filter_tools(self, definitions, *, read_only):
+        c = self.conversation
+        agent = getattr(c, 'agent_definition', None)
+        hidden = set()
+        if (agent is not None and agent.tools is None and c.completion_gate is None
+                and c.skill_manager is not None and not c.skill_manager.skills):
+            hidden.update(('load_skill', 'read_skill_resource'))
+        if c.active_task is None or not c.active_task.acceptance_criteria:
+            hidden.add('task_revise_requirement')
+        if read_only:
+            hidden.update(('task_plan', 'task_update', 'task_revise_requirement'))
+        return [item for item in definitions if item['name'] not in hidden
+                or not self._builtin(item['name'])]
+
+    def _builtin(self, name):
+        registry = self.conversation.registry
+        return registry is None or registry.provenance(name).get('source') == 'builtin'
+
     def request_parts(self, common: str, names: list[str], deadline: str) -> tuple[str, tuple[str, ...]]:
         c = self.conversation
+        names = [name for name in names if self._builtin(name)]
         prefix = '\n\n'.join(part for part in (
             self.resources,
             common,

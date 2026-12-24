@@ -196,6 +196,12 @@ class Tool(ABC, Generic[InputT]):
     effect: ClassVar[ToolEffect] = 'read_only'
     concurrency_safe: ClassVar[bool] = False
     file_mutation: ClassVar[bool] = False
+    # These are runtime traits of an implementation, never model-supplied schema fields.
+    result_kind: ClassVar[Literal['ordinary', 'submission', 'review', 'verification']] = 'ordinary'
+    requires_images: ClassVar[bool] = False
+    recursive_snapshot: ClassVar[bool] = False
+    cache_file_content: ClassVar[bool] = False
+    supports_background: ClassVar[bool] = False
 
     def is_concurrency_safe(self, arguments: Mapping[str, Any]) -> bool:
         '''Opt in to overlapping tool bodies; this never grants permission.'''
@@ -343,6 +349,33 @@ class ToolRegistry:
     def implementation(self, name: str) -> ToolContract | None:
         '''Return one internal tool implementation without exposing new schema.'''
         return self._tools.get(name)
+
+    def result_kind(self, name: str) -> str:
+        tool = self._tools.get(name)
+        return tool.result_kind if isinstance(tool, Tool) else 'ordinary'
+
+    @property
+    def has_submission(self) -> bool:
+        return any(self.result_kind(name) == 'submission' for name in self._tools)
+
+    @property
+    def has_background_tools(self) -> bool:
+        return any(getattr(tool, 'supports_background', False) for tool in self._tools.values())
+
+    def request_definitions(self, *, accepts_images: bool, jobs) -> list[dict]:
+        """Project capabilities without mutating the registered schemas."""
+        background = jobs is not None and jobs.has_controls(self)
+        definitions = []
+        for definition in self.definitions:
+            tool = self._tools[definition['name']]
+            if not accepts_images and getattr(tool, 'requires_images', False):
+                continue
+            if not background and getattr(tool, 'supports_background', False):
+                foreground = getattr(tool, 'foreground_definition', None)
+                if foreground is not None:
+                    definition = foreground(definition)
+            definitions.append(definition)
+        return definitions
 
     def mutation_paths(self, call) -> tuple[Path, ...]:
         tool = self._tools.get(call.name)

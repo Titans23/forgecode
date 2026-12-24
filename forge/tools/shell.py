@@ -424,6 +424,17 @@ class RunCommandTool(Tool[RunCommandInput]):
             'files through scripts or redirection. Use authorized filesystem operations instead.'
         )
 
+    @staticmethod
+    def foreground_definition(definition):
+        """Do not advertise jobs when their session controls are unavailable."""
+        schema = definition['input_schema']
+        props = {key: value for key, value in schema['properties'].items()
+                 if key not in {'run_in_background', 'lifetime'}}
+        props['timeout_seconds'] = {'type': 'number', 'exclusiveMinimum': 0,
+            'default': props['timeout_seconds'].get('default', DEFAULT_COMMAND_TIMEOUT),
+            'description': 'Maximum command lifetime in seconds.'}
+        return {**definition, 'input_schema': {**schema, 'properties': props}}
+
     @property
     def allow_container_writes(self) -> bool:
         '''Compatibility view for callers using the pre-profile API.'''

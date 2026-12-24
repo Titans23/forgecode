@@ -17,6 +17,7 @@ class ViewImageInput(ToolInput):
 class ViewImageTool(Tool[ViewImageInput]):
     concurrency_safe = True
     name = 'view_image'
+    requires_images = True
     description = (
         'Read a local PNG, JPEG, GIF or WebP image as visual input. Crop or resize images larger than 512 KiB before reading.'
     )

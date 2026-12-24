@@ -45,6 +45,7 @@ class FinishTaskInput(SubmissionInput):
 
 class FinishTaskTool(Tool[FinishTaskInput]):
     name = 'finish_task'
+    result_kind = 'submission'
     description = (
         'Submit a result for completion. Call alone after necessary actions. '
         'Use partial for incomplete work, blocked for an observed external dependency, '
@@ -79,6 +80,7 @@ class FinishTaskTool(Tool[FinishTaskInput]):
 
 class ReviewDeliveryTool(Tool[ToolInput]):
     name = 'review_delivery'
+    result_kind = 'review'
     description = (
         'Inspect current acceptance gaps before submitting, without ending the turn. '
         'Returns recorded evidence and unmet requirements; does not run new tests. '

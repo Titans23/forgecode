@@ -52,6 +52,8 @@ class PolicyToolBackend(FileToolBackend):
     async def execute(self, call, registry):
         if self._closing is not None:
             return ToolResult.fail('SANDBOX_UNAVAILABLE', 'Execution session is closed')
+        if self._plugin_call(call, registry):
+            return await super().execute(call, registry)
         if call.name in NATIVE_TOOLS:
             invalid = registry.validate(call.name, call.arguments)
             if invalid is not None:

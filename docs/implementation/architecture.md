@@ -41,7 +41,9 @@ coding 的 `features` 可选择 tasks、repository、skills、hooks、mcp、chec
 
 CLI/API 使用 `open_runtime → create_runtime → Conversation.stream → TurnRunner → ToolExecutor`。模型提供方按需导入。ModelStartup 持有构造中的客户端；失败时关闭，成功后把资源交给 Conversation。旧 Engine 不参与普通 CLI/SDK/benchmark 运行；旧 worker 子命令委托 `forge.workers`。共享 ID、JSON 编码和外部操作期限也不依赖旧控制面。
 
-模型循环先提交用户消息和请求快照，再消费流。文本、思考和工具参数立即转发；完整响应通过协议检查后才执行调用。ToolExecutor 统一执行 prepare/dispatch/finish，不能通过其他路径绕过授权、版本检查、Journal 和清理。
+模型循环先提交用户消息和请求快照，再消费流。文本、思考和工具参数立即转发。完整响应通过协议检查后才执行调用。ToolExecutor 统一执行 prepare/dispatch/finish，不能通过其他路径绕过授权、版本检查、Journal 和清理。
+
+注册表按工具实现识别验证、交付审查和提交行为。同名业务插件不会自动触发这些协议，可信插件按来源分派。后台执行需要当前会话实际持有输出与取消工具，缺少任一控制时只提供前台参数。工具名仍用于模型协议、权限规则、日志和执行后端的固定接口。
 
 批次使用有界滚动池，默认最多 10 个执行体。权限、前置 Hook 和结算按模型顺序进行，显式声明安全的工具体可并行。未声明、分类异常、无效参数和单次提权独占；读写组之间有屏障。普通工具错误继续反馈，拒绝、取消和不确定副作用停止补充并收齐已启动调用。模型看到的结果仍按调用顺序排列。
 

@@ -273,19 +273,14 @@ class TurnRunner:
     def _tools(self):
         c = self.conversation
         definitions = c._permission_filtered_tools(c._tool_definitions())
-        agent = getattr(c, 'agent_definition', None)
-        if (definitions and agent is not None and agent.tools is None and c.completion_gate is None
-                and c.skill_manager is not None and not c.skill_manager.skills):
-            definitions = [item for item in definitions if item['name'] not in {'load_skill', 'read_skill_resource'}]
-        task = c.active_task
-        if definitions is not None and (task is None or not task.acceptance_criteria):
-            definitions = [item for item in definitions if item['name'] != 'task_revise_requirement']
-        if (self.read_only and c.permission_manager.execution_mode is None
-                and c.registry is not None and definitions is not None):
+        read_only = self.read_only and c.permission_manager.execution_mode is None and c.registry is not None
+        if definitions and self.coding_context is not None:
+            definitions = self.coding_context.filter_tools(definitions, read_only=read_only)
+        if read_only and definitions:
             definitions = [
                 item for item in definitions
                 if c.registry.effect(item['name']) == 'read_only'
-                and item['name'] not in {'task_plan', 'task_update', 'task_revise_requirement', 'finish_task'}
+                and c.registry.result_kind(item['name']) != 'submission'
             ]
         return definitions
 
@@ -564,29 +559,29 @@ class TurnRunner:
         ordered = sorted(calls, key=lambda call: call.index)
         from forge.runtime.tool_batch import schedule_calls
         completed = {}
-        mixed_finish = len(calls) > 1 and any(call.name == 'finish_task' for call in calls)
+        submission = next((call.name for call in ordered
+                           if c.registry.result_kind(call.name) == 'submission'), None)
+        batch_error = f'{submission} must be submitted alone.' if submission and len(calls) > 1 else None
         interrupted = False
         self.batch_active = True
 
         async def prepare(call):
-            if mixed_finish:
+            if batch_error:
                 return executor.record_result(call, ToolResult.fail(
-                    'finish_must_be_alone', 'finish_task must be submitted alone.'), status='cancelled')
-            if (call.name == 'verify' and getattr(c.registry.implementation('verify'), 'strict', False)
-                    and (call.arguments.get('inherit_checks_from') or call.arguments.get('check_id'))):
-                from forge.runtime.check_contracts import inherit_check_arguments, resolve_stored_check
+                    'finish_must_be_alone', batch_error), status='cancelled')
+            kind = c.registry.result_kind(call.name)
+            if kind == 'verification':
                 try:
-                    arguments = resolve_stored_check(call.arguments, self.state.evidence.verification)
-                    call = replace(call, arguments=inherit_check_arguments(arguments, self.state.evidence.verification)
-                                   if arguments.get('inherit_checks_from') else arguments)
+                    tool = c.registry.implementation(call.name)
+                    call = replace(call, arguments=tool.resolve_arguments(call.arguments, self.state.evidence.verification))
                 except ValueError as error:
                     return executor.record_result(call, ToolResult.fail('check_contract_conflict', str(error)), status='rejected')
             token = parent_turn.set(self.state)
             try:
                 return await executor.prepare(call, checkpoint_id=self.checkpoint_id,
                     scope_checker=self._scope_error,
-                    result_transformer=(self._finish_declaration if call.name == 'finish_task'
-                                        else self._review_delivery if call.name == 'review_delivery' else None))
+                    result_transformer=(self._finish_declaration if kind == 'submission'
+                                        else self._review_delivery if kind == 'review' else None))
             finally:
                 parent_turn.reset(token)
 
@@ -677,8 +672,8 @@ class TurnRunner:
                         self.consecutive_tool_protocol_errors = 0
                 elif outcome.record.status == 'executed':
                     self.consecutive_tool_protocol_errors = 0
-            if mixed_finish:
-                self._protocol_feedback('finish_task must be submitted alone.')
+            if batch_error:
+                self._protocol_feedback(batch_error)
         finally:
             await stream.aclose()
             done = {call.id for call, _ in results}
@@ -750,10 +745,7 @@ class TurnRunner:
 
     def _pending_command_reason(self):
         jobs = self.conversation.command_jobs
-        if jobs is not None and jobs.pending_commands:
-            return ('Finite command jobs are still running. Wait with job_output or stop them with job_kill '
-                    'before declaring completion. Explicit session services may remain running.')
-        return None
+        return jobs.completion_blocker() if jobs is not None else None
 
     async def _workspace_completion_reasons(self) -> tuple[str, ...]:
         c = self.conversation

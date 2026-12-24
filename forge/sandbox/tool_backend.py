@@ -2,7 +2,7 @@
 from dataclasses import replace
 
 from forge.protocol import ContractError, canonical_hash, validate
-from forge.tools.base import ToolError, ToolResult
+from forge.tools.base import ToolError, ToolRegistry, ToolResult
 
 
 FILE_TOOLS = frozenset({'list_directory', 'find_files', 'read_file', 'view_image', 'grep', 'create_directory',
@@ -49,7 +49,19 @@ class FileToolBackend:
             raise ContractError('Authorized checkpoint observation is incomplete', kind='INDETERMINATE', code=-32010)
         return snapshot
 
+    @staticmethod
+    def _plugin_call(call, registry):
+        return (isinstance(registry, ToolRegistry)
+                and registry.provenance(call.name).get('source') == 'trusted_plugin')
+
     async def execute(self, call, registry):
+        # Resolve host extensions before looking up the worker's fixed wire names.
+        if self._plugin_call(call, registry):
+            from forge.plugins import PluginTool
+            if type(registry.implementation(call.name)) is PluginTool and self.mode != 'strict':
+                return await registry.execute(call.name, call.arguments)
+            return ToolResult.fail('CAPABILITY_UNSATISFIED', 'Host plugin execution is unavailable.',
+                metadata={'sandbox_covered': False, 'extension_provenance': registry.provenance(call.name)})
         if call.name in {'job_output', 'job_kill'}:
             from forge.tools.jobs import JobOutputTool, JobKillTool
             if isinstance(registry.implementation(call.name), (JobOutputTool, JobKillTool)):
@@ -112,11 +124,6 @@ class FileToolBackend:
                 return await registry.execute(call.name, call.arguments)
         if call.name in safe_control and registry.provenance(call.name).get('source') == 'builtin':
             return await registry.execute(call.name, call.arguments)
-        if registry.provenance(call.name).get('source') == 'trusted_plugin':
-            from forge.plugins import PluginTool
-            if type(registry.implementation(call.name)) is PluginTool and self.mode != 'strict':
-                # Explicitly trusted host code is not covered by the native worker.
-                return await registry.execute(call.name, call.arguments)
         if self.mode == 'local-trusted':
             result = await registry.execute(call.name, call.arguments)
             return replace(result, metadata={**result.metadata, 'execution_boundary': 'local-trusted-host',
