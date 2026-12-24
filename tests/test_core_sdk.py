@@ -64,6 +64,43 @@ def test_core_prompt_across_sdk_json_and_cli(tmp_path):
     assert Conversation(client=Model(), system_prompt='custom').system_prompt == 'custom'
 
 
+@pytest.mark.parametrize('approval', ['never', 'plan'])
+def test_core_request_has_permissions_and_deadline_without_coding_guidance(tmp_path, approval):
+    from time import monotonic
+    from forge.agents import PluginSpec
+
+    plugin = tmp_path / 'words'
+    plugin.mkdir()
+    (plugin / 'forge-plugin.json').write_text('{"api_version": 1, "id": "words"}')
+    (plugin / 'plugin.py').write_text(
+        'def activate(ctx, config):\n'
+        '    ctx.register_tool("verify", "Verify a spelling", {"type":"object"}, lambda args: "ok")\n')
+
+    class Reader(Model):
+        async def stream(self, messages, tools=None, system=None):
+            assert system == 'Check spelling.'
+            assert [tool['name'] for tool in tools] == ['verify']
+            text = '\n'.join(message['content'] for message in messages)
+            assert '[Caller deadline]' in text and '[ForgeCode Permission Mode]' in text
+            assert approval in text and 'this model request: verify' in text
+            for phrase in ('repository', 'sandbox_permissions', 'Command lifetime', '[Execution resources]',
+                           'Use verify for a check', '[Executed check state]', '[Acceptance reconciliation]'):
+                assert phrase not in text
+            yield ModelTextDelta('ok')
+            yield ModelResponseCompleted('end_turn')
+
+    async def run():
+        agent = AgentDefinition(name='words', base='core', system_prompt='Check spelling.',
+                                plugins=(PluginSpec(str(plugin), trusted=True),))
+        options = SessionOptions(agent=agent, data_root=tmp_path / 'data', approval=approval,
+                                 caller_deadline=monotonic() + 60,
+                                 config=ForgeConfig(api_key='fixture', model_id='offline'))
+        async with await HarnessSession.open(options, model_client_factory=lambda *a, **kw: Reader()) as session:
+            assert (await session.run('Read this word.')).text == 'ok'
+
+    asyncio.run(run())
+
+
 def test_core_roundtrip_and_storage_scope(tmp_path):
     async def run():
         opts = SessionOptions(agent=AgentDefinition.core('notes'), data_root=tmp_path,

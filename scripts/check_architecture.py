@@ -15,7 +15,7 @@ CORE_FILES = {
 OPTIONAL_DOMAINS = (
     'forge.application', 'forge.engine', 'forge.cli', 'forge.terminal',
     'forge.sandbox', 'forge.tasks', 'forge.skills', 'forge.mcp', 'forge.subagents',
-    'forge.context.repository', 'forge.context.working', 'forge.file_mutations',
+    'forge.context.repository', 'forge.context.working', 'forge.context.coding', 'forge.file_mutations',
     'forge.runtime.jobs', 'forge.runtime.completion', 'forge.runtime.workspace',
     'forge.sessions.checkpoint', 'forge.sessions.workspace_lock',
 )

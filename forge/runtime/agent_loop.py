@@ -6,7 +6,6 @@ from collections.abc import AsyncIterator
 from contextlib import aclosing, nullcontext
 from functools import cache
 import asyncio
-import os
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -401,11 +400,8 @@ class Conversation:
     def _repository_context(self, query: str) -> str:
         if not self.coding:
             return ''
-        parts = [self.context.repository.system_suffix(query) if self.context.repository is not None else '']
-        if self.skill_manager is not None:
-            self.skill_manager.refresh()
-            parts.append(self.skill_manager.system_suffix(query))
-        return '\n\n'.join(part for part in parts if part)
+        from forge.context.coding import repository_context
+        return repository_context(self, query)
 
     def _tool_definitions(self) -> list[dict[str, Any]] | None:
         definitions = self.registry.definitions if self.registry is not None else self.tools
@@ -521,55 +517,8 @@ class Conversation:
     ) -> str:
         if not self.coding:
             return self.system_prompt
-        parts = [self.system_prompt]
-        git_available = (
-            self.workspace_tracker is None
-            or getattr(self.workspace_tracker, 'git_available', True)
-        )
-        verification_hint = (
-            'a native build, test, lint, type, syntax, or git diff --check '
-            'command'
-            if git_available
-            else 'a build, test, lint, type, syntax, or task-specific check '
-            '(Git is unavailable in this environment)'
-        )
-        if self.workspace_tracker is not None and getattr(self.workspace_tracker, 'baseline_pending', False):
-            verification_hint = 'a build, test, lint, type, syntax, or task-specific check (Git availability has not been checked yet)'
-        if not include_state:
-            verification_hint = 'a build, test, lint, type, syntax, or task-specific check; use Git only when available'
-        if os.name == 'nt':
-            parts.append(
-                '[Runtime Environment]\n'
-                '- platform: Windows\n'
-                '- process shell for command strings: cmd.exe\n'
-                '- use native Windows command syntax; cmd.exe does not support POSIX heredocs\n'
-                f'- verification: use {verification_hint}'
-            )
-        else:
-            parts.append(
-                '[Runtime Environment]\n'
-                '- platform: POSIX\n'
-                '- process shell for command strings: /bin/sh (POSIX, not necessarily Bash); '
-                'invoke bash explicitly for Bash-only syntax\n'
-                '- repository inspection: prefer dedicated repository tools\n'
-                f'- verification: use {verification_hint}'
-            )
-        if include_state:
-            parts.extend(filter(None, (
-                self.task_manager.system_suffix() if self.task_manager is not None else '',
-                self.working_state.system_suffix() if self.working_state is not None else '',
-            )))
-        if self._tool_definitions() and include_tool_availability:
-            parts.append(
-                '[Runtime Tool Availability]\n'
-                'The tools included with this model request are currently '
-                'available. Decide from the user goal whether to answer, '
-                'inspect, modify, or verify. If earlier conversation text '
-                'claimed tools were unavailable, that claim is stale for '
-                'this request. Use tools directly whenever your chosen '
-                'approach requires repository actions.'
-            )
-        return '\n\n'.join(parts)
+        from forge.context.coding import system_prompt
+        return system_prompt(self, include_tool_availability=include_tool_availability, include_state=include_state)
 
     def _permission_filtered_tools(
         self,
@@ -591,30 +540,16 @@ class Conversation:
         ]
 
     def _permission_system_context(self) -> str:
+        if self.coding:
+            from forge.context.coding import permission_context
+            return permission_context(self.permission_manager)
         mode = self.permission_manager.mode
-        if mode == 'plan':
-            switch = 'workspace-write' if self.permission_manager.execution_mode is not None else 'supervised'
-            return (
-                '[ForgeCode Permission Mode]\n'
-                'Current mode: plan. You may inspect and analyze the '
-                'repository, but you must not request file-writing, patching, '
-                'command-execution, verification, deletion, installation, or '
-                'other effectful tools. Those tools are intentionally absent. '
-                'When the user asks for a change, provide the plan or analysis '
-                'they requested and clearly tell them to switch with '
-                f'`/permission {switch}` before asking '
-                'you to implement it.'
-            )
-        return (
-            '[ForgeCode Permission Mode]\n'
-            f'Approval policy: {mode}. Sandbox mode: {self.permission_manager.execution_mode or "unconfigured"}. '
-            'Ordinary file and command access follows the sandbox policy. '
-            + ('Approval prompts are disabled; do not request sandbox_permissions. '
-               if mode == 'never' else
-               'After a real sandbox denial, request the narrowest wider mode with sandbox_permissions and justification; '
-               'approval applies to that operation only. Missing or rejected approval is final. ')
-            + 'Explicit caller rules and task constraints still apply.'
-        )
+        guidance = {
+            'plan': 'Only inspect and analyze. Do not request tools with side effects.',
+            'never': 'Approval prompts are disabled.',
+        }.get(mode, 'Follow the approval decision for each tool request.')
+        return (f'[ForgeCode Permission Mode]\nApproval policy: {mode}. {guidance} '
+                'Explicit caller rules and task constraints still apply.')
 
     async def compact(self) -> CompactionReport:
         '''Manually summarize committed history for the /compact command.'''
