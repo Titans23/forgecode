@@ -137,6 +137,7 @@ def test_core_business_plugins_do_not_load_coding_tools(tmp_path):
     code = textwrap.dedent('''
         import asyncio, sys
         from pathlib import Path
+        from scripts.check_architecture import optional_domain
         from forge.api import HarnessSession, SessionOptions
         from forge.config import ForgeConfig
         from forge.delivery import load_definition
@@ -172,11 +173,7 @@ def test_core_business_plugins_do_not_load_coding_tools(tmp_path):
                     assert session.backend is None
                     assert (await session.run('check')).model_calls == 2
                     assert session.conversation.capabilities['delivery_repair']['supported'] is False
-            unwanted = set(sys.modules).intersection({
-                'forge.tools.shell', 'forge.tools.git', 'forge.tools.context', 'forge.runtime.completion',
-                'forge.runtime.workspace', 'forge.sessions.workspace_lock', 'forge.sessions.checkpoint',
-                'forge.file_mutations', 'forge.sandbox', 'forge.runtime.jobs', 'forge.context.repository',
-            })
+            unwanted = [name for name in sys.modules if optional_domain(name)]
             assert not unwanted, sorted(unwanted)
         asyncio.run(main())
     ''')
