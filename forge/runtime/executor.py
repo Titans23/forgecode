@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, replace
 from contextvars import Context, copy_context
 from hashlib import sha256
 from time import monotonic
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from forge.hooks import HookEvent, HookOutcome
@@ -22,10 +22,13 @@ from forge.runtime.turn_state import (
     ExecutionStatus,
     execution_record_from_result,
 )
-from forge.runtime.workspace import WorkspaceChange, WorkspaceTracker, fingerprint_path
-from forge.sessions.checkpoint import CheckpointError, CheckpointStore
+from forge.sessions.errors import CheckpointError
 from forge.sessions.trajectory import exception_diagnostics
 from forge.tools.base import ToolRegistry, ToolResult
+
+if TYPE_CHECKING:
+    from forge.runtime.workspace import WorkspaceChange, WorkspaceTracker
+    from forge.sessions.checkpoint import CheckpointStore
 
 
 HookRunner = Callable[[HookEvent], Awaitable[HookOutcome]]
@@ -499,7 +502,9 @@ class ToolExecutor:
                 paths = self.registry.mutation_paths(effective_call)
                 if not paths:
                     return await operation()
-                coordinator = getattr(self.backend, 'file_mutations', self.registry.file_mutations)
+                coordinator = getattr(self.backend, 'file_mutations', None)
+                if coordinator is None:
+                    coordinator = self.registry.file_mutations
                 try:
                     release = await coordinator.acquire(paths)
                 except asyncio.CancelledError:
@@ -697,6 +702,7 @@ class ToolExecutor:
         path = call.arguments.get('path')
         if not isinstance(path, str):
             return None
+        from forge.runtime.workspace import fingerprint_path
         from forge.tools.base import resolve_repository_path, ToolExecutionError
         try:
             resolved = resolve_repository_path(self.workspace_tracker.root, path)

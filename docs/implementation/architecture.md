@@ -10,7 +10,7 @@ ForgeCode 是轻量、可扩展的 Python Agent Harness。Coding Agent 与终端
 
 `AgentDefinition` 选择能力，`SessionOptions` 选择运行参数和执行边界，`RunProfile` 选择入口及可选路由。普通 coding 默认宿主 `danger-full-access` + `never`；core 没有仓库上下文、任务管理、检查点、命令作业或工作区执行锁。
 
-coding 的 `features` 可选择 tasks、repository、skills、hooks、mcp、checkpoints；工具在构造前按 `tools` 筛选。仅含支持后台命令的工具时创建 CommandJobs。strict 完成策略需要 tasks/repository；普通回合无强制全盘扫描、自动检查点、独立意图路由或完成门禁。
+coding 的 `features` 可选择 tasks、repository、skills、hooks、mcp、checkpoints。注册表按 `tools` 选择工具，再导入对应实现和依赖，保持原有顺序。仅含支持后台命令的工具时创建 CommandJobs。strict 完成策略需要 tasks/repository；普通回合无强制全盘扫描、自动检查点、独立意图路由或完成门禁。
 
 `finish_task` 的模型自填验收条件仅在调用方启用 `require_acceptance_reconciliation` 时注册和核对；普通模式不会因引用措辞不匹配而把 completed 改成 partial。已显式配置的完成检查、调用方要求和有限命令等待仍生效；模型声明 partial/failed 保持原状，完成声明也不代表官方判分通过。
 

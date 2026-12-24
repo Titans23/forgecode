@@ -43,61 +43,77 @@ def create_default_registry(
     strict_verification: bool = True,
 ) -> ToolRegistry:
     '''Create built-in tools sharing one task-local workspace tracker.'''
-    # Delayed import prevents runtime.state -> forge.tools package cycles.
-    from forge.subagents.explore import ExploreRepositoryTool
-    from forge.tools.filesystem import (CreateDirectoryTool, ListDirectoryTool, ReadFileTool,
-        RemoveDirectoryTool, ReplaceTextTool, WriteFileChunkTool, WriteFileTool)
-    from forge.tools.finish import FinishTaskTool, ReviewDeliveryTool
-    from forge.tools.git import GitDiffTool, GitStatusTool
-    from forge.tools.patch import ApplyPatchTool
-    from forge.tools.search import FindFilesTool, GrepTool
-    from forge.tools.shell import RunCommandTool
-    from forge.tools.verify import VerifyTool
-    from forge.tools.image import ViewImageTool
     from forge.runtime.workspace import WorkspaceTracker
 
     tracker = WorkspaceTracker(root, observer=getattr(tool_backend, 'observer', None))
-    skill_tools = ()
-    if skills_enabled and (selected_tools is None or {'load_skill', 'read_skill_resource'} & set(selected_tools)):
-        from forge.skills import LoadSkillTool, ReadSkillResourceTool, SkillManager
-        skill_manager = SkillManager(root)
-        skill_tools = ((LoadSkillTool, lambda: LoadSkillTool(root, skill_manager)),
-                       (ReadSkillResourceTool, lambda: ReadSkillResourceTool(root, skill_manager)))
+    selected = None if selected_tools is None else frozenset(selected_tools)
+
+    def wants(*names):
+        return selected is None or not selected.isdisjoint(names)
+
     registry = ToolRegistry(
-        [create() for kind, create in (
-            (ListDirectoryTool, lambda: ListDirectoryTool(root)),
-            (FindFilesTool, lambda: FindFilesTool(root)),
-            (ReadFileTool, lambda: ReadFileTool(root)),
-            (ViewImageTool, lambda: ViewImageTool(root)),
-            (GrepTool, lambda: GrepTool(root)),
-            *skill_tools,
-            (CreateDirectoryTool, lambda: CreateDirectoryTool(root)),
-            (RemoveDirectoryTool, lambda: RemoveDirectoryTool(root)),
-            (WriteFileTool, lambda: WriteFileTool(root)),
-            (WriteFileChunkTool, lambda: WriteFileChunkTool(root)),
-            (ReplaceTextTool, lambda: ReplaceTextTool(root)),
-            (ApplyPatchTool, lambda: ApplyPatchTool(root)),
-            (RunCommandTool, lambda: RunCommandTool(
-                root,
-                execution_profile=execution_profile,
-                allow_container_writes=allow_container_writes,
-            )),
-            (VerifyTool, lambda: VerifyTool(root, tracker, strict=strict_verification)),
-            (GitStatusTool, lambda: GitStatusTool(root)),
-            (GitDiffTool, lambda: GitDiffTool(root)),
-            (ExploreRepositoryTool, lambda: ExploreRepositoryTool(root, client_factory=model_client_factory,
-                                  tool_backend=tool_backend, event_recorder=event_recorder)),
-            (FinishTaskTool, lambda: FinishTaskTool(root, ordinary=not strict_verification)),
-            (ReviewDeliveryTool, lambda: ReviewDeliveryTool(root))
-        ) if selected_tools is None or kind.name in selected_tools],
         workspace_tracker=tracker,
-        # Chunked writes remain an internal compatibility primitive. Normal
-        # model calls can use write_file or apply_patch for large text edits.
+        # Chunked writes remain an internal compatibility primitive.
         hidden_tools={'write_file_chunk'},
-        include_artifact_reader=selected_tools is None or 'read_context_artifact' in selected_tools,
+        include_artifact_reader=wants('read_context_artifact'),
     )
-    if 'run_command' in registry.names and getattr(getattr(tool_backend, 'observer', None), 'policy', {}).get('execution_mode') is not None:
-        registry.implementation('run_command').description = RunCommandTool.description
+
+    # Check selection before importing each family. Keep model-visible order stable.
+    if wants('list_directory'):
+        from forge.tools.filesystem import ListDirectoryTool
+        registry.register(ListDirectoryTool(root))
+    if wants('find_files'):
+        from forge.tools.search import FindFilesTool
+        registry.register(FindFilesTool(root))
+    if wants('read_file'):
+        from forge.tools.filesystem import ReadFileTool
+        registry.register(ReadFileTool(root))
+    if wants('view_image'):
+        from forge.tools.image import ViewImageTool
+        registry.register(ViewImageTool(root))
+    if wants('grep'):
+        from forge.tools.search import GrepTool
+        registry.register(GrepTool(root))
+    if skills_enabled and wants('load_skill', 'read_skill_resource'):
+        from forge.skills import LoadSkillTool, ReadSkillResourceTool, SkillManager
+        manager = SkillManager(root)
+        for kind in (LoadSkillTool, ReadSkillResourceTool):
+            if wants(kind.name):
+                registry.register(kind(root, manager))
+    if wants('create_directory', 'remove_directory', 'write_file', 'write_file_chunk', 'replace_text'):
+        from forge.tools.filesystem import (CreateDirectoryTool, RemoveDirectoryTool,
+                                            ReplaceTextTool, WriteFileChunkTool, WriteFileTool)
+        for kind in (CreateDirectoryTool, RemoveDirectoryTool, WriteFileTool, WriteFileChunkTool, ReplaceTextTool):
+            if wants(kind.name):
+                registry.register(kind(root))
+    if wants('apply_patch'):
+        from forge.tools.patch import ApplyPatchTool
+        registry.register(ApplyPatchTool(root))
+    if wants('run_command'):
+        from forge.tools.shell import RunCommandTool
+        command = RunCommandTool(root, execution_profile=execution_profile,
+                                 allow_container_writes=allow_container_writes)
+        if getattr(getattr(tool_backend, 'observer', None), 'policy', {}).get('execution_mode') is not None:
+            command.description = RunCommandTool.description
+        registry.register(command)
+    if wants('verify'):
+        from forge.tools.verify import VerifyTool
+        registry.register(VerifyTool(root, tracker, strict=strict_verification))
+    if wants('git_status', 'git_diff'):
+        from forge.tools.git import GitDiffTool, GitStatusTool
+        for kind in (GitStatusTool, GitDiffTool):
+            if wants(kind.name):
+                registry.register(kind(root))
+    if wants('explore_repository'):
+        from forge.subagents.explore import ExploreRepositoryTool
+        registry.register(ExploreRepositoryTool(root, client_factory=model_client_factory,
+                                                tool_backend=tool_backend, event_recorder=event_recorder))
+    if wants('finish_task', 'review_delivery'):
+        from forge.tools.finish import FinishTaskTool, ReviewDeliveryTool
+        if wants('finish_task'):
+            registry.register(FinishTaskTool(root, ordinary=not strict_verification))
+        if wants('review_delivery'):
+            registry.register(ReviewDeliveryTool(root))
     return registry
 
 

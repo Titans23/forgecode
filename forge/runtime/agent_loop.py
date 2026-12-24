@@ -40,11 +40,10 @@ from forge.runtime.turn_state import (
     execution_status_for_result,
 )
 from forge.runtime.executor import ToolExecutor
-from forge.runtime.workspace import WorkspaceTracker
 from forge.tools.base import ToolRegistry, ToolResult
-from forge.tools.context import ReadContextArtifactTool
 
 if TYPE_CHECKING:
+    from forge.runtime.workspace import WorkspaceTracker
     from forge.runtime.completion import TaskPolicy
     from forge.skills import SkillManager
     from forge.sessions.checkpoint import CheckpointStore
@@ -249,6 +248,7 @@ class Conversation:
             and registry.include_artifact_reader
             and 'read_context_artifact' not in registry.names
         ):
+            from forge.tools.context import ReadContextArtifactTool
             registry.register(ReadContextArtifactTool(resolved_context_root, self.context))
         self.turn_state: TurnState | None = None
         # Task evidence outlives an individual TurnRunner. Recovery populates
@@ -412,7 +412,8 @@ class Conversation:
         from forge.runtime.capabilities import capabilities_for
         if not capabilities_for(self.client).accepts_images and definitions:
             definitions = [item for item in definitions if item['name'] != 'view_image']
-        if self.registry and definitions and not {'job_output', 'job_kill'}.issubset(self.registry.names):
+        if (self.registry and definitions and 'run_command' in self.registry.names
+                and not {'job_output', 'job_kill'}.issubset(self.registry.names)):
             # The executor requires both controls before admitting background work.
             from forge.tools.shell import DEFAULT_COMMAND_TIMEOUT, RunCommandTool
             for index, item in enumerate(definitions):
@@ -429,14 +430,13 @@ class Conversation:
     @property
     def capabilities(self) -> dict:
         from dataclasses import asdict
-        from forge.runtime.capabilities import capabilities_for
-        from forge.runtime.completion import TaskPolicy
-        policy = self.completion_gate.policy if self.completion_gate else TaskPolicy()
+        from forge.runtime.capabilities import capabilities_for, delivery_repair_capability
+        repair = (self.completion_gate.policy.delivery_repair_capability
+                  if self.completion_gate else delivery_repair_capability())
         return {'model': asdict(capabilities_for(self.client)),
                 'input': {'text': True, 'image': capabilities_for(self.client).accepts_images,
                           'model_modalities_verified': capabilities_for(self.client).model_input_modalities is not None},
-                'delivery_repair': {**policy.delivery_repair_capability,
-                                   'supported': self.completion_gate is not None}}
+                'delivery_repair': {**repair, 'supported': self.completion_gate is not None}}
 
     @property
     def context_stats(self) -> ContextStats:
@@ -478,9 +478,11 @@ class Conversation:
             if not capabilities_for(self.client).accepts_images:
                 raise ValueError('Configured model adapter does not support image input')
         from forge.runtime.runner import TurnRunner
-        from forge.sessions.workspace_lock import workspace_execution
         runner = TurnRunner(self)
-        ownership = workspace_execution(self.context_root) if self.coding and self.registry is not None else nullcontext()
+        ownership = nullcontext()
+        if self.coding and self.registry is not None:
+            from forge.sessions.workspace_lock import workspace_execution
+            ownership = workspace_execution(self.context_root)
         from forge.observability.events import current
         from forge.observability.recorder import JournalRecorder
         inherited=current()

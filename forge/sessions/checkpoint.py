@@ -13,14 +13,11 @@ from time import perf_counter_ns
 from typing import Any, Iterable
 from uuid import uuid4
 
+from forge.sessions.errors import CheckpointError as CheckpointError
 from forge.storage_paths import private_storage_path
 
 
 CHECKPOINT_PATTERN = re.compile(r'checkpoint-[0-9a-f]{20}')
-
-
-class CheckpointError(RuntimeError):
-    '''Base error for file checkpoint operations.'''
 
 
 class CheckpointConflictError(CheckpointError):

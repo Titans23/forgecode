@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping
+from functools import cached_property
 from pathlib import Path
 from typing import Any, ClassVar, Generic, Literal, TypeVar
 
@@ -291,10 +292,13 @@ class ToolRegistry:
         self._hidden_tools = frozenset(hidden_tools)
         self.include_artifact_reader = include_artifact_reader
         self.workspace_tracker = workspace_tracker
-        from forge.file_mutations import FileMutationLocks
-        self.file_mutations = FileMutationLocks()
         for tool in tools:
             self.register(tool)
+
+    @cached_property
+    def file_mutations(self):
+        from forge.file_mutations import FileMutationLocks
+        return FileMutationLocks()
 
     def register(self, tool: ToolContract) -> None:
         if tool.name in self._tools:

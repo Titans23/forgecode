@@ -8,6 +8,7 @@ from pathlib import Path
 from hashlib import sha256
 import re
 
+from forge.runtime.capabilities import delivery_repair_capability, effective_delivery_repairs
 from forge.runtime.state import VerificationEvidence
 from forge.runtime.check_contracts import (
     assertion_contract,
@@ -60,14 +61,11 @@ class TaskPolicy:
 
     @property
     def effective_delivery_repairs(self) -> int:
-        return max(0, min(2, self.max_delivery_repairs))
+        return effective_delivery_repairs(self.max_delivery_repairs)
 
     @property
     def delivery_repair_capability(self) -> dict:
-        return {'parameter': 'TaskPolicy.max_delivery_repairs',
-                'configuration_key': 'max_delivery_repairs', 'default': 0, 'maximum': 2,
-                'configured': self.max_delivery_repairs, 'effective': self.effective_delivery_repairs,
-                'distinct_gap_sets_only': True, 'budget': 'shared_with_parent_attempt'}
+        return delivery_repair_capability(self.max_delivery_repairs)
 
 
 @dataclass(frozen=True, slots=True)

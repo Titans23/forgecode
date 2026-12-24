@@ -132,6 +132,58 @@ def test_core_import_and_turn_without_optional_modules(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_core_business_plugins_do_not_load_coding_tools(tmp_path):
+    # Probe in a clean interpreter: other tests intentionally import coding tools.
+    code = textwrap.dedent('''
+        import asyncio, sys
+        from pathlib import Path
+        from forge.api import HarnessSession, SessionOptions
+        from forge.config import ForgeConfig
+        from forge.delivery import load_definition
+        from forge.runtime.state import ModelToolCallCompleted, ModelTextDelta, ModelResponseCompleted, ToolCall
+
+        class Model:
+            model = 'offline'
+            provider = 'anthropic'
+            called = False
+
+            async def stream(self, messages, tools, system):
+                if not self.called:
+                    self.called = True
+                    assert any(t['name'] == self.name for t in tools)
+                    yield ModelToolCallCompleted(ToolCall(0, 'one', self.name, self.arguments))
+                    yield ModelResponseCompleted('tool_use')
+                else:
+                    assert self.expected in str(messages[-1]), messages[-1]
+                    yield ModelTextDelta('ok')
+                    yield ModelResponseCompleted('end_turn')
+
+        async def main():
+            for name, tool, args, expected in (
+                ('expenses', 'summarize_expenses', {'csv': 'category,amount\\ntravel,12.00\\n'}, '12.00'),
+                ('notes', 'save_note', {'text': 'example'}, 'saved'),
+            ):
+                model = Model()
+                model.name, model.arguments, model.expected = tool, args, expected
+                agent = load_definition(Path('examples/agents') / name / 'agent.json', trust=True)
+                options = SessionOptions(agent=agent, data_root=Path(sys.argv[1]),
+                    config=ForgeConfig(api_key='fixture', model_id='offline'))
+                async with await HarnessSession.open(options, model_client_factory=lambda *a, **kw: model) as session:
+                    assert session.backend is None
+                    assert (await session.run('check')).model_calls == 2
+                    assert session.conversation.capabilities['delivery_repair']['supported'] is False
+            unwanted = set(sys.modules).intersection({
+                'forge.tools.shell', 'forge.tools.git', 'forge.tools.context', 'forge.runtime.completion',
+                'forge.runtime.workspace', 'forge.sessions.workspace_lock', 'forge.sessions.checkpoint',
+                'forge.file_mutations', 'forge.sandbox', 'forge.runtime.jobs', 'forge.context.repository',
+            })
+            assert not unwanted, sorted(unwanted)
+        asyncio.run(main())
+    ''')
+    result = subprocess.run([sys.executable, '-c', code, str(tmp_path)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_core_cancellation_closes_client(tmp_path):
     class Waiting(Model):
         async def stream(self, **kwargs):
@@ -159,6 +211,25 @@ def test_tool_selection_applies_to_task_tools_too(tmp_path):
     assert conversation.registry.names == ('read_file',)
     assert not conversation.finish_protocol
     asyncio.run(conversation.runtime_close())
+
+
+def test_read_only_catalog_does_not_import_unselected_tool_families(tmp_path):
+    code = textwrap.dedent('''
+        import sys
+        from pathlib import Path
+        from forge.tools import create_default_registry
+        registry = create_default_registry(Path(sys.argv[1]), selected_tools=('read_file',))
+        assert registry.names == ('read_file',)
+        assert registry.definitions[0]['name'] == 'read_file'
+        unexpected = set(sys.modules).intersection({
+            'forge.tools.shell', 'forge.tools.git', 'forge.tools.verify', 'forge.tools.finish',
+            'forge.tools.patch', 'forge.tools.search', 'forge.tools.image', 'forge.subagents.explore',
+            'forge.skills', 'forge.tasks.manager',
+        })
+        assert not unexpected, sorted(unexpected)
+    ''')
+    result = subprocess.run([sys.executable, '-c', code, str(tmp_path)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_coding_features_and_tool_constructors_are_optional(tmp_path, monkeypatch):
