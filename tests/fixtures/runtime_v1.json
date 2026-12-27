@@ -1,0 +1,45 @@
+{
+  "waiting": [
+    ["user_message", "订单 DEMO-01 发货了吗？"],
+    ["model_request_started", 1],
+    ["model_request_finished", "completed", "tool_use"],
+    ["tool_requested", "orders_read", {"orderNo": "DEMO-01"}],
+    ["tool_started", "orders_read", {"orderNo": "DEMO-01"}],
+    ["tool_completed", "orders_read", "executed", "WAITING"],
+    ["tool_result_message", "WAITING"],
+    ["model_request_started", 2],
+    ["model_request_finished", "completed", "end_turn"],
+    ["turn_completed", "completed", "订单未发货。"]
+  ],
+  "shipped": [
+    ["user_message", "订单 DEMO-01 发货了吗？"],
+    ["model_request_started", 1],
+    ["model_request_finished", "completed", "tool_use"],
+    ["tool_requested", "orders_read", {"orderNo": "DEMO-01"}],
+    ["tool_started", "orders_read", {"orderNo": "DEMO-01"}],
+    ["tool_completed", "orders_read", "executed", "SHIPPED"],
+    ["tool_result_message", "SHIPPED"],
+    ["model_request_started", 2],
+    ["model_request_finished", "completed", "end_turn"],
+    ["turn_completed", "completed", "订单已发货。"]
+  ],
+  "chat": [
+    ["user_message", "你好"],
+    ["model_request_started", 1],
+    ["model_request_finished", "completed", "end_turn"],
+    ["turn_completed", "completed", "你好。"]
+  ],
+  "early_cancel": [
+    ["user_message", "wait"],
+    ["model_request_started", 1],
+    ["model_request_finished", "cancelled", null],
+    ["turn_cancelled", "caller_cancelled"]
+  ],
+  "legacy": {
+    "read_only": true,
+    "messages": [
+      {"role": "user", "content": "previous question"},
+      {"role": "assistant", "content": "previous answer"}
+    ]
+  }
+}
