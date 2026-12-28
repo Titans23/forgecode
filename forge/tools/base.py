@@ -11,6 +11,7 @@ from typing import Any, ClassVar, Generic, Literal, TypeVar
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from forge.permissions.policy import PermissionRequest
+from forge_core.tools.registry import ToolEffect as ToolEffect, ToolRegistry as CoreRegistry
 from forge.tools.paths import (
     file_access_guard as file_access_guard,
     resolve_repository_path as resolve_repository_path,
@@ -283,7 +284,7 @@ class Tool(ABC, Generic[InputT]):
         '''Execute already validated arguments.'''
 
 
-class ToolRegistry:
+class ToolRegistry(CoreRegistry):
     '''Resolve tool names and expose schemas in deterministic order.'''
 
     def __init__(
@@ -294,61 +295,14 @@ class ToolRegistry:
         hidden_tools: Iterable[str] = (),
         include_artifact_reader: bool = False,
     ) -> None:
-        self._tools: dict[str, ToolContract] = {}
-        self._hidden_tools = frozenset(hidden_tools)
+        super().__init__(tools, hidden_tools=hidden_tools)
         self.include_artifact_reader = include_artifact_reader
         self.workspace_tracker = workspace_tracker
-        for tool in tools:
-            self.register(tool)
 
     @cached_property
     def file_mutations(self):
         from forge.file_mutations import FileMutationLocks
         return FileMutationLocks()
-
-    def register(self, tool: ToolContract) -> None:
-        if tool.name in self._tools:
-            raise ValueError(f'Duplicate tool name: {tool.name}')
-        self._tools[tool.name] = tool
-
-    def unregister(self, name: str) -> None:
-        '''Remove a dynamically registered tool if it exists.'''
-        self._tools.pop(name, None)
-
-    @property
-    def definitions(self) -> list[dict[str, Any]]:
-        return [
-            tool.definition
-            for name, tool in self._tools.items()
-            if name not in self._hidden_tools
-        ]
-
-    @property
-    def names(self) -> tuple[str, ...]:
-        return tuple(self._tools)
-
-    def definition(self, name: str) -> dict[str, Any] | None:
-        '''Return one registered schema, including a phase-hidden fallback.'''
-        tool = self._tools.get(name)
-        return None if tool is None else tool.definition
-
-    def effect(self, name: str) -> ToolEffect | None:
-        tool = self._tools.get(name)
-        return None if tool is None else tool.effect
-
-    def is_concurrency_safe(self, name: str, arguments: Mapping[str, Any]) -> bool:
-        tool = self._tools.get(name)
-        classifier = getattr(tool, 'is_concurrency_safe', None)
-        if name in self._hidden_tools or not callable(classifier):
-            return False
-        try:
-            return self.validate(name, arguments) is None and classifier(arguments) is True
-        except Exception:
-            return False
-
-    def implementation(self, name: str) -> ToolContract | None:
-        '''Return one internal tool implementation without exposing new schema.'''
-        return self._tools.get(name)
 
     def result_kind(self, name: str) -> str:
         tool = self._tools.get(name)
@@ -383,62 +337,3 @@ class ToolRegistry:
             return ()
         from forge.tools.paths import mutation_target_paths
         return tuple(getattr(tool, 'root') / path for path in mutation_target_paths(call, maximum=None))
-
-    def provenance(self, name: str) -> dict[str, Any]:
-        tool = self._tools.get(name)
-        return {} if tool is None else tool.provenance
-
-    def permission_request(
-        self,
-        name: str,
-        arguments: Mapping[str, Any],
-    ) -> PermissionRequest | None:
-        tool = self._tools.get(name)
-        if tool is None:
-            return None
-        return tool.permission_request(arguments)
-
-    def audit_arguments(
-        self,
-        name: str,
-        arguments: Mapping[str, Any],
-    ) -> dict[str, Any]:
-        tool = self._tools.get(name)
-        return dict(arguments) if tool is None else tool.audit_arguments(arguments)
-
-    async def execute(
-        self,
-        name: str,
-        arguments: Mapping[str, Any],
-    ) -> ToolResult:
-        tool = self._tools.get(name)
-        if tool is None:
-            return ToolResult.fail(
-                'unknown_tool',
-                f'Unknown tool: {name}',
-                details={'available_tools': list(self._tools)},
-            )
-        return await tool.run(arguments)
-
-    def validate(
-        self,
-        name: str,
-        arguments: Mapping[str, Any],
-    ) -> ToolResult | None:
-        '''Validate a request without executing it.
-
-        The runtime uses this before hooks and authorization so a hook cannot
-        turn an invalid request into an opaque permission side effect.  The
-        concrete tool still validates again at its execution boundary.
-        '''
-        tool = self._tools.get(name)
-        if tool is None:
-            return ToolResult.fail(
-                'unknown_tool',
-                f'Unknown tool: {name}',
-                details={'available_tools': list(self._tools)},
-            )
-        return tool.validate(arguments)
-
-
-ToolEffect = Literal['read_only', 'workspace_write', 'process']

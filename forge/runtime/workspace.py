@@ -250,6 +250,8 @@ class WorkspaceTracker:
                 ['git', 'check-ignore', '-q', '--', '.'],
                 cwd=self.root, timeout_seconds=30,
             )
+            if ignored.cleanup_unconfirmed:
+                return None
             if ignored.exit_code != 1:
                 self.git_available = False
                 return self._capture_filesystem()
@@ -272,6 +274,8 @@ class WorkspaceTracker:
         except OSError:
             self.git_available = False
             return self._capture_filesystem()
+        if result.cleanup_unconfirmed:
+            return None
         if result.exit_code != 0:
             self.git_available = False
             return self._capture_filesystem()

@@ -24,6 +24,7 @@ try {
   const interpreter = run(uv, ['python', 'find', '--system', '--managed-python', python], {
     ...options, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8',
   }).stdout.trim();
+  run(interpreter, ['-I', '-B', '-S', 'scripts/materialize_core.py', '--ensure'], options);
   console.error('Building ForgeCode (details: dist/package-build.log)...');
   run(interpreter, ['scripts/package_cli.py'], options);
   const report = JSON.parse(readFileSync(join(root, 'dist/npm-package-report.json'), 'utf8'));

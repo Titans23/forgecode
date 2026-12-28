@@ -121,7 +121,9 @@ class ForgeCodeHarborAgent(BaseInstalledAgent):
             digest = self._frozen_configuration['source_manifest']['content_sha256']
             await self._exec_install(environment, command=installed_check(digest))
             return
+        from benchmark.harbor.snapshot import verified_core
         install_spec = await self._prepare_install_spec(environment)
+        core = verified_core(self.logs_dir / 'forgecode-source') if self._package is None else None
         user = shlex.quote(str(environment.default_user or 'root'))
         apt_setup = ''
         if self._frozen_configuration:
@@ -146,22 +148,22 @@ class ForgeCodeHarborAgent(BaseInstalledAgent):
         )
         await self._exec_install(
             environment,
-            command=_locked_install_command(install_spec) if self._frozen_configuration else _install_command(
+            command=_locked_install_command(install_spec, core_lock=core) if self._frozen_configuration else _install_command(
                 install_spec,
-                retries=self._install_retries,
+                core_lock=core, retries=self._install_retries,
                 retry_delay_seconds=self._install_retry_delay_seconds,
             ),
         )
         composition = (self._frozen_configuration or {}).get('composition')
         if composition:
-            # Standard installer and exact pins, with the SDK supplied by its frozen source above.
-            requirements = '\n'.join(line for line in composition['dependencies'].splitlines()
-                                     if not line.startswith('forge-code==')) + '\n'
+            requirements = _plugin_requirements(composition['dependencies'])
+            if not requirements:
+                return
             path = self.logs_dir / 'plugin-requirements.lock'
             path.write_text(requirements, encoding='utf-8')
             remote = _AGENT_ROOT + '/plugin-requirements.lock'
             await environment.upload_file(path, remote)
-            await self._exec_install(environment, command=f'{shlex.quote(_AGENT_ROOT + "/bin/uv")} pip install '
+            await self._exec_install(environment, command=f'{shlex.quote(_AGENT_ROOT + "/bin/uv")} pip install --no-deps '
                 f'--python {shlex.quote(_venv_python())} --cache-dir {shlex.quote(_CACHE_DIR)} -r {shlex.quote(remote)}')
 
     async def _exec_install(self, environment: BaseEnvironment, command: str, *, user: str | int | None = None):
@@ -337,6 +339,8 @@ class ForgeCodeHarborAgent(BaseInstalledAgent):
                 + ', '.join(missing)
             )
 
+        from benchmark.harbor.snapshot import verified_core
+        core = verified_core(source)
         staged = self.logs_dir / 'forgecode-source'
         if staged.exists():
             shutil.rmtree(staged)
@@ -369,6 +373,12 @@ class ForgeCodeHarborAgent(BaseInstalledAgent):
                 shutil.copytree(source/relative,staged/relative,ignore=_ignore_source_artifacts)
         if (source/'uv.lock').is_file():
             shutil.copy2(source/'uv.lock',staged/'uv.lock')
+        if core:
+            shutil.copy2(source / 'core-artifact.lock', staged)
+            (staged / '.core-dist').mkdir()
+            shutil.copy2(source / '.core-dist' / core['filename'], staged / '.core-dist')
+        if verified_core(staged) != core:
+            raise ValueError('Core pin changed before upload')
         if (source/'benchmark/catalog.py').is_file():
             shutil.copy2(source/'benchmark/catalog.py',staged/'benchmark/catalog.py')
         if manifest is not None:
@@ -513,15 +523,41 @@ def _git_baseline_command() -> str:
     )
 
 
+def _plugin_requirements(pins: str) -> str:
+    """Delivery already includes transitive pins. Never resolve a replacement runtime."""
+    result = []
+    for line in pins.splitlines():
+        if not line.strip():
+            continue
+        match = re.fullmatch(r'([A-Za-z0-9][A-Za-z0-9_.-]*)==([A-Za-z0-9_.+!-]+)', line.strip())
+        if not match:
+            raise ValueError('Expected a pinned plugin dependency')
+        if re.sub('[-_.]+', '-', match[1]).lower() not in {'forge-code', 'forge-core'}:
+            result.append(match[0] + '\n')
+    return ''.join(result)
+
+
+def _core_install_inputs(source: str, lock: dict | None) -> tuple[str, str]:
+    if not lock:
+        return '', ''
+    path = source + '/.core-dist/' + lock['filename']
+    checksum = shlex.quote(lock['sha256'] + '  ' + path)
+    return f'printf "%s\\n" {checksum} | sha256sum -c -; ', shlex.quote(path)
+
+
 def _install_command(
     install_spec: str,
     *,
     retries: int = 3,
     retry_delay_seconds: float = 5,
+    core_lock: dict | None = None,
 ) -> str:
+    verify, wheel = _core_install_inputs(install_spec, core_lock)
+    install_core = ('"$UV_BIN" pip install --python "$AGENT_ROOT/.venv/bin/python" '
+                    f'--cache-dir "$CACHE_DIR" {wheel} && ') if wheel else ''
     return (
         'set -euo pipefail; '
-        f'AGENT_ROOT={shlex.quote(_AGENT_ROOT)}; '
+        f'{verify}AGENT_ROOT={shlex.quote(_AGENT_ROOT)}; '
         f'CACHE_DIR={shlex.quote(_CACHE_DIR)}; '
         'export UV_PYTHON_INSTALL_DIR="$CACHE_DIR/python"; '
         'UV_BIN="$AGENT_ROOT/bin/uv"; '
@@ -546,13 +582,13 @@ def _install_command(
         '        "$UV_BIN" pip install --require-hashes '
         '        --python "$AGENT_ROOT/.venv/bin/python" --cache-dir "$CACHE_DIR" '
         f'        -r {shlex.quote(install_spec + "/benchmark/harbor/runtime-requirements.txt")} && '
-        '        "$UV_BIN" pip install --no-deps '
+        f'        {install_core}"$UV_BIN" pip install --no-deps '
         '        --python "$AGENT_ROOT/.venv/bin/python" --cache-dir "$CACHE_DIR" '
         f'        {shlex.quote(install_spec)}; '
         '      else "$UV_BIN" pip install '
         '      --python "$AGENT_ROOT/.venv/bin/python" '
         '      --cache-dir "$CACHE_DIR" '
-        f'      {shlex.quote(install_spec)}; fi; then break; fi; '
+        f'      {wheel} {shlex.quote(install_spec)}; fi; then break; fi; '
         '  fi; '
         f'  if [ "$attempt" -ge {retries} ]; then exit 1; fi; '
         f'  sleep "$((attempt * {retry_delay_seconds:g}))"; '
@@ -584,7 +620,8 @@ def _prerequisite_install_command() -> str:
         'fi; ')
 
 
-def _locked_install_command(source: str) -> str:
+def _locked_install_command(source: str, *, core_lock: dict | None = None) -> str:
+    verify, _ = _core_install_inputs(source, core_lock)
     from benchmark.harbor.prepare import UV_VERSION
     # SHA-256 of the uv member of the official static Linux release archives
     # (x86_64 and aarch64 respectively). No trust is placed in a cache receipt.
@@ -593,7 +630,7 @@ def _locked_install_command(source: str) -> str:
         '6470fe2ab573e01f703fd76cada1952f7755dd0fc7f2f6ac0bee1d5f8ba4413e',
         '81c5580512517a912bad0057062d689fa74163772d43b013ee670e11fd524380'])
     return ('set -euo pipefail; '
-        f'export UV_PROJECT_ENVIRONMENT={shlex.quote(_AGENT_ROOT+"/.venv")}; '
+        f'{verify}export UV_PROJECT_ENVIRONMENT={shlex.quote(_AGENT_ROOT+"/.venv")}; '
         f'export UV_PYTHON_INSTALL_DIR={shlex.quote(_CACHE_DIR+"/python")}; '
         f'UV_BIN={shlex.quote(_AGENT_ROOT+"/bin/uv")}; '
         'export UV_HTTP_RETRIES=2 UV_HTTP_TIMEOUT=60; '

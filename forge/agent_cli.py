@@ -22,7 +22,7 @@ def check(definition: Path, cases: Path = typer.Option(..., '--cases'),
 
 @app.command('export')
 def export(definition: Path, destination: Path, cases: Path = typer.Option(..., '--cases'),
-           sdk_wheel: Path = typer.Option(..., '--sdk-wheel', help='Matching SDK wheel built with uv build --wheel.'),
+           sdk_wheel: Path = typer.Option(..., '--sdk-wheel', help='Matching SDK wheel with the locked Core wheel beside it or in .core-dist.'),
            receipt: Path | None = None, models: Path | None = None):
     result = export_agent(load_definition(definition), json.loads(cases.read_text(encoding='utf-8')), destination,
                           receipt=json.loads(receipt.read_text(encoding='utf-8')) if receipt else None,

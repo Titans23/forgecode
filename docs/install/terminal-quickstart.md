@@ -21,7 +21,9 @@ forge --version
 npm install -g ./titans23-forgecode-1.0.0.tgz
 ```
 
-Python SDK 可在源码目录使用 `uv venv` 和 `uv pip install -e '.[anthropic]'`。完整终端安装为 `uv tool install '.[terminal]'`；wheel 安装需带相应 extras，例如 `uv tool install 'dist/forge_code-1.0.0-py3-none-any.whl[terminal]'`。
+以上安装包对应已发布的源码标签。当前开发版将 ForgeCore 独立锁定。先按[开发与验证](#开发与验证)准备可信制品，
+再运行 `uv sync --locked --no-dev --extra anthropic`。使用已构建的开发版时，先核验 Core，
+再将它与应用一起安装，例如 `uv tool install --with .core-dist/forge_core-0.1.0.dev19-py3-none-any.whl 'dist/forge_code-1.0.0-py3-none-any.whl[terminal]'`。
 
 | Extra | 用途 |
 |---|---|
@@ -160,7 +162,8 @@ forge plugin develop "开发一个问候工具" --directory ./greeter --cases ./
 
 不带 `--execute` 只生成计划/骨架。执行默认使用严格 coding 与 workspace-write，验收预期由控制器持有；完成后不自动启用。接口检查、独立业务结果与模型表现分别记录，不能把插件检查当作恶意代码隔离认证。
 
-交付 Agent 时使用与验收源码匹配的 SDK wheel：
+交付 Agent 时，`--sdk-wheel` 指向与验收源码匹配的 ForgeCode wheel。将锁定的 Core wheel 放在它旁边，
+或在源码环境使用已核验的 `.core-dist/`。导出清单记录两份源码摘要和两份制品摘要。
 
 ```sh
 uv build --wheel
@@ -169,7 +172,9 @@ forge agent export ./agent.json ./delivery.zip --cases ./acceptance.json --recei
 forge agent import ./delivery.zip ./imported
 ```
 
-在导入目录安装 `requirements.lock`，配置环境变量引用，重新 `agent check`；旧回执只是来源证明，环境或绑定变化会使它失效。示例包括 [笔记](../../examples/agents/notes)、[报销](../../examples/agents/expenses)、[子任务](../../examples/agents/coordinator)和[内部 HTTP](../../examples/agents/internal_http)。
+在导入目录安装 `requirements.lock`，配置环境变量引用，重新 `agent check`。第三方依赖仍需从可信索引或本地缓存取得。
+旧 v1 归档可读取，原回执不会自动生效。通过 Python API 仅导出源码时需要预装匹配的两个包。
+示例包括 [笔记](../../examples/agents/notes)、[报销](../../examples/agents/expenses)、[子任务](../../examples/agents/coordinator)和[内部 HTTP](../../examples/agents/internal_http)。
 
 ## 评测与轨迹
 
@@ -187,20 +192,35 @@ forge eval export ./evaluation-run --format openai
 
 运行实际模型或公共基准会产生费用；范围和环境准备须由调用方授权。`evals.runner` 的本地夹具默认原生 workspace-write，与普通 coding 的默认宿主模式不同。
 
-Journal 保存私有完整事实。导出 ATIF / OpenAI messages JSONL 会脱敏，并保留失败、取消、未完成请求和未知用量；SDK 对应 `journal_to_atif(path)`、`journal_to_openai(path)`，ATIF 格式校验需要 `evaluation` extra。ATIF 的 `reasoning_content` 保存模型实际输出的思考，system 步骤保留回合终态及结束原因，各步骤通过 `extra.turn_id` 关联回合。例如请求被取消、回合因调用方截止而结束，这两个事实分别保留。新会话/恢复事件记录 Forge 版本；旧记录缺少版本时保持 unknown，跨版本会话标记 mixed。导出器版本与记录版本分开。
+Journal 保存私有完整事实。导出 ATIF / OpenAI messages JSONL 会脱敏，并保留失败、取消、未完成请求和未知用量；SDK 对应 `journal_to_atif(path)`、`journal_to_openai(path)`，ATIF 格式校验需要 `evaluation` extra。ATIF 的 `reasoning_content` 保存模型实际输出的思考，system 步骤保留回合终态及结束原因，各步骤通过 `extra.turn_id` 关联回合。例如请求被取消、回合因调用方截止而结束，这两个事实分别保留。新建和恢复事件保留写入方版本。ATIF 区分 ForgeCode、ForgeCore 和混合来源，旧记录缺少版本时保持 unknown。导出器版本单独记录。
 
 项目不提供蒸馏、SFT/DPO、tokenizer 或训练执行。公开基准输出保持 evaluation-only，轨迹可交给外部分析工具，导出本身不证明适合训练。
 
+原 Journal 无需转换。包含编程任务的历史应通过 ForgeCode 恢复，纯 Core 只能检查其中的未知任务载荷。
+写入结果不确定时，停止当前写入器并重新打开会话核对，避免重复执行。旧版只读会话通过显式分支继续。
+
 ## 开发与验证
 
-日常在 `main` 开发。安装开发依赖并编译桥：
+在 `main` 上，`--ensure` 先核对 [core-artifact.lock](../../core-artifact.lock)、项目依赖和 uv 锁。缺少 wheel 时，它从锁定的 GitHub Release 下载构建清单和 wheel。已有文件校验失败时会停止。后续同步前可用 `--verify` 只读检查。
+
+离线安装时，先用 `python -I -B -S scripts/materialize_core.py --wheel /path/to/forge_core-0.1.0.dev19-py3-none-any.whl` 导入与锁匹配的本地制品。
 
 ```sh
+python -I -B -S scripts/materialize_core.py --ensure
 uv sync --locked --all-extras --group dev
 npm ci --ignore-scripts
 uv run --no-sync python scripts/build_bridge.py
 uv run --no-sync python scripts/impl.py audit
 ```
+
+维护者在已准备开发依赖和本机 npm 缓存后，可运行以下离线交付演练。提供与受审锁一致的 Core 构建清单和只含第三方 wheel 的目录，包含本平台的终端依赖及构建工具。脚本为每次演练新建仓外目录，将输出位置打印到终端。它不会发布 npm 包，也不会启动评测任务。
+
+```sh
+uv lock --check
+uv run --no-sync python scripts/check_core_release.py --manifest /path/to/manifest.json --deps /path/to/third-party-wheels
+```
+
+消费方 CI 从锁定版本的 Release 取得 `manifest.json` 和 wheel。两份附件均需就绪，不能由相邻源码目录代替。
 
 修改时运行相关行为测试；稳定后运行对应回归与质量/契约检查，提交推送并核对 CI。文档变更检查引用、示例和一致性。日志写入 `.local/implementation`，历史 test count 不证明当前版本通过。
 

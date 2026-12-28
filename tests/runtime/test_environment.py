@@ -45,7 +45,7 @@ def test_missing_or_malformed_cgroup_limits_stay_unknown(tmp_path):
 
 def test_external_deadline_is_request_context_and_warns_once(tmp_path, monkeypatch):
     clock = [100.0]
-    monkeypatch.setattr('forge.runtime.runner.monotonic', lambda: clock[0])
+    monkeypatch.setattr('forge_core.runtime.runner.monotonic', lambda: clock[0])
     root = tmp_path/'project'
     root.mkdir()
     contexts, systems = [], []

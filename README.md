@@ -20,12 +20,14 @@ forge config setup
 
 升级到其他标签时执行 `git fetch --tags`、`git checkout <版本标签>`、`npm run setup`。开发者使用 `main`，准备命令见 [使用指南](docs/install/terminal-quickstart.md#开发与验证)。
 
-纯 SDK 使用 Python 3.12+，在源码目录按需安装：
+开发版 SDK 使用 Python 3.12+。在 `main` 上运行 `npm run setup` 会自动准备锁定的 [ForgeCore 预览版](https://github.com/Titans23/forgecore/releases/tag/v0.1.0.dev19)。单独使用 SDK 时，在同步依赖前运行以下命令。
 
 ```sh
-uv venv
-uv pip install -e '.[anthropic]'
+python -I -B -S scripts/materialize_core.py --ensure
+uv sync --locked --no-dev --extra anthropic
 ```
+
+本地 npm 包携带应用和 Core 两份 wheel。启动器核验两份摘要后才会复用缓存。维护者可按[交付演练](docs/install/terminal-quickstart.md#开发与验证)验证安装、插件导出和离线评测装配。
 
 基础 SDK 不要求工作区、Node、CLI、YAML 或模型 SDK。可选依赖：`anthropic`、`openai`、`gemini`、`cli`、`coding`、`mcp`、`validation`、`observability`、`channels`、`evaluation`；`terminal` 包含默认 coding CLI 所需依赖。
 

@@ -20,7 +20,11 @@ coding 的 `features` 可选择 tasks、repository、skills、hooks、mcp、chec
 
 普通 CLI/SDK 会话的 `verify` 只接收命令、工作目录、stdin、超时和单次授权参数，记录退出码、输出、耗时及执行时的工作区状态，不要求 JSON 报告、检查 ID 或需求绑定，也不分析检查程序是否足以证明任务完成。`AgentDefinition(completion="strict")` 或显式 TaskPolicy 才装配完整验收接口；两种模式复用同一命令执行与授权路径。既有低层 `VerifyTool` / `create_default_registry` 的默认接口为兼容调用方保持不变，可用 `strict=False` / `strict_verification=False` 选择简化接口。
 
-保留单仓库和单 Python 分发包，模型、CLI、coding、MCP、观测、渠道、验收和 benchmark 依赖按 extra 安装。插件复用唯一 PluginHost，不为每个领域新增循环、日志系统或依赖注入容器。Docker 不参与日常 SDK/CLI 安装和运行。
+开发版通过 `core-artifact.lock` 固定独立仓库 ForgeCore 的提交、版本和 wheel 摘要，uv 使用已核验的相对路径制品。
+消费方对照构建清单、项目依赖和 uv 锁。应用 wheel 内只声明 Core 精确版本并附带受审锁。npm 归档携带两份 wheel，缓存身份包含两份摘要，每次命中前复核字节。Harbor 冻结和上传阶段仅复制锁指定的单份 Core，锁和制品均计入快照指纹。旧单包快照沿用原安装逻辑。
+`forge_core` 定义消息、工具与流事件类型、观测上下文、严格 JSON、事件校验、用量计价和脱敏。旧模块显式重导出同一对象。
+事件目录与其引用的 schema 由 Core 维护，`scripts/check_contracts.py` 从安装包投影到应用及 TypeScript 契约。
+ForgeCore 负责 Journal v2 的读写、分支、追加锁、故障恢复和输入队列。共享组件还包括工具目录、授权规则、可信插件生命周期、模型流观察、上下文压缩、只读轨迹导出及唯一的回合循环。ForgeCode 负责宿主配置、编程任务、文件检查点、模型供应商、权限审批、仓库证据、调试采集、RPC、数据库和网络发送。插件回调在宿主进程内执行，工具的验证资格由受信任的注册信息决定。模型、CLI、coding、MCP、观测、渠道、验收和 benchmark 依赖按 extra 安装。Docker 不参与日常 SDK/CLI 安装和运行。
 
 ## 1. 内核与调用链
 
@@ -39,7 +43,11 @@ coding 的 `features` 可选择 tasks、repository、skills、hooks、mcp、chec
 | `benchmark`、`evals` | 官方基准与本地夹具的独立判分 |
 | `application`、`engine` | 旧 RPC、SQLite 和历史读取兼容 |
 
+独立 SDK 从 `forge_core.api` 打开，要求私有 `data_root` 和注入的模型工厂，默认 Agent 为 core。旧 `forge.api` 保留默认 coding、工作区检查和模型、沙箱、权限切换。两者共享 `HarnessSession` 的流、队列、取消和关闭，以及 `runtime.factory` 的新建、恢复、分支和工具选择。中性会话的逻辑作用域沿用 `data_root/agents/<name>`。前台子会话继承父回合已授权工具、插件配置与绝对期限，用量归入父回合，借用的客户端和执行后端仍由父会话关闭。
+
 CLI/API 使用 `open_runtime → create_runtime → Conversation.stream → TurnRunner → ToolExecutor`。模型提供方按需导入。ModelStartup 持有构造中的客户端；失败时关闭，成功后把资源交给 Conversation。旧 Engine 不参与普通 CLI/SDK/benchmark 运行；旧 worker 子命令委托 `forge.workers`。共享 ID、JSON 编码和外部操作期限也不依赖旧控制面。
+
+聊天与编程入口共用 `forge_core.runtime` 中的 `Conversation.stream`、`TurnRunner._loop`、工具执行器及批调度。普通策略不访问仓库。ForgeCode 通过 `CodingPolicy` 管理工作区锁、任务上下文、验证证据与验收，通过 `CodingEffects` 管理路径、文件租约、检查点、临时后端和命令作业。Hook 修改参数后按最终调用重新校验、审批和判断并发资格。写租约在结果结算后释放。
 
 模型循环先提交用户消息和请求快照，再消费流。文本、思考和工具参数立即转发。完整响应通过协议检查后才执行调用。ToolExecutor 统一执行 prepare/dispatch/finish，不能通过其他路径绕过授权、版本检查、Journal 和清理。
 
@@ -51,7 +59,9 @@ CLI/API 使用 `open_runtime → create_runtime → Conversation.stream → Turn
 
 后台命令复用原工具校验、后端和单次审批。启动结果只表示受理；CommandJobs 保存所属回合、输出游标和终态，超出并发上限时排队。`job_output` 区分等待新输出与等待完成，单次最多 3600 秒并受调用方截止时间约束；旧输出不会让完成等待立即返回。`job_kill` 只能取消当前会话作业。有限命令阻止验证及完成；显式 `lifetime=session` 服务允许验证，并在完成回答后继续由会话持有。两种完成入口采用相同规则，活跃作业仍阻止权限/历史切换。退出清理所属资源，跨进程恢复不重放命令。
 
-命令完成包括其受管子进程结束；shell 退出、子进程重定向输出不会提前结束作业。Windows Job 与 Linux subreaper 使用相同规则，命令超时和取消仍回收整棵子树。使用 `run_in_background` 即可交还控制权，无需再拼接 `nohup` 或 `&`；helper 的外层监督仅承担 helper 异常退出时的最终清理。
+后台命令的 stdout 和 stderr 共用 65,536 字符的滚动队列。本地队列在预览写满后继续接收增量。文件 Worker 仍按限额传输，命令确认结束后，父进程按流比较已收字节和总字节，只为已截断且未传完的流从最终预览追加一次尾部快照，每流最多 2,048 个字符。快照有独立游标，可能与早期输出重叠或有缺口。`job_output` 和 `job_finished` 使用相同的截断标志。
+
+命令完成包括其受管子进程结束，shell 退出或子进程重定向输出不会提前结束作业。Windows Job 和 Linux subreaper 负责超时、取消后的子树回收。使用 `run_in_background` 即可交还控制权，无需再拼接 `nohup` 或 `&`。外层监督负责 helper 退出后的最终清理。
 
 会话服务支持 Windows/Linux full-access 提供方。普通前台和后台命令默认限时 120 秒。会话服务省略 `timeout_seconds` 或传入 `null` 时持续运行，显式正数从命令启动时计时。调用方设定的执行策略时限同样适用。Linux 评测服务使用文件输出和进程身份回执，supervisor 只移交自身接管且身份匹配的服务子树。移交后原有的显式时限继续计时。官方 Agent 到期可保留这些服务供 verifier 使用，用户取消评测则清理。环境销毁负责最终回收。
 
@@ -87,11 +97,15 @@ Journal 是默认执行事实源，CLI/SDK 不再自动写第二份 trajectory�
 
 完整工具结果在上下文裁剪前记录，大载荷使用带摘要的外部 payload。会话、回合、请求、调用和后台作业保留各自身份。未知用量保持未知；已取消、失败或不确定的执行不会被“恢复”改写为成功。
 
+Journal 先保存大结果文件，再追加引用它的日志。写入确认后才更新序号、父记录和回合状态。追加前失败保留原进度，排除故障后可以继续。追加开始后若无法确认结果，原写入器会以 `SessionWriteUncertainError` 拒绝继续写入和提交。调用方应重新打开会话核对记录，不能自动重放工具。POSIX 上还同步新建目录项，Windows 未提供同等的目录同步保证。
+
 工具异常保留脱敏的类型、原因链和执行阶段，原因链最多 4 层、每条文字最多 1024 字符；空消息仍有异常类型。回合中断分别记录工具执行、调用方取消、上游取消或消费者关闭；工具引起的中断关联调用 ID、错误码和执行状态。并行批次将触发中断的工具异常作为主因，保留同批其他工具的取消事实。不确定副作用仍停止批次并要求检查，不自动重放。Journal 与两种轨迹导出保留这些诊断。
 
 helper 的错误响应保留相同原因链，宿主调用还记录 worker 退出码和清理结果；管道模式保留最多 4096 字节的脱敏 stderr 摘要，文件输出的服务不建立额外 stderr 管道。后端和 `job_output` 转发原始错误明细、命令超时及输出不完整标记，不把通用错误码当成已定位的根因。
 
-SessionStore 从 Journal 重建历史，写入使用父记录/序号检查，防止多个写入者分叉。steering 只在请求边界消费，follow_up 等待下一轮；取消后未消费输入保留。检查点是显式 coding 能力，恢复文件仍检查权限和版本，不自动重放历史工具。
+`forge.sessions.store.SessionStore` 通过 `forge_core.sessions.store` 读写原目录和 v2 记录。打开时从同一条有效链恢复消息、写入头和工具 ID。追加时在进程锁内核对父记录和序号，拒绝过期写入者。steering 只在请求边界消费，follow_up 等待下一轮，取消后未消费输入保留。
+
+ForgeCode 注入应用版本、原目录策略和 `forge.coding.codec.CodingCodec`，负责 ActiveTask、历史范围补全和文件证据过滤。工作区与会话数据目录仍需分离。纯 Core 显式接收 scope 和 data_root，遇到未识别的任务时保留原始载荷并拒绝续写或分支。旧格式中性日志只读，显式 fork 才能继续。文件检查点恢复仍检查权限与文件版本，不重放历史工具。
 
 ATIF v1.7 与 OpenAI messages JSONL 均为离线脱敏投影，包含失败、取消、部分响应和未知结果。ATIF 将实际收到的思考分片写入 `reasoning_content`，请求未结束时也保留已收到的内容；各步骤保留 `turn_id`，所有回合终态以 system 步骤保存原状态、原因和统计，包括 `caller_deadline_exceeded`。这些字段不推断未收到的思考，也不把请求取消误当作回合结束原因。原 Journal 不修改。新建/恢复事件记录产品版本；ATIF 区分记录版本、mixed/unknown 与当前导出器版本。旧 TrajectoryRecorder 可显式使用。蒸馏、SFT/DPO、tokenizer 和训练执行已移除。
 
@@ -103,7 +117,7 @@ PluginHost 只加载明确受信任的 Python 插件，按依赖顺序启动，�
 
 Hooks 保留匹配规则、JSON 协议和有界输出，外部进程由 LocalProcessOwner 管理。MCP 管理自己的连接与进程；取消、输出超限和清理失败不能返回虚假的 allow。Skills 逐步加载资源，YAML 依赖仅属于 coding extra。消息渠道作为可选受管服务接入同一会话。
 
-自然语言开发复用严格 coding 回合。固定验收由控制器持有；候选代码、配置、自测和独立业务检查分别判断，不能通过修改验收预期自证成功。完成后不自动启用。交付包包含显式源码、AgentDefinition、依赖 pins、匹配 SDK wheel 和验收；导入不安装、不执行、不信任旧回执，新环境需重新 check。
+自然语言开发复用严格 coding 回合。固定验收由控制器持有；候选代码、配置、自测和独立业务检查分别判断，不能通过修改验收预期自证成功。完成后不自动启用。回执绑定两个包的源码。v2 交付包携带 SDK 时必须同时携带锁定的 Core wheel，源码模式要求预装匹配版本。v1 归档仍可读。导入不安装、不执行、不信任旧回执，新环境需重新 check。
 
 ### 权限与可选沙盒
 
@@ -115,7 +129,7 @@ Hooks 保留匹配规则、JSON 协议和有界输出，外部进程由 LocalPro
 
 宿主命令保留任务原有的 PATH、HOME 与临时目录，通过现有凭据/加载器过滤后传递。辅助进程用绝对解释器路径启动，不把 Harness 的 Python 环境插到任务 PATH 前面。npm 启动器用进程内的 `FORGE_TASK_PATH` 交接原始搜索路径；共享子进程过滤恢复任务路径优先级、把管理工具目录留作后备，并移除交接变量。受限提供方仍使用自己的执行环境。
 
-宿主有限命令在进程所有权就绪后开始等待回执，显式策略限时仍约束整个操作。Linux Worker 用 `waitpid` 回收已退出子进程并确认进程树为空，最后一次唤醒时仍会回收已退出子进程。回执超时且进程树已确认回收时，返回 `helper_response_timeout`，Agent 可以继续并检查已产生的效果。清理未知时仍按不确定执行处理。日志区分提交、等待回执和等待 Worker 退出，命令只派发一次。
+宿主有限命令在进程所有权就绪后开始等待响应，显式策略限时仍约束整个操作。Linux 的启动通知和清理回执走独立管道。Worker 在最后一次唤醒后仍用 `waitpid` 回收子进程，确认没有子进程才发送 `clean`。命令退出码、超时和输出完整性分别记录。回执缺失、损坏或无法确认回收时报告 `unknown`，内外两层任一清理未知的已派发操作按 `INDETERMINATE` 处理。响应超时且已确认回收时保留 `helper_response_timeout`。日志区分提交、等待响应和等待 Worker 退出，命令只派发一次。
 
 ## 3. 评测与验证
 

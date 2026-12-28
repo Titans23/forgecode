@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from hashlib import sha256
 import json
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -11,6 +12,25 @@ import tempfile
 
 
 _IGNORED = {'__pycache__', '.pytest_cache', '.git', '.forge', 'node_modules'}
+
+
+def verified_core(root: Path) -> dict | None:
+    """Legacy single-package sources have neither a Core reference nor a pin."""
+    from forge.core_artifact import LOCK_NAME, read_wheel, verify_project_lock
+
+    pin = root / LOCK_NAME
+    if not pin.exists() and not pin.is_symlink():
+        for name in ('pyproject.toml', 'uv.lock'):
+            path = root / name
+            if path.is_file() and re.search(rb'(?i)forge[-_.]+core\b|\.core-dist/', path.read_bytes()):
+                raise ValueError('Missing Core lock for split package')
+        return None
+    cache = root / '.core-dist'
+    if any(p.is_symlink() or p.is_junction() for p in (cache, pin, root / 'pyproject.toml', root / 'uv.lock')):
+        raise ValueError('Core inputs must not redirect to another directory')
+    lock = verify_project_lock(root)
+    read_wheel(cache / lock['filename'], lock)
+    return lock
 
 
 def verify_frozen_source(package: Path, manifest: dict) -> None:
@@ -24,6 +44,7 @@ def verify_frozen_source(package: Path, manifest: dict) -> None:
         if '__pycache__' not in Path(name).parts}
     if actual != files:
         raise ValueError('Frozen source bytes or file inventory changed')
+    verified_core(package)
 
 
 def freeze_source(source: Path, destination: Path) -> Path:
@@ -63,6 +84,9 @@ def freeze_source(source: Path, destination: Path) -> Path:
                     raise ValueError('Source snapshot does not follow optional package links')
                 if path.is_file() and path.suffix not in {'.pyc','.pyo'}:
                     paths.append(path)
+    core = verified_core(source)
+    if core:
+        paths.extend((source / 'core-artifact.lock', source / '.core-dist' / core['filename']))
     paths.sort()
     before = {path.relative_to(source).as_posix(): sha256(path.read_bytes()).hexdigest() for path in paths}
     destination.mkdir(parents=True, exist_ok=True)
@@ -79,6 +103,8 @@ def freeze_source(source: Path, destination: Path) -> Path:
             or sha256((package / relative).read_bytes()).hexdigest() != digest
         ):
             raise RuntimeError(f'Source changed during snapshot capture: {relative}')
+    if verified_core(package) != core:
+        raise ValueError('Core pin changed during capture')
     revision = subprocess.run(
         ['git', 'rev-parse', 'HEAD'], cwd=source, capture_output=True,
         text=True, check=False, timeout=15,
@@ -87,7 +113,7 @@ def freeze_source(source: Path, destination: Path) -> Path:
     # slow on WSL/DrvFS and must not invalidate the verified byte snapshot.
     try:
         diff = subprocess.run(['git','--no-optional-locks','-c','core.fsmonitor=false','diff',
-            '--no-ext-diff','--no-textconv','--binary','HEAD','--','forge','benchmark','pyproject.toml','uv.lock','README.md'],
+            '--no-ext-diff','--no-textconv','--binary','HEAD','--','forge','benchmark','pyproject.toml','uv.lock','core-artifact.lock','README.md'],
             cwd=source,capture_output=True,check=False,timeout=15)
         diff_status = 'captured' if diff.returncode == 0 else 'unavailable'
     except subprocess.TimeoutExpired:

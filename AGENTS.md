@@ -23,6 +23,10 @@ For public benchmark evaluations, follow benchmark/README.md: use official task
 images directly. Do not use --prepare-only, --prepared-images or --force-build,
 or build ForgeCode warmup images, unless the user explicitly requests that mode.
 
+Before syncing, run python -I -B scripts/materialize_core.py --verify. On a
+fresh checkout or lock change, use --ensure to fetch the reviewed release or
+--wheel with a trusted local wheel matching core-artifact.lock. Never derive
+the trusted lock from a supplied file.
 Prepare development dependencies with uv sync --locked --all-extras --group dev,
 npm ci --ignore-scripts, and uv run --no-sync python scripts/build_bridge.py.
 Run checks appropriate to the change. Add behavior tests for code changes;

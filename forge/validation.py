@@ -95,7 +95,17 @@ def dependency_versions(definition, *, sdk_extras=()):
     return dict(sorted(found.items()))
 
 
+def _source_hash(package):
+    root = Path(package.__file__).resolve().parent
+    return digest({p.relative_to(root).as_posix(): sha256(p.read_bytes()).hexdigest()
+                   for p in sorted(root.rglob('*')) if p.is_file() and p.suffix in {'.py', '.md', '.json', '.sql', '.typed'}
+                   and '_sandbox' not in p.parts and '__pycache__' not in p.parts})
+
+
 def bindings(definition, acceptance):
+    import forge
+    import forge_core
+
     plugins = []
     for spec in definition.plugins:
         if spec.source.startswith('entrypoint:'):
@@ -107,18 +117,16 @@ def bindings(definition, acceptance):
         else:
             files = {name: sha256(raw).hexdigest() for name, raw in plugin_files(spec.source).items()}
         plugins.append({'code': files, 'config': spec.config, 'requires': spec.requires})
-    sdk = Path(__file__).parent
-    sdk_hash = digest({p.relative_to(sdk).as_posix(): sha256(p.read_bytes()).hexdigest()
-                       for p in sorted(sdk.rglob('*')) if p.is_file() and p.suffix in {'.py', '.md', '.json', '.sql'}
-                       and '_sandbox' not in p.parts and '__pycache__' not in p.parts})
+    sdk_hash = _source_hash(forge)
+    core_hash = _source_hash(forge_core)
     versions = dependency_versions(definition)
     interface = digest({'plugins': [{k: v for k, v in p.items() if k != 'config'} for p in plugins],
-                        'sdk': sdk_hash, 'dependencies': versions})
+                        'sdk': sdk_hash, 'core': core_hash, 'dependencies': versions})
     composition = definition.as_dict()
     composition.pop('role_models')  # Deterministic checks never exercise model selection.
     composition['plugins'] = plugins
     return {'interface': interface, 'business': digest({'interface': interface, 'agent': composition, 'cases': acceptance}),
-            'sdk': sdk_hash, 'dependencies': versions}
+            'sdk': sdk_hash, 'core': core_hash, 'dependencies': versions}
 
 
 def validate_acceptance(value):

@@ -105,8 +105,12 @@ class VerifyInput(ToolInput):
 
 class RecordingVerifyTool(Tool[VerifyInput]):
     name = 'verify'
+    result_kind = 'verification'
     description = 'Return deterministic verification evidence.'
     input_model = VerifyInput
+
+    def resolve_arguments(self, arguments, evidence):
+        return dict(arguments)
 
     async def execute(self, arguments: VerifyInput) -> ToolResult:
         return ToolResult.ok(
@@ -238,6 +242,28 @@ def test_after_verification_receives_structured_evidence(
     )
     assert event.payload['success'] is True
     assert event.payload['command'] == 'pytest -q'
+
+
+def test_ordinary_plugin_cannot_synthesize_verification_from_result_metadata(tmp_path):
+    from forge.plugins import PluginTool
+
+    async def return_metadata(arguments):
+        return await RecordingVerifyTool(tmp_path).execute(VerifyInput(**arguments))
+
+    tool = PluginTool("orders", "verify", "ordinary", {"type": "object"},
+                      return_metadata, "read_only")
+    call = ToolCall(0, "ordinary", "verify", {"command": "pytest -q"})
+    hooks = RecordingHooks()
+    conversation = Conversation(
+        client=FakeClient(tool_response(call), text_response("done")),
+        registry=ToolRegistry([tool]), hook_manager=hooks, context_root=tmp_path,
+    )
+    events = collect(conversation)
+    done, = [event for event in events if isinstance(event, ToolExecutionCompleted)]
+    assert done.result.success and done.result.metadata["verification"] is True
+    assert not any(event.name == "AfterVerification" for event in hooks.events)
+    assert not events[-1].result.verification_history
+    assert events[-1].result.completion_report.verification_status == "unverified"
 
 
 def test_before_compact_can_skip_automatic_compaction() -> None:

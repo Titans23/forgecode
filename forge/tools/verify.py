@@ -15,7 +15,7 @@ from forge.runtime.workspace import WorkspaceTracker
 from forge.runtime.verification import verification_quality
 from forge.tools.base import SandboxInput, Tool, ToolExecutionError, ToolResult
 from forge.tools.paths import display_path, resolve_repository_path
-from forge.tools.shell import has_unquoted_heredoc, process_metadata, render_process_output, run_process
+from forge.tools.shell import has_unquoted_heredoc, process_metadata, render_process_output, run_process, unconfirmed_result
 from forge.tools.verification_checks import OutputCheck, dormant_python_tests, evaluate_output_checks
 
 
@@ -113,6 +113,8 @@ class VerifyTool(Tool[CheckCommandInput]):
             input_text=arguments.stdin, shell=True,
             artifact_root=self.root,
         )
+        if failure := unconfirmed_result(result):
+            return failure
         if not self.strict:
             metadata = {**process_metadata(result), 'verification_id': uuid4().hex,
                 'command': arguments.command, 'cwd': display_path(self.root, cwd),

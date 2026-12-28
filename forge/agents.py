@@ -3,7 +3,11 @@ from dataclasses import dataclass, field, asdict
 from typing import Literal
 import re
 
-CORE_SYSTEM_PROMPT = 'You are a helpful assistant.'
+from forge_core.agents import (
+    PluginSpec as PluginSpec,
+    CORE_SYSTEM_PROMPT as CORE_SYSTEM_PROMPT,
+)
+
 CODING_FEATURES = frozenset({'tasks', 'repository', 'skills', 'hooks', 'mcp', 'checkpoints'})
 
 # Built-in tools for ordinary work. Skills contribute their readers when enabled;
@@ -14,20 +18,6 @@ CODING_TOOLS = (
     'finish_task', 'job_output', 'job_kill', 'read_context_artifact',
     'load_skill', 'read_skill_resource',
 )
-
-
-@dataclass(frozen=True, slots=True)
-class PluginSpec:
-    source: str
-    trusted: bool = False
-    config: dict = field(default_factory=dict)
-    requires: tuple[str, ...] = ()
-
-    def __post_init__(self):
-        if not isinstance(self.source, str) or not self.source:
-            raise ValueError('Plugin source is required')
-        if type(self.trusted) is not bool or not isinstance(self.config, dict):
-            raise ValueError('Plugin trust must be boolean and config must be an object')
 
 
 @dataclass(frozen=True, slots=True)

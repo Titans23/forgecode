@@ -348,6 +348,8 @@ class CompletionGate:
                 cwd=self.root,
                 timeout_seconds=30,
             )
+            if listed.cleanup_unconfirmed:
+                return ['Git process cleanup could not be confirmed. Inspect the workspace before continuing.']
             if listed.exit_code == 0:
                 tracked.append(path)
             elif (self.root / path).is_file():
@@ -367,6 +369,8 @@ class CompletionGate:
                 cwd=self.root,
                 timeout_seconds=30,
             )
+            if diff_check.cleanup_unconfirmed:
+                return ['Git process cleanup could not be confirmed. Inspect the workspace before continuing.']
             if diff_check.exit_code != 0:
                 detail = (
                     diff_check.stdout.strip()
@@ -391,6 +395,8 @@ class CompletionGate:
                 cwd=self.root,
                 timeout_seconds=30,
             )
+            if diff_check.cleanup_unconfirmed:
+                return ['Git process cleanup could not be confirmed. Inspect the workspace before continuing.']
             if (
                 diff_check.exit_code not in {0, 1}
                 or diff_check.stdout.strip()

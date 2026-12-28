@@ -15,6 +15,23 @@ def worker_argv():
     return [sys.executable, 'file-worker'] if getattr(sys, 'frozen', False) else [sys.executable, '-I', '-B', '-m', 'forge.workers', 'file-worker']
 
 
+def _combined_cleanup(outer, reply):
+    """A nested report may downgrade, but never certify, the owner's cleanup."""
+    if outer.get('state') == 'transferred':
+        return outer
+    result = reply.get('result') if reply.get('status') == 'ok' else reply
+    if not isinstance(result, dict):
+        return outer
+    error = result.get('error')
+    for source in (result.get('metadata'), error.get('details') if isinstance(error, dict) else None):
+        if isinstance(source, dict) and 'cleanup' in source:
+            inner = source['cleanup']
+            if not isinstance(inner, dict) or inner.get('state') != 'clean':
+                return {'state': 'unknown', 'scope': 'owned-process-tree',
+                        'reason': 'command_cleanup_unconfirmed', 'command': inner, 'helper': outer}
+    return outer
+
+
 class _OutputFrames:
     '''Decode bounded helper output frames without mixing execution identities.'''
     def __init__(self, identity, sink):
@@ -107,6 +124,7 @@ class FileWorkerClient:
             raise ContractError('File helper request exceeds task stdin quota', kind='ARTIFACT_LIMIT', code=-32010)
         self._require_open()
         diagnostics = {}
+        decoded = None
         if self.native is not None:
             admission['submitted'] = True
             output = await self._native_request(request_id, raw, on_chunk=frames.feed if frames else None,
@@ -116,6 +134,7 @@ class FileWorkerClient:
             # Never a native-failure fallback; makes no OS sandbox claim.
             from forge.sandbox.process_owner import LocalProcessOwner
             from forge.release.processes import foreign_environment
+            from forge.tool_types import ToolExecutionCancelled
             # The helper already uses an absolute interpreter. Its runtime must
             # not replace the task's executable search path, home or temp dir.
             environment = foreign_environment()
@@ -145,6 +164,12 @@ class FileWorkerClient:
                     environment=environment, output=True, capture_stderr=input_path is None,
                     output_path=output_path, input_path=input_path,
                     ready_deadline=ready_deadline)
+            except ToolExecutionCancelled as error:
+                # Only an actual owner can supply a startup cleanup report.
+                # Cancellation in the admission queue has no process to count.
+                admission['cleanup'] = error.cleanup
+                self._cleanup_reports.append(admission['cleanup'])
+                raise
             except Exception as error:
                 cleanup = getattr(error, 'cleanup', {'state': 'unknown'})
                 self._cleanup_reports.append(cleanup)
@@ -167,6 +192,7 @@ class FileWorkerClient:
                 self._services[owner] = request_id
             failure = None
             stage = 'submission'
+            chunks, size = [], 0
             try:
                 if service:
                     self._service_receipt(owner, request_id, 'running')
@@ -178,7 +204,6 @@ class FileWorkerClient:
                         await child.stdin.drain()
                         child.stdin.close()
                     stage = 'response'
-                    chunks, size = [], 0
                     reader = output_path.open('rb') if service else None
                     try:
                         while True:
@@ -219,6 +244,18 @@ class FileWorkerClient:
                         if closing.cancelled():
                             raise
                         interrupted = error
+                # A complete result can arrive before cancellation or a timeout
+                # waiting for helper exit. Keep both ownership boundaries then too.
+                received = frames.result if frames is not None else b''.join(chunks)
+                if received and operation == 'tool':
+                    try:
+                        candidate = strict_loads(received)
+                    except ContractError:
+                        candidate = None  # Normal validation below still rejects malformed frames.
+                    if (isinstance(candidate, dict) and candidate.get('request_id') == request_id
+                            and candidate.get('policy_hash') == self.policy_hash):
+                        decoded = candidate
+                        admission['cleanup'] = _combined_cleanup(admission['cleanup'], decoded)
                 diagnostics = {'worker_exit_code': child.returncode, 'cleanup': admission['cleanup'],
                                'stage': stage, 'submitted': admission['submitted']}
                 if stderr_task is not None:
@@ -226,7 +263,13 @@ class FileWorkerClient:
                     incomplete = not stderr_task.done()
                     if incomplete:
                         stderr_task.cancel()
-                    stderr = (await asyncio.gather(stderr_task, return_exceptions=True))[0]
+                    draining = asyncio.gather(stderr_task, return_exceptions=True)
+                    try:
+                        stderr = (await asyncio.shield(draining))[0]
+                    except asyncio.CancelledError as error:
+                        from forge.release.cleanup_receipt import settle
+                        interrupted = error
+                        stderr = (await settle(draining))[0]
                     if isinstance(stderr, BaseException):
                         diagnostics['stderr_collection_error'] = exception_diagnostics(stderr)
                     else:
@@ -244,6 +287,21 @@ class FileWorkerClient:
                 admission['diagnostics'] = diagnostics
                 if interrupted is not None:
                     raise interrupted
+            if admission['submitted'] and admission['cleanup']['state'] not in ('clean', 'transferred'):
+                if failure is not None:
+                    from forge.sessions.trajectory import exception_diagnostics
+                    diagnostics['exception'] = exception_diagnostics(failure)
+                if isinstance(decoded, dict):
+                    body = decoded.get('result') if decoded.get('status') == 'ok' else decoded
+                    if isinstance(body, dict):
+                        diagnostics['command_error'] = body.get('error')
+                        metadata = body.get('metadata')
+                        if isinstance(metadata, dict):
+                            for key in ('exit_code', 'timed_out', 'output_incomplete'):
+                                if key in metadata:
+                                    diagnostics[key] = metadata[key]
+                raise ContractError('Helper or command cleanup could not be confirmed. Inspect before retrying.',
+                                    kind='INDETERMINATE', code=-32010, details=diagnostics) from failure
             if failure is not None:
                 if isinstance(failure, ContractError) and failure.kind != 'INVALID_PARAMS':
                     failure.details = {**diagnostics, **failure.details}
@@ -261,7 +319,8 @@ class FileWorkerClient:
                 raise ContractError('File helper exited without an owned result', kind='INDETERMINATE', code=-32010,
                                     details=diagnostics)
         try:
-            result = strict_loads(frames.finish() if frames is not None else output)
+            raw_result = frames.finish() if frames is not None else output
+            result = decoded if decoded is not None else strict_loads(raw_result)
             validate('file-worker.response', result)
         except ContractError as error:
             raise ContractError(str(error), kind='INDETERMINATE', code=-32010, details=diagnostics) from error

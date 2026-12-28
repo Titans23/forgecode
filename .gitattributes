@@ -1,6 +1,7 @@
 /package-lock.json text eol=lf
 /release-lock.json text eol=lf
 /uv.lock text eol=lf
+/core-artifact.lock text eol=lf
 benchmark/harbor/install_uv.sh text eol=lf
 benchmark/harbor/apt_transport.sh text eol=lf
 benchmark/harbor/verifier_curl.sh text eol=lf

@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
-from contextlib import aclosing, nullcontext
+from forge_core.runtime.agent_loop import Conversation as _SharedConversation, optional_int as optional_int
+from forge.observability.recorder import JournalRecorder
 from functools import cache
-import asyncio
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -16,8 +15,7 @@ from forge.context.manager import (
     ContextManager,
     ContextStats,
 )
-from forge.messages import UserInput
-from forge.hooks import HookEvent, HookManager, HookOutcome
+from forge.hooks import HookEvent, HookManager
 from forge.permissions.policy import PermissionManager
 from forge.runtime.router import IntentRouter
 from forge.runtime.state import (
@@ -26,17 +24,11 @@ from forge.runtime.state import (
     build_assistant_message as build_assistant_message,
     build_tool_result_message as build_tool_result_message,
     serialize_tool_result as serialize_tool_result,
-    ConversationEvent,
-    ToolExecutionCompleted,
-    ToolExecutionStarted,
-    TurnCompleted,
-    ToolCall,
     VerificationEvidence as VerificationEvidence,
 )
 from forge.runtime.verification import verification_from_result as verification_from_result
 from forge.runtime.turn_state import (
     TurnState,
-    execution_status_for_result,
 )
 from forge.runtime.executor import ToolExecutor
 from forge.tools.base import ToolRegistry, ToolResult
@@ -56,6 +48,9 @@ def __getattr__(name):
     if name == 'AnthropicModelClient':
         from forge.runtime.model_client import AnthropicModelClient
         return AnthropicModelClient
+    if name in {'mutation_target_paths', 'checkpoint_mutation_paths'}:
+        from forge.tools import paths
+        return getattr(paths, name)
     raise AttributeError(name)
 
 
@@ -69,8 +64,22 @@ def load_system_prompt() -> str:
     return prompt
 
 
-class Conversation:
-    '''Keep model-visible message history for an interactive session.'''
+def policy_for_session(session):
+    if session.coding:
+        from forge.coding.policy import CodingPolicy
+        return CodingPolicy(session)
+    from forge_core.runtime.policy import NeutralPolicy
+    return NeutralPolicy(session.completion_checks)
+
+
+class Conversation(_SharedConversation):
+    '''Application features and interactive operations for the shared conversation.'''
+
+    recorder_type = JournalRecorder
+
+    def _accepts_images(self):
+        from forge.runtime.capabilities import capabilities_for
+        return capabilities_for(self.client).accepts_images
 
     def __init__(
         self,
@@ -104,6 +113,7 @@ class Conversation:
         caller_deadline: float | None = None,
         coding: bool = True,
         features: frozenset[str] | None = None,
+        turn_policy_factory=None,
         **legacy_options,
     ) -> None:
         if type(max_parallel_tools) is not int or max_parallel_tools < 1:
@@ -129,7 +139,6 @@ class Conversation:
                           DeprecationWarning, stacklevel=2)
         self.event_recorder = event_recorder
         self.owns_tool_backend = owns_tool_backend
-        self._close_task = None
         self.turn_baseline_handler = turn_baseline_handler
         if max_protocol_recoveries < 0:
             raise ValueError('max_protocol_recoveries must not be negative')
@@ -150,20 +159,10 @@ class Conversation:
             if system_prompt is not None
             else (load_system_prompt() if coding else CORE_SYSTEM_PROMPT)
         )
-        from forge.sessions.inbox import SessionInbox
-        self._messages = [dict(message) for message in (initial_messages or ())]
+        self._init_history(initial_messages, session_journal, hook_manager)
         self._verification_history: list[VerificationEvidence] = []
-        self.session_journal = session_journal
         self.session_store = session_store
         self.checkpoint_store = checkpoint_store
-        self.inbox = SessionInbox(lambda: self.session_journal)
-        self._running = False
-        self.hook_manager = hook_manager
-        self._hooks_started = False
-        self._pending_hook_context: list[str] = []
-        self._persisted_event_keys: set[tuple[str, str]] = set()
-        self._persisted_turn_events: set[str] = set()
-        self._kernel_owns_events = False
         self.registry = registry
         tracker = (
             getattr(registry, 'workspace_tracker', None)
@@ -251,6 +250,15 @@ class Conversation:
             self.task_manager.evidence_provider = lambda: tuple(
                 item for item in self.verification_history
                 if item.task_id == (self.active_task.id if self.active_task else ''))
+        path_resolver = None
+        if registry is not None and coding:
+            from forge.tools.paths import checkpoint_mutation_paths, mutation_target_paths
+            if getattr(tool_backend, 'observer', None):
+                def path_resolver(call):
+                    return mutation_target_paths(call, maximum=None)
+            else:
+                def path_resolver(call):
+                    return checkpoint_mutation_paths(resolved_context_root, call)
         self.tool_executor = (
             ToolExecutor(
                 registry,
@@ -259,12 +267,7 @@ class Conversation:
                 hook_runner=self._emit_hook,
                 session_journal=session_journal,
                 checkpoint_store=checkpoint_store,
-                path_resolver=(
-                    lambda call: checkpoint_mutation_paths(
-                        resolved_context_root,
-                        call,
-                    )
-                ) if not getattr(tool_backend, 'observer', None) else lambda call: mutation_target_paths(call, maximum=None),
+                path_resolver=path_resolver,
                 hook_context_sink=self._queue_hook_context,
                 backend=tool_backend,
                 jobs=self.command_jobs,
@@ -282,6 +285,9 @@ class Conversation:
         if tracker is not None:
             tracker.full_inventory = self.completion_gate is not None
         self.completion_checks = {}
+        if turn_policy_factory is None:
+            turn_policy_factory = policy_for_session
+        self.turn_policy = turn_policy_factory(self)
         self.max_protocol_recoveries = max_protocol_recoveries
         self.max_tool_protocol_recoveries = max_tool_protocol_recoveries
         self.max_output_continuations = max_output_continuations
@@ -294,16 +300,6 @@ class Conversation:
     def _require_jobs_idle(self):
         if self.command_jobs is not None:
             self.command_jobs.require_idle()
-
-    # Context and evidence consumers retain these lists across turn commits
-    # and session switches, including assignments through the public API.
-    @property
-    def messages(self):
-        return self._messages
-
-    @messages.setter
-    def messages(self, value):
-        self._messages[:] = value
 
     @property
     def verification_history(self):
@@ -344,53 +340,6 @@ class Conversation:
         if 'summary' not in self.role_model_clients:
             self.role_model_clients['summary'] = self.create_role_client('summary')
         return self.role_model_clients['summary']
-
-    async def run_child(self, prompt, definition, *, role='worker'):
-        """A foreground child shares the active turn usage accounting and cannot add capabilities."""
-        from dataclasses import replace
-        from forge.api import HarnessSession
-        from forge.runtime.turn_state import parent_turn
-        from forge.runtime.model_registry import config_for_alias
-        if not self._running or self.turn_state is None:
-            raise RuntimeError('Managed children require an active parent turn')
-        if self.agent_definition.base == 'core' and definition.base != 'core':
-            raise ValueError('A core parent cannot grant coding capabilities')
-        if definition.base == 'coding' and definition.sandbox_provider != self.agent_definition.sandbox_provider:
-            raise ValueError('Child sandbox provider must be inherited from the parent')
-        parent_plugins = {p.source: p for p in self.agent_definition.plugins}
-        if any(parent_plugins.get(p.source) != p for p in definition.plugins):
-            raise ValueError('Child plugins must be inherited from the parent')
-        if self.agent_definition.tools is not None and (definition.tools is None or
-                not set(definition.tools).issubset(self.agent_definition.tools)):
-            raise ValueError('Child tools must be a subset of the parent tools')
-        alias = self.agent_definition.role_models.get(role)
-        config = config_for_alias(self, alias)[0] if alias else self.model_config
-        options = replace(self.session_options, agent=replace(definition, role_models={}), config=config,
-                          approval=self.permission_manager.mode, sandbox=self.permission_manager.execution_mode)
-        if definition.base == 'core':
-            options = replace(options, root=None, read_roots=(), write_roots=None)
-        token = parent_turn.set(self.turn_state)
-        try:
-            child = await HarnessSession.open(options, approval_handler=self.permission_manager.approval_handler,
-                                             model_client_factory=self.model_factory)
-            try:
-                child_permissions = child.conversation.permission_manager
-                for scope in ('user_rules', 'project_rules', 'session_rules'):
-                    setattr(child_permissions, scope, list(getattr(self.permission_manager, scope)))
-                self.session_journal.append('child_session_started', {'session_id': child.session_id, 'role': role})
-                result = await child.run(prompt)
-            finally:
-                cleanup = await child.close()
-                if definition.base == 'coding' and self.workspace_tracker is not None:
-                    self.workspace_tracker.mark_environment_change()
-                    await self.workspace_tracker.refresh()
-            if cleanup and cleanup.get('state') != 'clean':
-                self.session_journal.append('child_cleanup_unknown', {'session_id': child.session_id, 'cleanup': cleanup})
-                raise RuntimeError('Child cleanup is unconfirmed')
-            self.session_journal.append('child_session_finished', {'session_id': child.session_id, 'status': result.status})
-            return result
-        finally:
-            parent_turn.reset(token)
 
     def _repository_context(self, query: str) -> str:
         if not self.coding:
@@ -435,65 +384,8 @@ class Conversation:
             reserved_output_tokens=getattr(self.client, 'max_tokens', 0),
         )
 
-    def queue_input(self, prompt: UserInput, *, follow_up=False) -> str:
-        from forge.messages import normalize_input
-        from forge.runtime.capabilities import capabilities_for
-        if self._close_task is not None:
-            raise RuntimeError('Conversation is closed')
-        prompt = normalize_input(prompt)
-        if isinstance(prompt, list) and any(block['type'] == 'image' for block in prompt):
-            if not capabilities_for(self.client).accepts_images:
-                raise ValueError('Configured model adapter does not support image input')
-        return self.inbox.queue(prompt, follow_up=follow_up)
-
-    async def stream(self, prompt: UserInput, *, input_id=None) -> AsyncIterator[ConversationEvent]:
-        '''Compatibility entry point delegated to the turn runner.'''
-        from forge.messages import normalize_input
-        from forge.runtime.capabilities import capabilities_for
-        prompt = normalize_input(prompt)
-        if self._running or self._close_task is not None:
-            raise RuntimeError('Conversation is closed or already running a turn')
-        if input_id is not None and not any(item['id'] == input_id and item['content'] == prompt
-                                           for item in self.inbox.pending):
-            raise ValueError('Queued input is missing or differs from the submitted content')
-        if isinstance(prompt, list) and any(block['type'] == 'image' for block in prompt):
-            if not capabilities_for(self.client).accepts_images:
-                raise ValueError('Configured model adapter does not support image input')
-        from forge.runtime.runner import TurnRunner
-        runner = TurnRunner(self)
-        ownership = nullcontext()
-        if self.coding and self.registry is not None:
-            from forge.sessions.workspace_lock import workspace_execution
-            ownership = workspace_execution(self.context_root)
-        from forge.observability.events import current
-        from forge.observability.recorder import JournalRecorder
-        inherited=current()
-        recorder=(JournalRecorder(self.session_journal,scope=getattr(self.session_journal,'observation_scope',None),
-                  scope_sink=getattr(self.session_journal,'observation_scope_sink',None)) if self.session_journal else inherited)
-        with ownership, recorder.turn(nested=self.session_journal is None) if recorder else nullcontext():
-            self._running = True
-            try:
-                if self.turn_baseline_handler is not None:
-                    baseline = self.turn_baseline_handler()
-                    if baseline is not None:
-                        await baseline
-                async with aclosing(runner.run(prompt, input_id=input_id)) as stream:
-                    async for event in stream:
-                        if self.event_recorder is not None:
-                            self.event_recorder.record(event)
-                        yield event
-            finally:
-                self._running = False
-
-    def record_model_request(self, kind: str, attributes: dict[str, Any]) -> None:
-        if self.session_journal is not None:
-            self.session_journal.append(kind, attributes)
-        if self.event_recorder is not None:
-            self.event_recorder.record_request(kind, attributes)
-        from forge.observability.events import current
-        recorder=current()
-        if recorder:
-            recorder.record_request(kind,attributes)
+    def _bind_turn(self):
+        self.permission_manager.bind_session(self.session_journal, reset_rules=False)
 
     def _system_prompt_with_task(
         self,
@@ -591,35 +483,6 @@ class Conversation:
             self.session_journal.record_context_compacted(self.messages)
         return report
 
-    async def session_start(self, *, source: str = 'new') -> None:
-        '''Emit SessionStart at most once for the active session.'''
-        if self.session_journal is not None and self.session_journal.deferred:
-            return
-        if self._hooks_started:
-            return
-        self._hooks_started = True
-        outcome = await self._emit_hook(
-            HookEvent(
-                name='SessionStart',
-                session_id=self._session_id(),
-                payload={'source': source},
-            )
-        )
-        self._queue_hook_context(outcome)
-
-    async def session_end(self, *, reason: str = 'exit') -> None:
-        '''Emit SessionEnd once before the current session is closed.'''
-        if not self._hooks_started:
-            return
-        await self._emit_hook(
-            HookEvent(
-                name='SessionEnd',
-                session_id=self._session_id(),
-                payload={'reason': reason},
-            )
-        )
-        self._hooks_started = False
-
     async def session_resume_with_hooks(self, identifier: str) -> str:
         self._require_idle()
         self._require_jobs_idle()
@@ -672,108 +535,6 @@ class Conversation:
             await self.mcp_manager.reset_session()
         await self.session_start(source='clear')
         return notice
-
-    async def _emit_hook(self, event: HookEvent) -> HookOutcome:
-        if self.hook_manager is None:
-            return HookOutcome(arguments=event.arguments)
-        outcome = await self.hook_manager.emit(event)
-        journal = self.session_journal
-        if journal is not None:
-            for execution in outcome.executions:
-                journal.record_hook_execution(
-                    execution.as_dict(),
-                    tool_name=event.tool_name,
-                    tool_call_id=event.tool_call_id,
-                    paths=event.paths,
-                )
-        return outcome
-
-    def _queue_hook_context(self, outcome: HookOutcome) -> None:
-        self._pending_hook_context.extend(outcome.additional_context)
-
-    def _session_id(self) -> str | None:
-        return (
-            self.session_journal.session_id
-            if self.session_journal is not None
-            else None
-        )
-
-    def record_session_event(self, event: ConversationEvent) -> None:
-        '''Persist runtime boundaries needed for safe session recovery.'''
-        journal = self.session_journal
-        if journal is None:
-            return
-        if self._kernel_owns_events and isinstance(event, (ToolExecutionStarted, ToolExecutionCompleted)):
-            return  # ToolExecutor owns the durable lifecycle, even without a consumer.
-        if isinstance(event, ToolExecutionStarted):
-            call = event.tool_call
-            key = ('started', call.id)
-            if key in self._persisted_event_keys:
-                return
-            self._persisted_event_keys.add(key)
-            journal.record_tool_started(
-                call.id,
-                call.name,
-                (
-                    self.registry.audit_arguments(call.name, call.arguments)
-                    if self.registry is not None
-                    else call.arguments
-                ),
-                provenance=(
-                    self.registry.provenance(call.name)
-                    if self.registry is not None
-                    else None
-                ),
-            )
-        elif isinstance(event, ToolExecutionCompleted):
-            call = event.tool_call
-            key = ('completed', call.id)
-            if key in self._persisted_event_keys:
-                return
-            self._persisted_event_keys.add(key)
-            journal.record_tool_completed(
-                call.id,
-                call.name,
-                event.result.success,
-                provenance=(
-                    {
-                        key: event.result.metadata[key]
-                        for key in ('source', 'server', 'remote_tool')
-                        if key in event.result.metadata
-                    }
-                    or (
-                        self.registry.provenance(call.name)
-                        if self.registry is not None
-                        else {}
-                    )
-                ),
-                status=execution_status_for_result(event.result),
-                error_code=(
-                    event.result.error.code
-                    if event.result.error is not None
-                    else None
-                ),
-                workspace_revision=optional_int(
-                    event.result.metadata.get('workspace_revision')
-                ),
-                environment_epoch=optional_int(
-                    event.result.metadata.get('environment_epoch')
-                ),
-            )
-        elif isinstance(event, TurnCompleted):
-            event_key = event.event_id
-            if event_key in self._persisted_turn_events:
-                return
-            self._persisted_turn_events.add(event_key)
-            journal.record_turn_completed(
-                self.messages,
-                self.active_task,
-                event.result,
-            )
-
-    def record_session_error(self, error: Exception) -> None:
-        if self.session_journal is not None:
-            self.session_journal.record_error(error)
 
     def remember(self, name: str, content: str) -> str:
         record = self.context.remember(name, content)
@@ -854,60 +615,24 @@ class Conversation:
         self.skill_manager.refresh()
         return self.skill_manager.show(name)
 
-    async def runtime_close(self, *, reason: str = 'exit') -> dict | None:
-        """Drain the owned resources once; children only close their own clients."""
-        import asyncio
-        if self._close_task is None:
-            self._close_task = asyncio.create_task(self._close_runtime(reason=reason))
-        return await asyncio.shield(self._close_task)
+    async def _close_jobs(self):
+        if self.command_jobs is not None:
+            await self.command_jobs.close()
 
-    async def _close_runtime(self, *, reason: str) -> dict | None:
-        cleanup = None
-        plugin_cleanup = None
-        failures = []
-        model_cleanup_error = None
-        try:
-            if self.command_jobs is not None:
-                await self.command_jobs.close()
-        except (Exception, asyncio.CancelledError) as error:
-            failures.append(type(error).__name__)
-        try:
-            await self.session_end(reason=reason)
-        except (Exception, asyncio.CancelledError) as error:
-            failures.append(type(error).__name__)
-        try:
-            if self.mcp_manager is not None:
-                await self.mcp_manager.close()
-        except (Exception, asyncio.CancelledError) as error:
-            failures.append(type(error).__name__)
-        finally:
-            try:
-                seen = set()
-                for client in (self.client, getattr(self.intent_router, 'client', None),
-                               *self.retired_model_clients, *self.role_model_clients.values()):
-                    if client is not None and id(client) not in seen:
-                        seen.add(id(client))
-                        close = getattr(client, 'aclose', None)
-                        if close is not None:
-                            try:
-                                await close()
-                            except (Exception, asyncio.CancelledError) as error:
-                                failures.append(type(error).__name__)
-                                model_cleanup_error = model_cleanup_error or type(error).__name__
-            finally:
-                try:
-                    if self.owns_tool_backend and self.tool_executor is not None and self.tool_executor.backend is not None:
-                        close_backend = getattr(self.tool_executor.backend, 'close', None)
-                        if close_backend is not None:
-                            cleanup = await close_backend()
-                finally:
-                    host = getattr(self, 'plugin_host', None)
-                    if host is not None:
-                        plugin_cleanup = await host.close()
-        if failures or plugin_cleanup and plugin_cleanup['state'] != 'clean':
-            return {'state': 'unknown', 'plugins': plugin_cleanup, 'backend': cleanup,
-                    'client_errors': failures, 'model_cleanup_error': model_cleanup_error}
-        return cleanup or plugin_cleanup
+    async def _close_extensions(self):
+        if self.mcp_manager is not None:
+            await self.mcp_manager.close()
+
+    def _model_clients(self):
+        return (self.client, getattr(self.intent_router, 'client', None),
+                *self.retired_model_clients, *self.role_model_clients.values())
+
+    async def _close_backend(self):
+        if self.owns_tool_backend and self.tool_executor is not None and self.tool_executor.backend is not None:
+            close = getattr(self.tool_executor.backend, 'close', None)
+            if close is not None:
+                return await close()
+        return None
 
     def checkpoint_undo(self) -> str:
         if self.checkpoint_store is None:
@@ -972,11 +697,7 @@ class Conversation:
                 {
                     'checkpoint_id': resolved_id,
                     'messages': restored_messages,
-                    'task': (
-                        restored_task.as_dict()
-                        if restored_task is not None
-                        else None
-                    ),
+                    'task': self.session_journal.codec.encode(restored_task),
                 },
             )
         return (
@@ -1176,16 +897,6 @@ class Conversation:
         )
 
 
-def optional_int(value: object) -> int | None:
-    '''Parse optional numeric execution metadata without trusting its shape.'''
-    if isinstance(value, bool):
-        return None
-    try:
-        return int(value) if value is not None else None
-    except (TypeError, ValueError):
-        return None
-
-
 def summarize_changed_paths(
     changed_paths: tuple[str, ...],
     *,
@@ -1208,9 +919,6 @@ def summarize_changed_paths(
     if omitted:
         rendered += f' ... (+{omitted} more; {len(changed_paths)} total)'
     return rendered
-
-
-from forge.tools.paths import mutation_target_paths, checkpoint_mutation_paths
 
 
 def verification_missing_dependency(result: ToolResult) -> bool:

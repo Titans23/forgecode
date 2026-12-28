@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync, chmodSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync, chmodSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, delimiter, dirname } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -37,10 +37,13 @@ test('cached launch keeps task Python selectable instead of inserting the Harnes
   const packageRoot = join(root, 'package');
   mkdirSync(join(packageRoot, 'assets'), { recursive: true });
   mkdirSync(join(packageRoot, 'lib'));
-  const files = { 'assets/fixture.whl': 'wheel', 'assets/constraints.txt': 'pins', 'lib/tools.json': '{}' };
+  const app = 'forge_code-1.0.0-py3-none-any.whl';
+  const core = 'forge_core-0.1.0.dev1-py3-none-any.whl';
+  const files = { ['assets/' + app]: 'wheel', ['assets/' + core]: 'core', 'assets/constraints.txt': 'pins', 'lib/tools.json': '{}' };
   const digest = text => createHash('sha256').update(text).digest('hex');
   for (const [name, content] of Object.entries(files)) writeFileSync(join(packageRoot, name), content);
-  const manifest = { python_version: 'fixture', wheel: { file: 'fixture.whl', sha256: digest('wheel') },
+  const manifest = { python_version: 'fixture', wheel: { file: app, sha256: digest('wheel') },
+    core: { file: core, sha256: digest('core') },
     constraints_sha256: digest('pins'), tools_sha256: digest('{}') };
   writeFileSync(join(packageRoot, 'assets/runtime.json'), JSON.stringify(manifest));
   const identity = runtimeIdentity(manifest);
@@ -68,6 +71,18 @@ test('cached launch keeps task Python selectable instead of inserting the Harnes
     const result = run(shell, windows ? ['/d', '/c', 'python'] : ['-c', 'python'],
       { env: runtime.environment, stdio: 'pipe', encoding: 'utf8' });
     assert.equal(result.stdout.trim(), 'task-python');
+    assert.equal((await prepareRuntime(packageRoot)).python, interpreter);
+    for (const file of [core, app]) {
+      const path = join(packageRoot, 'assets', file);
+      writeFileSync(path, 'replacement');
+      await assert.rejects(prepareRuntime(packageRoot), /SHA256/);
+      unlinkSync(path);
+      await assert.rejects(prepareRuntime(packageRoot), /ENOENT/);
+      writeFileSync(path, files['assets/' + file]);
+    }
+    delete manifest.core;
+    writeFileSync(join(packageRoot, 'assets/runtime.json'), JSON.stringify(manifest));
+    await assert.rejects(prepareRuntime(packageRoot), /Core/);
   } finally {
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[key]; else process.env[key] = value;
@@ -80,8 +95,10 @@ test('a failed prerequisite command cannot report successful installation', () =
 });
 
 test('changing dependency pins or tool versions does not overwrite an active older runtime', () => {
-  const manifest = { wheel: { sha256: 'wheel' }, constraints_sha256: 'deps', tools_sha256: 'tools', python_version: '3.12.13' };
+  const manifest = { wheel: { sha256: 'wheel' }, core: { sha256: 'core' }, constraints_sha256: 'deps', tools_sha256: 'tools', python_version: '3.12.13' };
   const before = runtimeIdentity(manifest);
+  assert.notEqual(runtimeIdentity({ ...manifest, core: { sha256: 'changed' } }), before);
+  assert.notEqual(runtimeIdentity({ ...manifest, wheel: { sha256: 'changed' } }), before);
   assert.notEqual(runtimeIdentity({ ...manifest, constraints_sha256: 'new-deps' }), before);
   assert.notEqual(runtimeIdentity({ ...manifest, tools_sha256: 'new-tools' }), before);
 });

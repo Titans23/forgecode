@@ -184,11 +184,16 @@ class FileAccess:
                 '-c', 'status.relativePaths=true', 'status', '--short', '-z',
                 '--untracked-files=all', '--ignored=no', '--', '.'], cwd=self.root,
                 timeout_seconds=max(0.001, deadline - monotonic()), max_output_bytes=65536)
+            if result.cleanup_unconfirmed:
+                raise ContractError('Git observation cleanup unconfirmed', kind='INDETERMINATE',
+                                    details={'cleanup': result.cleanup})
             # .gitignore is not an authorization boundary. Include ordinary
             # ignored files so arbitrary commands cannot hide their edits.
             others = await run_process([str(git), '--no-optional-locks', '-c', 'core.fsmonitor=false',
                 '-c', 'core.hooksPath=' + os.devnull, 'ls-files', '--others', '-z', '--', '.'],
                 cwd=self.root, timeout_seconds=max(0.001, deadline - monotonic()), max_output_bytes=65536)
+        except ContractError:
+            raise
         except (OSError, ValueError):
             return None
         finally:
@@ -197,6 +202,9 @@ class FileAccess:
                 if key.upper().startswith('GIT_'):
                     os.environ.pop(key)
             os.environ.update(inherited)
+        if others.cleanup_unconfirmed:
+            raise ContractError('Git observation cleanup unconfirmed', kind='INDETERMINATE',
+                                details={'cleanup': others.cleanup})
         for output in (result, others):
             if (output.exit_code != 0 or output.timed_out or output.output_incomplete
                     or output.stdout_truncated or output.stderr_truncated

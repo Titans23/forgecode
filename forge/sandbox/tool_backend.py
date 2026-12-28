@@ -111,8 +111,11 @@ class FileToolBackend:
                 details.setdefault('exception', exception_diagnostics(error))
                 if error.kind in {'SANDBOX_UNAVAILABLE', 'HELPER_NOT_STARTED'}:
                     details['command_started'] = False
-                return ToolResult.fail(error.kind, redact_text(str(error)), details=sanitize(details),
-                    metadata={'execution_boundary': self.mode + '-file-worker'})
+                details = sanitize(details)
+                facts = {key: details[key] for key in ('cleanup', 'exit_code', 'timed_out', 'output_incomplete')
+                         if key in details}
+                return ToolResult.fail(error.kind, redact_text(str(error)), details=details,
+                    metadata={'execution_boundary': self.mode + '-file-worker', **facts})
         # These tools mutate trusted task state or dispatch Explore with this same
         # backend. Hooks/MCP/skill extensions cannot inherit a sandbox label.
         safe_control = {'finish_task', 'review_delivery', 'load_skill', 'read_skill_resource',

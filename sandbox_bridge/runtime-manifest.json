@@ -9256,11 +9256,11 @@
     },
     {
       "path": "packages/contracts/dist/generated/types.d.ts",
-      "sha256": "158d77b47b5b77b0b251574e97858ecfcfd633399b3ec757475bfc37b00c5899"
+      "sha256": "0a34a654d33223f91995d2fb6eb20843fde1d1289c0c840fdf156fb007385b85"
     },
     {
       "path": "packages/contracts/dist/generated/types.js",
-      "sha256": "d8d61b994832c067a4254517e078193ecf454d6600bc4d86c57fdce984aae066"
+      "sha256": "c89159f49d5d8e4a303af5bf176e564e030fd31bf2f6f156bf9859abadb7042c"
     },
     {
       "path": "packages/contracts/dist/index.d.ts",

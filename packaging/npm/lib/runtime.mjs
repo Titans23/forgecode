@@ -40,7 +40,7 @@ export function runtimeEnvironment(directories, source = process.env) {
 }
 
 export function runtimeIdentity(manifest) {
-  return createHash('sha256').update(JSON.stringify([manifest.wheel.sha256, manifest.constraints_sha256,
+  return createHash('sha256').update(JSON.stringify([manifest.wheel.sha256, manifest.core.sha256, manifest.constraints_sha256,
     manifest.tools_sha256, manifest.python_version])).digest('hex').slice(0, 16);
 }
 
@@ -92,9 +92,16 @@ export async function prepareRuntime(root = packageRoot) {
   const platform = platformKey();
   requireNode();
   const manifest = JSON.parse(readFileSync(join(root, 'assets/runtime.json'), 'utf8'));
-  const wheel = join(root, 'assets', manifest.wheel.file);
+  const verifiedWheel = (entry, pattern) => {
+    if (!entry || !pattern.test(entry.file) || !/^[0-9a-f]{64}$/.test(entry.sha256))
+      throw new Error('Both ForgeCode and Core wheel identities are required.');
+    const file = join(root, 'assets', entry.file);
+    verifyFile(file, entry.sha256);
+    return file;
+  };
+  const wheel = verifiedWheel(manifest.wheel, /^forge_code-[\w.]+-py3-none-any\.whl$/);
+  const core = verifiedWheel(manifest.core, /^forge_core-[\w.]+-py3-none-any\.whl$/);
   const constraints = join(root, 'assets/constraints.txt');
-  verifyFile(wheel, manifest.wheel.sha256);
   verifyFile(constraints, manifest.constraints_sha256);
   verifyFile(join(root, 'lib/tools.json'), manifest.tools_sha256);
   const data = process.platform === 'win32'
@@ -121,7 +128,7 @@ export async function prepareRuntime(root = packageRoot) {
   const venv = join(cache, 'python');
   if (!resolve(venv).startsWith(resolve(cache) + sep)) throw new Error('Python environment exceeds its private cache.');
   run(tools.uv, ['venv', '--clear', '--managed-python', '--python', manifest.python_version, venv], { env: environment });
-  run(tools.uv, ['pip', 'install', '--python', python, '--constraints', constraints, `${wheel}[terminal]`], { env: environment });
+  run(tools.uv, ['pip', 'install', '--python', python, '--constraints', constraints, `${wheel}[terminal]`, core], { env: environment });
   run(python, ['-I', '-c', 'from forge.sandbox.launcher import verify_code_inventory; verify_code_inventory()'], { env: environment });
   if (process.platform === 'linux' && !existsSync('/usr/bin/bwrap'))
     console.error('Ubuntu native sandbox prerequisite missing: bubblewrap. Install it with your system package manager before running tasks.');

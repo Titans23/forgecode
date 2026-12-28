@@ -6,20 +6,20 @@ Profiles select entry behavior; sandbox permissions are an independent explicit 
 from __future__ import annotations
 
 import asyncio
-from contextlib import aclosing
-from dataclasses import asdict, dataclass, field, is_dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
+from forge_core.api import HarnessSession as _CoreSession, event_dict as event_dict
 from forge.config import ForgeConfig, model_environment
 from forge.agents import AgentDefinition
-from forge.messages import UserInput
+from forge.messages import UserInput as UserInput
 from forge.permissions.policy import PermissionManager
 from forge.runtime.dependencies import RuntimeBindings
 from forge.runtime.startup import ModelStartup
 from forge.runtime.factory import create_runtime
-from forge.runtime.state import TurnCompleted, TurnResult
-from forge.runtime.model_registry import ProviderRegistry, ModelSelection, model_catalog
-from forge.sessions.trajectory import TrajectoryRecorder, sanitize
+from forge.runtime.state import TurnCompleted as TurnCompleted, TurnResult as TurnResult
+from forge.runtime.model_registry import ProviderRegistry, ModelSelection as ModelSelection, model_catalog
+from forge.sessions.trajectory import TrajectoryRecorder, sanitize as sanitize
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,18 +77,6 @@ class SessionOptions:
             raise ValueError('Service handoff requires an explicit full-access evaluation environment owner')
 
 
-def event_dict(event):
-    """Versioned, JSON-compatible event; opaque provider continuations stay private."""
-    from forge.runtime.state import ModelProviderState
-    if isinstance(event, ModelProviderState):
-        return {'schema_version': 'forge.harness.event.v1', 'type': 'ModelProviderState',
-            'payload': {'provider': event.provider}}
-    if not is_dataclass(event):
-        raise TypeError('Expected a Harness event')
-    return {'schema_version': 'forge.harness.event.v1', 'type': type(event).__name__,
-        'payload': sanitize(asdict(event))}
-
-
 async def open_runtime(options, *, approval_handler=None, model_client_factory=None,
                        runtime_factory=create_runtime, **resume):
     """Load only explicitly trusted plugins, then assemble the existing runtime."""
@@ -100,7 +88,6 @@ async def open_runtime(options, *, approval_handler=None, model_client_factory=N
         host = await PluginHost(workspace=options.root, data_root=data).load(options.agent.plugins)
     try:
         from forge.runtime.model_registry import initial_config
-        from dataclasses import replace
         providers = ProviderRegistry()
         if host:
             for name, factory in host.providers.items():
@@ -112,6 +99,8 @@ async def open_runtime(options, *, approval_handler=None, model_client_factory=N
             runtime_factory=runtime_factory, plugin_host=host, **resume)
         if not hasattr(result[0], 'session_options'):
             result[0].session_options = options
+        from forge.coding.children import CodingChildren
+        result[0].child_factory = CodingChildren(result[0], HarnessSession.open)
         return result
     except BaseException as error:
         if host:
@@ -138,28 +127,29 @@ async def _open_runtime(options, *, approval_handler=None, model_client_factory=
     execution = await open_execution(ExecutionRequest(root, data, options.sandbox,
         options.read_roots, options.write_roots),
         options.agent.sandbox_provider, plugins=plugin_host)
+    from forge.coding.children import backend_is_borrowed
     backend, policy = execution.backend, execution.policy
-    if options.service_handoff_dir is not None:
-        import sys
-        if not sys.platform.startswith('linux'):
-            await backend.close()
-            raise ValueError('Evaluation service handoff currently requires Linux')
-        backend.observer.service_handoff_dir = Path(options.service_handoff_dir)
-    writes = tuple(map(Path, policy['filesystem']['write_roots']))
-    permissions = PermissionManager(root, mode=options.approval, approval_handler=approval_handler,
-        execution_mode=options.sandbox, authorized_write_roots=tuple(map(Path, policy['filesystem']['write_roots'])),
-        load_stored_rules=options.profile.name != 'evaluation')
+    owns_backend = not backend_is_borrowed(backend)
     from forge.runtime.factory import create_model_client
     client_factory = model_client_factory or create_model_client
     startup = ModelStartup(client_factory)
-    bindings = RuntimeBindings(config=config, data_root=data, model_client_factory=startup.create,
-        permission_manager=permissions, backend=backend,
-        trusted_extensions=options.sandbox == 'full-access' and options.profile.name != 'evaluation',
-        intent_routing=options.profile.intent_routing,
-        plugin_host=plugin_host, caller_deadline=options.caller_deadline,
-        model_aliases=model_catalog(options),
-        model_environment=model_environment(root / '.env', normalize_aliases=False))
     try:
+        if options.service_handoff_dir is not None:
+            import sys
+            if not sys.platform.startswith('linux'):
+                raise ValueError('Evaluation service handoff currently requires Linux')
+            backend.observer.service_handoff_dir = Path(options.service_handoff_dir)
+        writes = tuple(map(Path, policy['filesystem']['write_roots']))
+        permissions = PermissionManager(root, mode=options.approval, approval_handler=approval_handler,
+            execution_mode=options.sandbox, authorized_write_roots=tuple(map(Path, policy['filesystem']['write_roots'])),
+            load_stored_rules=options.profile.name != 'evaluation')
+        bindings = RuntimeBindings(config=config, data_root=data, model_client_factory=startup.create,
+            permission_manager=permissions, backend=backend, owns_tool_backend=owns_backend,
+            trusted_extensions=options.sandbox == 'full-access' and options.profile.name != 'evaluation',
+            intent_routing=options.profile.intent_routing,
+            plugin_host=plugin_host, caller_deadline=options.caller_deadline,
+            model_aliases=model_catalog(options),
+            model_environment=model_environment(root / '.env', normalize_aliases=False))
         from forge.runtime.profile import ExecutionProfile
         conversation, journal, state = runtime_factory(root, bindings=bindings,
             execution_profile=ExecutionProfile.sandbox() if writes or options.sandbox == 'full-access' else ExecutionProfile.host(),
@@ -185,8 +175,8 @@ async def _open_runtime(options, *, approval_handler=None, model_client_factory=
     except BaseException as error:
         failures = await startup.close()
         try:
-            cleanup = await backend.close()
-        except Exception as failure:
+            cleanup = await backend.close() if owns_backend else None
+        except (Exception, asyncio.CancelledError) as failure:
             cleanup = {'state': 'unknown', 'reason': type(failure).__name__}
         error.cleanup_report = ({'state': 'unknown', 'client_close_errors': failures, 'backend': cleanup}
             if failures else cleanup)
@@ -230,99 +220,14 @@ async def _open_core_runtime(options, approval_handler, client_factory, runtime_
         startup.release()
 
 
-class HarnessSession:
-    """One session, sequential turns, consumer-owned streaming and explicit cancellation."""
-    def __init__(self, conversation, journal, backend, recorder):
-        self.conversation, self._journal = conversation, journal
-        self._backend, self.recorder = backend, recorder
-        self._task = None
-        self._closed = False
-        self.cleanup = None
-
-    @property
-    def backend(self):
-        executor = self.conversation.tool_executor
-        return executor.backend if executor is not None else self._backend
-
-    @property
-    def journal(self):
-        return self.conversation.session_journal or self._journal
-
+class HarnessSession(_CoreSession):
+    """Host configuration and interactive controls on the shared session lifecycle."""
     @classmethod
     async def open(cls, options: SessionOptions, *, approval_handler=None, model_client_factory=None,
                    trajectory_recorder: TrajectoryRecorder | None = None, **resume):
         conversation, journal, _, backend = await open_runtime(options,
             approval_handler=approval_handler, model_client_factory=model_client_factory, **resume)
         return cls(conversation, journal, backend, trajectory_recorder)
-
-    @property
-    def session_id(self):
-        return self.journal.session_id
-
-    @property
-    def running(self):
-        return self._task is not None
-
-    def queue_input(self, prompt: UserInput, *, follow_up=False):
-        if self._closed:
-            raise RuntimeError('Session is closed')
-        return self.conversation.queue_input(prompt, follow_up=follow_up)
-
-    @property
-    def pending_inputs(self):
-        return self.conversation.inbox.pending
-
-    async def run_next(self):
-        item = self.conversation.inbox.peek()
-        if item is None:
-            raise ValueError('No queued input')
-        result = None
-        async for event in self.stream(item['content'], input_id=item['id']):
-            if isinstance(event, TurnCompleted):
-                result = event.result
-        if result is None:
-            raise RuntimeError('Harness ended without a terminal result')
-        return result
-
-    async def stream(self, prompt: UserInput, *, input_id=None):
-        if self._closed or self.running:
-            raise RuntimeError('Session is closed or already running a turn')
-        from forge.messages import normalize_input
-        prompt = normalize_input(prompt)
-        self._task = asyncio.current_task()
-        try:
-            if self.recorder is not None:
-                self.recorder.record_user_message(prompt)
-            async with aclosing(self.conversation.stream(prompt, **({'input_id': input_id} if input_id else {}))) as stream:
-                async for event in stream:
-                    if self.recorder is not None:
-                        self.recorder.record_event(event)
-                    yield event
-                    if self._task.cancelling():
-                        # Deliver a pending cancel once, before closing streams.
-                        # A caught cancellation may leave cancelling() nonzero.
-                        await asyncio.sleep(0)
-        except Exception as error:
-            if self.recorder is not None:
-                self.recorder.record_error(error)
-            raise
-        finally:
-            self._task = None
-
-    async def run(self, prompt: UserInput) -> TurnResult:
-        result = None
-        async for event in self.stream(prompt):
-            if isinstance(event, TurnCompleted):
-                result = event.result
-        if result is None:
-            raise RuntimeError('Harness ended without a terminal result')
-        return result
-
-    def cancel(self):
-        if self._task is None:
-            return False
-        self._task.cancel()
-        return True
 
     async def set_model(self, alias):
         if self._closed or self.running:
@@ -339,38 +244,3 @@ class HarnessSession:
         if self._closed or self.running:
             raise RuntimeError('Session is closed or running')
         return await self.conversation.select_permissions(preset)
-
-    def add_completion_check(self, name, callback):
-        """Add a deterministic check returning unmet reasons; never grants authority."""
-        if self._closed or self.running:
-            raise RuntimeError('Checks must be registered at an idle session boundary')
-        if not name or name in self.conversation.completion_checks or not callable(callback):
-            raise ValueError('Completion check needs a unique name and callable')
-        self.conversation.completion_checks[name] = callback
-
-    def service(self, name):
-        """Access an explicitly loaded plugin service, including a channel adapter."""
-        host = getattr(self.conversation, 'plugin_host', None)
-        if self._closed or host is None or name not in host.services:
-            raise ValueError('Service is not available in this open session')
-        return host.services[name]
-
-    async def close(self):
-        if self._closed:
-            return self.cleanup
-        if self._task is asyncio.current_task():
-            raise RuntimeError('Close the stream before closing its session')
-        self._closed = True
-        if self._task is not None:
-            task = self._task
-            task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
-        self.cleanup = await self.conversation.runtime_close()
-        self.journal.record_stopped()
-        return self.cleanup
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *exc):
-        await self.close()

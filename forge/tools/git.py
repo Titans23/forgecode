@@ -15,6 +15,7 @@ from forge.tools.shell import (
     process_metadata,
     render_process_output,
     run_process,
+    unconfirmed_result,
 )
 
 
@@ -42,6 +43,8 @@ class GitStatusTool(Tool[GitStatusInput]):
             cwd=self.root,
             timeout_seconds=30,
         )
+        if failure := unconfirmed_result(result):
+            return failure
         metadata = process_metadata(result)
         if result.exit_code != 0:
             return ToolResult.fail(
@@ -95,6 +98,8 @@ class GitLogTool(Tool[GitLogInput]):
             cwd=self.root,
             timeout_seconds=30,
         )
+        if failure := unconfirmed_result(result):
+            return failure
         metadata = {
             **process_metadata(result),
             'path': shown_path,
@@ -179,6 +184,8 @@ class GitDiffTool(Tool[GitDiffInput]):
             cwd=self.root,
             timeout_seconds=30,
         )
+        if failure := unconfirmed_result(result):
+            return failure
         metadata = {
             **compact_process_metadata(result),
             'staged': arguments.staged,
@@ -211,6 +218,8 @@ class GitDiffTool(Tool[GitDiffInput]):
                 cwd=self.root,
                 timeout_seconds=30,
             )
+            if failure := unconfirmed_result(summary_result):
+                return failure
             summary_content = summary_result.stdout.rstrip()
             if not summary_content:
                 summary_content = (
@@ -407,6 +416,8 @@ class GitDiffTool(Tool[GitDiffInput]):
             cwd=self.root,
             timeout_seconds=30,
         )
+        if failure := unconfirmed_result(listed):
+            return failure
         if listed.exit_code != 0:
             return ToolResult.fail(
                 'git_diff_failed',

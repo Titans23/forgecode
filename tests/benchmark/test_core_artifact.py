@@ -1,0 +1,119 @@
+"""The frozen and uploaded inputs must identify one offline application/Core pair."""
+from hashlib import sha256
+import json
+from pathlib import Path
+import shutil
+
+import pytest
+
+from benchmark.harbor import forgecode_agent as agent
+from benchmark.harbor.snapshot import freeze_source, verify_frozen_source
+from forge.core_artifact import runtime_lock
+
+
+ROOT = Path(__file__).resolve().parents[2]
+PIN = runtime_lock()
+WHEEL = Path('.core-dist') / PIN['filename']
+
+
+def fixture(root, *, legacy=False):
+    for name in ('README.md', 'forge/__init__.py', 'benchmark/__init__.py',
+                 'benchmark/harbor/__init__.py', 'benchmark/core/__init__.py'):
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b'')
+    if legacy:
+        (root / 'pyproject.toml').write_text('[project]\nname="forge-code"\n')
+    else:
+        (root / WHEEL).parent.mkdir()
+        for name in ('core-artifact.lock', 'pyproject.toml', 'uv.lock', WHEEL):
+            shutil.copyfile(ROOT / name, root / name)
+    return root
+
+
+def manifest(path):
+    return json.loads((path.parent / 'manifest.json').read_bytes())
+
+
+def stage(path, logs):
+    configuration = json.dumps({'source_manifest': manifest(path)})
+    return agent.ForgeCodeHarborAgent(logs_dir=logs, source_dir=path,
+        frozen_configuration=configuration)._stage_local_source()
+
+
+def test_only_pinned_wheel_survives_both_copies_and_changes_identity(tmp_path):
+    source = fixture(tmp_path / 'source')
+    (source / '.core-dist/unrelated.whl').write_bytes(b'unrelated')
+    frozen = freeze_source(source, tmp_path / 'snapshots')
+    for root in (frozen, stage(frozen, tmp_path / 'logs')):
+        assert (root / 'core-artifact.lock').read_bytes() == (ROOT / 'core-artifact.lock').read_bytes()
+        assert list((root / '.core-dist').iterdir()) == [root / WHEEL]
+        assert (root / WHEEL).read_bytes() == (ROOT / WHEEL).read_bytes()
+        verify_frozen_source(root, manifest(frozen))
+    # Only the scratch input changes, not an existing snapshot.
+    new = (source / WHEEL).read_bytes() + b'new-zip-comment'
+    (source / WHEEL).write_bytes(new)
+    for name in ('core-artifact.lock', 'uv.lock'):
+        path = source / name
+        path.write_bytes(path.read_bytes().replace(PIN['sha256'].encode(), sha256(new).hexdigest().encode()))
+    changed = freeze_source(source, tmp_path / 'snapshots')
+    assert manifest(frozen)['content_sha256'] != manifest(changed)['content_sha256']
+
+
+@pytest.mark.parametrize('change', ['missing', 'outside', 'stale', 'no-pin'])
+def test_invalid_source_stops_before_capture(tmp_path, change):
+    source = fixture(tmp_path / 'source')
+    if change == 'missing':
+        (source / WHEEL).unlink()
+    elif change == 'no-pin':
+        (source / 'core-artifact.lock').unlink()
+    elif change == 'outside':
+        path = source / 'pyproject.toml'
+        path.write_bytes(path.read_bytes().replace(b'.core-dist/', b'../development/'))
+    else:
+        path = source / 'uv.lock'
+        path.write_bytes(path.read_bytes().replace(PIN['sha256'].encode(), b'0' * 64))
+    with pytest.raises(ValueError, match='Core'):
+        freeze_source(source, tmp_path / 'snapshots')
+    assert not (tmp_path / 'snapshots').exists()
+
+
+@pytest.mark.parametrize('change', ['missing', 'tamper', 'extra'])
+def test_refuse_changed_inventory_and_keep_legacy_readable(tmp_path, change):
+    old = freeze_source(fixture(tmp_path / 'legacy', legacy=True), tmp_path / 'snapshots')
+    original = {path: path.read_bytes() for path in old.parent.rglob('*') if path.is_file()}
+    frozen = freeze_source(fixture(tmp_path / 'source'), tmp_path / 'snapshots')
+    copy = tmp_path / 'damaged'
+    shutil.copytree(frozen.parent, copy)
+    wheel = copy / 'source' / WHEEL
+    assert wheel.is_file()
+    if change == 'missing':
+        wheel.unlink()
+    elif change == 'tamper':
+        wheel.write_bytes(b'changed')
+    else:
+        (wheel.parent / 'extra.whl').write_bytes(b'extra')
+    with pytest.raises(ValueError, match='Frozen source'):
+        stage(copy / 'source', tmp_path / 'logs')
+    verify_frozen_source(stage(old, tmp_path / 'legacy-logs'), manifest(old))
+    assert all(path.read_bytes() == data for path, data in original.items())
+
+
+def test_plugin_pins_do_not_replace_either_runtime():
+    pins = 'Forge.Code==2\nforge_core==1\npackaging==26.0\n'
+    assert agent._plugin_requirements(pins) == 'packaging==26.0\n'
+    for entry in ('-r alternate.txt', 'forge-core @ file:///outside', './artifacts/forge_core-1.whl'):
+        with pytest.raises(ValueError):
+            agent._plugin_requirements(entry)
+
+
+def test_install_commands_verify_local_core_and_preserve_legacy():
+    source = '/installed-agent/forgecode-src'
+    plain = agent._install_command(source, core_lock=PIN)
+    frozen = agent._locked_install_command(source, core_lock=PIN)
+    for command in (plain, frozen):
+        assert PIN['sha256'] in command and WHEEL.as_posix() in command
+    assert plain.index(PIN['filename']) < plain.index('--no-deps')
+    assert plain.count(PIN['filename']) >= 3
+    assert frozen.index(PIN['sha256']) < frozen.index('sync --frozen')
+    assert '.core-dist' not in agent._install_command(source)

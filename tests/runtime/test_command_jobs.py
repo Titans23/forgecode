@@ -31,6 +31,166 @@ def command(code):
     return f'"{sys.executable}" -u -c "{code}"'
 
 
+@pytest.mark.parametrize('total', [65_536, 65_540, 1_000_004])
+def test_background_tail_at_worker_limit(tmp_path, total):
+    async def run():
+        async with asyncio.timeout(35), await session(tmp_path) as handle:
+            conversation = handle.conversation
+            started = await conversation.tool_executor.execute(ToolCall(0, 'start', 'run_command', {
+                'command': command(f"print('A' * {total - 4} + 'LAST', end='')"),
+                'run_in_background': True, 'timeout_seconds': 15}))
+            assert started.result.success
+            identity = started.result.metadata['job_id']
+            done = await conversation.command_jobs.output(identity, wait_for='completion', wait_seconds=18)
+            assert done.metadata['state'] == 'completed', done.error
+            job = conversation.command_jobs.jobs[identity]
+            metadata = job.result.metadata
+            assert metadata['execution_boundary'] == 'local-trusted-file-worker'
+            assert metadata['stdout_bytes'] == total and metadata['stdout'].endswith('LAST')
+            assert 'LAST' in job.result.content and not metadata['stdout_artifact']
+            assert not list((tmp_path / 'project/.forge/context/tool-results').glob('*.txt'))
+            result = await conversation.tool_executor.execute(ToolCall(1, 'output', 'job_output', {'job_id': identity}))
+            assert result.result.success and result.result.metadata['output_truncated'] == (total > 65_536)
+            assert result.result.content.endswith('LAST')
+            assert result.result.content.count('tail snapshot') == int(total > 65_536)
+            assert job.received_bytes == {'stdout': 65_536, 'stderr': 0}
+            assert job.characters <= 65_536
+            assert (await conversation.command_jobs.output(identity, after=job.cursor)).content == ''
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('both,exit_code', [(False, 7), (True, 0)])
+def test_background_tail_after_live_cursor(tmp_path, both, exit_code):
+    from forge.sessions.trajectory import journal_events
+
+    async def run():
+        async with asyncio.timeout(40), await session(tmp_path) as handle:
+            root = tmp_path / 'project'
+            (root / 'emit.py').write_text(
+                "import pathlib, sys, time\n"
+                "print('READY', end='', flush=True)\n"
+                "limit = time.monotonic() + 15\n"
+                "while not pathlib.Path('release').exists():\n"
+                "    if time.monotonic() > limit: sys.exit(99)\n"
+                "    time.sleep(0.02)\n"
+                f"if {both}: sys.stdout.buffer.write(b'A' * 70000 + b'OUT-END')\n"
+                "sys.stderr.buffer.write(b'B' * 65535 + ('中' * 3000 + '错误结束').encode())\n"
+                f"sys.exit({exit_code})\n", encoding='utf-8')
+            c = handle.conversation
+            started = await c.tool_executor.execute(ToolCall(0, 'start', 'run_command', {
+                'command': f'"{sys.executable}" -u emit.py', 'run_in_background': True, 'timeout_seconds': 25}))
+            assert started.result.success
+            identity = started.result.metadata['job_id']
+            try:
+                early = await c.command_jobs.output(identity, wait_seconds=12)
+                assert early.metadata['state'] == 'running' and early.content == '[stdout] READY'
+                cursor = early.metadata['next_cursor']
+            finally:
+                (root / 'release').touch()
+            read = await c.tool_executor.execute(ToolCall(1, 'read', 'job_output', {
+                'job_id': identity, 'after': cursor, 'wait_for': 'completion', 'wait_seconds': 18}))
+            result = read.result
+            job = c.command_jobs.jobs[identity]
+            assert result.metadata['state'] == ('failed' if exit_code else 'completed')
+            assert result.success == (exit_code == 0) and result.metadata['exit_code'] == exit_code
+            if exit_code:
+                assert result.error.code == 'background_command_failed'
+                assert result.metadata['execution_result']['error_code'] == 'command_failed'
+            assert result.metadata['timed_out'] is False and result.metadata['output_incomplete'] is False
+            if sys.platform.startswith('linux'):
+                assert result.metadata['cleanup']['state'] == 'clean'
+            assert job.received_bytes == {'stdout': 65_536 if both else 5, 'stderr': 65_536}
+            assert not job.result.metadata['stderr_artifact'] and not job.result.metadata['stdout_artifact']
+            assert not (root / '.forge/context/tool-results').exists()
+            assert 'READY' not in result.content and result.metadata['output_truncated']
+            label = '[tail snapshot, possible gap or overlap]\n'
+            assert '[stderr] ' + label + '中' * 2044 + '错误结束' in result.content
+            assert ('[stdout] ' + label + 'A' * 2041 + 'OUT-END' in result.content) == both
+            assert result.content.count('tail snapshot') == 1 + int(both)
+            assert sum(len(chunk['text']) for chunk in job.chunks) == job.characters <= 65_536
+            final = result.metadata['next_cursor']
+            assert final == job.cursor > cursor
+            empty = await c.command_jobs.output(identity, after=final)
+            assert empty.content == '' and empty.metadata['next_cursor'] == final
+            assert (await c.command_jobs.output(identity, after=final + 1)).error.code == 'invalid_cursor'
+            events = journal_events(c.session_journal.path)
+            [end] = [e['payload'] for e in events if e['type'] == 'job_finished']
+            assert end['state'] == job.state and end['next_cursor'] == final and end['output_truncated']
+            assert end['output'] == list(job.chunks)
+        assert handle.cleanup['state'] == 'clean'
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('status,changes', [
+    ('completed', {'stdout_bytes': 12}),  # All 12 bytes arrived, including two 3-byte characters.
+    ('completed', {'stdout_truncated': False}),
+    ('completed', {'stdout': None}),
+    ('completed', {'stdout_bytes': None}),
+    ('indeterminate', {}),
+    ('cancelled', {}),
+    ('completed', {'cleanup': {'state': 'transferred'}}),
+    ('failed', {'cleanup': {'state': 'unknown'}}),
+])
+def test_background_tail_requires_confirmed_gap(status, changes):
+    from types import SimpleNamespace
+    from forge.process_output import process_output
+    from forge.runtime.jobs import CommandJobs
+    from forge.tool_types import ToolResult
+
+    async def run():
+        jobs = CommandJobs()
+        metadata = {'execution_boundary': 'local-trusted-file-worker', 'stdout': '123456结尾',
+                    'stdout_bytes': 24, 'stdout_truncated': True, **changes}
+
+        async def operation():
+            process_output.get()('stdout', '123456中文'.encode())
+            result = (ToolResult.ok('done', metadata=metadata) if status == 'completed' else
+                      ToolResult.fail('failed', 'stopped', metadata=metadata))
+            return SimpleNamespace(result=result, record=SimpleNamespace(status=status))
+
+        identity = jobs.start(ToolCall(0, 'job', 'run_command', {'command': 'fixture'}), operation, owner=None)
+        done = await jobs.output(identity, wait_for='completion', wait_seconds=2)
+        assert done.metadata['state'] not in {'running', 'queued'}
+        assert done.content == '[stdout] 123456中文' and done.metadata['next_cursor'] == 1
+        await jobs.close()
+
+    asyncio.run(run())
+
+
+def test_background_tail_small_limit_does_not_join_head_and_tail():
+    from types import SimpleNamespace
+    from forge.process_output import process_output
+    from forge.runtime.jobs import CommandJobs
+    from forge.tool_types import ToolResult
+
+    async def run():
+        events = []
+        jobs = CommandJobs(journal=SimpleNamespace(append=lambda kind, payload: events.append((kind, payload))))
+
+        async def operation():
+            process_output.get()('stdout', b'PREFIX123456')
+            result = ToolResult.fail('command_timeout', 'timed out', metadata={
+                'execution_boundary': 'local-trusted-file-worker', 'stdout': 'PREFIX结尾',
+                'stdout_bytes': 30, 'stdout_truncated': True, 'output_incomplete': True,
+                'timed_out': True, 'cleanup': {'state': 'clean'}})
+            return SimpleNamespace(result=result, record=SimpleNamespace(status='failed'))
+
+        identity = jobs.start(ToolCall(0, 'job', 'run_command', {'command': 'fixture'}), operation, owner=None)
+        done = await jobs.output(identity, wait_for='completion', wait_seconds=2)
+        assert not done.success and done.metadata['execution_result']['error_code'] == 'command_timeout'
+        assert done.metadata['timed_out'] and done.metadata['output_incomplete']
+        assert jobs.jobs[identity].discarded_characters == 0 and done.metadata['output_truncated']
+        [end] = [payload for kind, payload in events if kind == 'job_finished']
+        assert end['output_truncated'] and end['next_cursor'] == 2
+        tail = await jobs.output(identity, after=1)
+        assert tail.content == '[stdout] [tail snapshot, possible gap or overlap]\n结尾'
+        await jobs.close()
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize('name', ['job_output', 'job_kill'])
 def test_foreign_job_control_cannot_enable_background_dispatch(tmp_path, name):
     from forge.runtime.jobs import CommandJobs

@@ -9,6 +9,8 @@ import zipfile
 def check(path):
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
+        if any(name.startswith(('forge_core/', 'forge_core-')) for name in names):
+            raise ValueError('ForgeCore must be installed from its own pinned wheel')
         if any(name.startswith(('extensions/', 'benchmark/analysis/')) or name in {
                 'forge/training.py', 'forge/runtime/model_budget.py',
                 'forge/sandbox/windows_python_compat.py'} for name in names):

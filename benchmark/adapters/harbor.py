@@ -89,7 +89,9 @@ class HarborAdapter:
             try:
                 verify_frozen_source(self.source_root,self.source)
                 lock=file_bytes(self.source_root/'uv.lock')
-                if sha256(lock).hexdigest()!=spec['source']['dependency_lock_sha256']:
+                fingerprint = sha256(lock).hexdigest()
+                if (fingerprint != self.source['files'].get('uv.lock')
+                        or fingerprint != spec['source']['dependency_lock_sha256']):
                     issue('protocol_incompatible','Dependency lock differs from frozen source')
             except (OSError,ValueError):
                 issue('environment_setup','Frozen candidate or dependency lock is unavailable/changed')

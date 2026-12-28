@@ -52,3 +52,30 @@ def test_nested_explicit_cleanup_is_approvable() -> None:
     assert request.capability == 'file.delete'
     assert '/app/build-cache' in request.targets
     assert not request.hard_deny
+
+
+def test_session_rule_order_one_shot_and_scope_reset(tmp_path):
+    from forge.permissions.policy import ApprovalResponse
+    calls = []
+
+    async def approve(request):
+        calls.append(request)
+        return ApprovalResponse('allow_once')
+
+    async def exercise():
+        manager = PermissionManager(tmp_path, mode='supervised', load_stored_rules=False,
+                                    approval_handler=approve)
+        request = PermissionRequest('verify', 'plugin.orders.write', 'medium', ('order/1',))
+        manager.session_rules.append(PermissionRule('allow', request.capability, 'order/*'))
+        assert (await manager.authorize(request)).source == 'session'
+        manager.user_rules.append(PermissionRule('deny', '*', 'order/1', 'user'))
+        assert (await manager.authorize(request)).action == 'deny'
+        assert not calls
+        manager.user_rules.clear()
+        manager.bind_session(None)
+        assert not manager.session_rules
+        assert (await manager.authorize(request)).action == 'allow'
+        assert (await manager.authorize(request)).action == 'allow'
+        assert calls == [request, request] and not manager.session_rules
+
+    asyncio.run(exercise())

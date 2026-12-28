@@ -50,7 +50,10 @@ def cleanup():
     return True
 
 
-def run(command, shell, *, cleanup_normal=False, ready_fd=None):
+def run(command, shell, *, cleanup_normal=False, ready_fd=None, receipt_fd=None):
+    if receipt_fd is not None:
+        from forge.release.cleanup_receipt import send_receipt
+        os.set_inheritable(receipt_fd, False)
     libc = ctypes.CDLL(None, use_errno=True)
     if libc.prctl(36, 1, 0, 0, 0):  # PR_SET_CHILD_SUBREAPER
         raise OSError(ctypes.get_errno(), 'Cannot establish command ownership')
@@ -68,7 +71,7 @@ def run(command, shell, *, cleanup_normal=False, ready_fd=None):
     normal_exit = False
     process = None
     try:
-        process = subprocess.Popen(command, shell=shell, stdout=subprocess.PIPE,
+        process = subprocess.Popen(command, shell=shell, close_fds=True, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE)
         # Relay without blocking on a full output pipe. Holding the worker alive
         # until EOF keeps daemonized pipe holders inside its cancellation scope.
@@ -110,17 +113,36 @@ def run(command, shell, *, cleanup_normal=False, ready_fd=None):
                         continue
             return 128 + interrupted
     finally:
-        if (not normal_exit or cleanup_normal) and not cleanup():
-            # stderr itself may be blocked. The parent has its own bounded
-            # teardown and records incomplete collection in that situation.
+        failure = None
+        # Normal completion already observed ECHILD above. Helper exit and
+        # interruption must also reach ECHILD, even if the launcher is gone.
+        if not normal_exit or cleanup_normal:
             try:
+                if not cleanup():
+                    failure = 'cleanup_deadline'
+            except Exception as error:
+                failure = type(error).__name__
+                # Losing /proc visibility does not invalidate this Popen handle.
+                # Stop only our direct child. Its exit cannot certify the tree.
+                if process is not None and process.poll() is None:
+                    try:
+                        process.kill()
+                        process.wait(timeout=0.15)
+                    except (OSError, subprocess.TimeoutExpired):
+                        pass
+        if process is not None:
+            for stream in (process.stdout, process.stderr):
+                stream.close()
+        if receipt_fd is not None:
+            send_receipt(receipt_fd, failure)
+        elif failure:
+            # Compatibility for callers without the terminal pipe.
+            try:
+                os.set_blocking(2, False)
                 os.write(2, b'FORGECODE_COMMAND_CLEANUP_INCOMPLETE\n')
             except OSError:
                 pass
             raise SystemExit(125)
-        if process is not None:
-            for stream in (process.stdout, process.stderr):
-                stream.close()
 
 
 if __name__ == '__main__':

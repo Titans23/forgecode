@@ -6,6 +6,8 @@ from pathlib import Path
 import sys
 import subprocess
 
+from forge.release.cleanup_receipt import ReceiptPipe, settle
+
 
 def linux_process_identity(pid):
     """Start ticks disambiguate a current owned process from a reused PID."""
@@ -39,8 +41,9 @@ class _DetachedProcess:
 
 
 class LocalProcessOwner:
-    def __init__(self, process, job):
+    def __init__(self, process, job, receipt=None):
         self.process, self.job = process, job
+        self._receipt = receipt
         self._closing = None
         self.transferred = False
 
@@ -50,6 +53,7 @@ class LocalProcessOwner:
         if not isinstance(argv, list) or not argv or not all(isinstance(x, str) for x in argv):
             raise ValueError('Owned launch requires an explicit argument list')
         job = None
+        receipt = None
         ready_read = ready_write = None
         options = {'cwd': cwd, 'env': environment, 'stdin': asyncio.subprocess.PIPE,
             'stdout': asyncio.subprocess.PIPE if output else asyncio.subprocess.DEVNULL,
@@ -62,11 +66,18 @@ class LocalProcessOwner:
             options['creationflags'] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW | 0x4  # CREATE_SUSPENDED
         elif sys.platform.startswith('linux'):
             from forge.release.processes import worker_argv
-            ready_read, ready_write = os.pipe()
-            os.set_blocking(ready_read, False)
-            argv = worker_argv(argv,cleanup=True,ready_fd=ready_write)
+            receipt = ReceiptPipe()
+            try:
+                ready_read, ready_write = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
+                argv = worker_argv(argv, cleanup=True, ready_fd=ready_write, receipt_fd=receipt.writer)
+            except BaseException:
+                receipt.close()
+                if ready_read is not None:
+                    os.close(ready_read)
+                    os.close(ready_write)
+                raise
             options['start_new_session'] = True
-            options['pass_fds'] = (ready_write,)
+            options['pass_fds'] = (ready_write, receipt.writer)
         else:
             raise ValueError('Process ownership requires Windows Job or Linux subreaper')
         process = None
@@ -88,19 +99,24 @@ class LocalProcessOwner:
             if ready_write is not None:
                 os.close(ready_write)
                 ready_write = None
+                receipt.close_writer()
             return child
         launch = asyncio.create_task(launch_child())
         ready = None
+        exited_before_ready = False
         loop = asyncio.get_running_loop()
         if ready_deadline is None:
             ready_deadline = loop.time() + 5
         async def wait_ready():
+            nonlocal exited_before_ready
             readable = asyncio.Event()
             loop.add_reader(ready_read, readable.set)
             try:
                 async with asyncio.timeout_at(ready_deadline):
                     await readable.wait()
-                if os.read(ready_read, 1) != b'!':
+                marker = os.read(ready_read, 1)
+                if marker != b'!':
+                    exited_before_ready = not marker
                     raise OSError('Owned worker exited before establishing cleanup')
             finally:
                 loop.remove_reader(ready_read)
@@ -114,13 +130,13 @@ class LocalProcessOwner:
                 job.resume(process.pid)
                 process.stdin.write(b'!')
                 await process.stdin.drain()
-            return cls(process, job)
+            return cls(process, job, receipt)
         except BaseException as error:
             # Cancellation during launch must still obtain and reap the gated
             # child; otherwise its pipes and process can outlive the request.
             if process is None:
                 try:
-                    process = await asyncio.shield(launch)
+                    process = await settle(launch)
                 except Exception:
                     pass
             if process is not None:
@@ -130,13 +146,20 @@ class LocalProcessOwner:
                     try:
                         if ready is None:
                             ready = asyncio.create_task(wait_ready())
-                        await asyncio.shield(ready)
+                        await settle(ready)
                     except (OSError, TimeoutError):
                         pass
                 if process.stdin is not None:
                     process.stdin.close()
-                cleanup = await cls(process, job).close()
+                cleanup = await settle(asyncio.create_task(cls(process, job, receipt).close()))
+                # EOF before the mandatory ready byte precedes Popen. No
+                # request was submitted, and the supervisor itself has exited.
+                if (exited_before_ready and input_path is None and process.returncode is not None
+                        and cleanup.get('reason') == 'missing_cleanup_receipt'):
+                    cleanup = {'state': 'clean', 'reason': 'exited_before_dispatch'}
             else:
+                if receipt is not None:
+                    receipt.close()
                 if job:
                     job.close()
                 cleanup = {'state': 'clean', 'reason': 'launch_did_not_create_process'}
@@ -153,33 +176,47 @@ class LocalProcessOwner:
 
     async def _close(self):
         report = {'state': 'unknown', 'scope': 'owned-process-tree'}
+        deadline = asyncio.get_running_loop().time() + 2
         try:
-            async with asyncio.timeout(2):
+            # Reserve part of the same budget for reaping a non-responsive
+            # supervisor. Forced termination never creates a clean receipt.
+            async with asyncio.timeout_at(deadline if self.job else deadline - 0.1):
                 if self.job:
                     self.job.terminate()
                     while self.job.active_processes():
                         await asyncio.sleep(0.01)
                     report = {**report, 'state': 'clean', 'active_processes': 0}
+                    await self.process.wait()
                 else:
                     if self.process.returncode is None:
-                        self.process.terminate()  # Live owned subreaper only; no historical PID.
-                    await self.process.wait()
-                    if 0 <= self.process.returncode < 256 and self.process.returncode != 125:
-                        report = {**report, 'state': 'clean', 'reason': 'subreaper_reaped_owned_descendants'}
-                await self.process.wait()
+                        try:
+                            self.process.terminate()
+                        except ProcessLookupError:
+                            pass
+                    # Process.wait() can also wait for undrained output pipes.
+                    # The child watcher publishes returncode independently.
+                    while self.process.returncode is None:
+                        await asyncio.sleep(0.01)
+                    if self._receipt is not None:
+                        report = self._receipt.collect()
         except (OSError, TimeoutError) as error:
             report['reason'] = type(error).__name__
         finally:
+            if self._receipt is not None:
+                self._receipt.close()
             if self.process.stdin is not None:
                 self.process.stdin.close()
             if self.job:
                 self.job.close()
             if self.process.returncode is None:
-                self.process.kill()
-                # Cleanup stays unknown if the supervised worker did not confirm.
                 try:
-                    await asyncio.wait_for(self.process.wait(), 1)
-                except TimeoutError:
+                    self.process.kill()
+                    if self.job:
+                        await asyncio.wait_for(self.process.wait(), 1)
+                    else:
+                        async with asyncio.timeout_at(deadline):
+                            await self.process.wait()
+                except (TimeoutError, ProcessLookupError):
                     pass
             # A cancelled reader does not drain the Proactor pipe transports.
             # The owned process has settled (or cleanup is explicitly unknown);
@@ -201,3 +238,5 @@ class LocalProcessOwner:
         if not isinstance(self.process, _DetachedProcess) or self._closing is not None:
             raise ValueError('Only a live file-backed Linux service can be transferred')
         self.transferred = True
+        if self._receipt is not None:
+            self._receipt.close()

@@ -31,6 +31,10 @@ jobs:
           version: '0.12.5'
           python-version: '3.12.13'
       - run: uv python install 3.12.13
+      - name: Verify the pinned ForgeCore release before dependency resolution
+        run: uv run --no-project --python 3.12.13 python -I -B -S scripts/materialize_core.py --from-release
+      - run: uv run --no-project --python 3.12.13 python -I -B -S scripts/materialize_core.py --verify
+      - run: uv lock --check
       - run: uv sync --locked --all-groups --all-extras
       - run: npm ci
       - run: uv run --no-sync python scripts/ci_run.py --layer native
@@ -67,6 +71,10 @@ jobs:
           version: '0.12.5'
           python-version: '3.12.13'
       - run: uv python install 3.12.13
+      - name: Verify the pinned ForgeCore release before dependency resolution
+        run: uv run --no-project --python 3.12.13 python -I -B -S scripts/materialize_core.py --from-release
+      - run: uv run --no-project --python 3.12.13 python -I -B -S scripts/materialize_core.py --verify
+      - run: uv lock --check
       - run: uv sync --locked --all-groups --all-extras
       - run: npm ci
       - run: uv run --no-sync python scripts/ci_run.py --layer packaged

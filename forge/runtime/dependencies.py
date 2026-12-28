@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Protocol
 
+from forge_core.runtime.ports import EventRecorder as EventRecorder
 from forge.config import ForgeConfig
 from forge.permissions.policy import PermissionManager
 
@@ -15,12 +16,6 @@ class ToolExecutionBackend(Protocol):
     async def execute(self, call, registry): ...
 
     async def close(self) -> dict | None: ...
-
-
-class EventRecorder(Protocol):
-    def record(self, event) -> None: ...
-
-    def record_request(self, kind: str, attributes: dict) -> None: ...
 
 
 @dataclass(frozen=True, slots=True)

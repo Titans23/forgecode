@@ -11,10 +11,14 @@ license = 'MIT'
 license-files = ['LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses/*.txt']
 requires-python = '>=3.12'
 dependencies = [
+    'forge-core==0.1.0.dev19',
     'pydantic>=2.12,<3',
     'python-dotenv>=1,<2',
     'jsonschema==4.26.0',
 ]
+
+[tool.uv.sources]
+forge-core = { path = ".core-dist/forge_core-0.1.0.dev19-py3-none-any.whl" }
 
 [project.scripts]
 forge = 'forge.launch:main'
@@ -33,8 +37,11 @@ channels = ['lark-channel-sdk>=1.2,<2']
 evaluation = ['harbor==0.18.0']
 
 [tool.setuptools.packages.find]
-include = ['forge*', 'evals*', 'benchmark*']
-exclude = ['.local*', '.venv*', '.forge*', 'node_modules*', 'build*', 'benchmark.runs*', 'benchmark..cache*', 'benchmark.comparison.node_modules*']
+include = ['forge', 'forge.*', 'evals*', 'benchmark*']
+exclude = ['forge_core', 'forge_core.*', '.local*', '.venv*', '.forge*', 'node_modules*', 'build*', 'benchmark.runs*', 'benchmark..cache*', 'benchmark.comparison.node_modules*']
+
+[tool.setuptools.data-files]
+"share/forge-code" = ["core-artifact.lock"]
 
 [tool.setuptools.package-data]
 "benchmark.harbor" = ['install_uv.sh', 'apt_transport.sh', 'verifier_curl.sh']

@@ -36,11 +36,17 @@ def reset_foreign_loader():
 # Capture the bootloader's original loader values before any worker cleanup.
 _worker_environment=dict(os.environ)
 
-def worker_argv(command, *, shell=False, cleanup=False, gated=True, ready_fd=None):
+def worker_argv(command, *, shell=False, cleanup=False, gated=True, ready_fd=None, receipt_fd=None):
     role='process-worker' if gated or sys.platform.startswith('linux') else 'external-worker'
     base=[sys.executable,role] if getattr(sys,'frozen',False) else [sys.executable,'-I','-B','-m','forge.workers',role]
-    return base+[json.dumps(command), '1' if shell else '0']+(['--cleanup-on-exit'] if cleanup else [])+(
-        [f'--ready-fd={ready_fd}'] if ready_fd is not None else [])
+    args = base + [json.dumps(command), '1' if shell else '0']
+    if cleanup:
+        args.append('--cleanup-on-exit')
+    if ready_fd is not None:
+        args.append(f'--ready-fd={ready_fd}')
+    if receipt_fd is not None:
+        args.append(f'--receipt-fd={receipt_fd}')
+    return args
 
 def external_argv(command):
     return worker_argv(command,gated=False) if getattr(sys,'frozen',False) else list(command)
@@ -48,21 +54,47 @@ def external_argv(command):
 def external_options():
     return {'creationflags':subprocess.CREATE_NO_WINDOW} if sys.platform=='win32' else {}
 
+def _worker_options(options):
+    cleanup = False
+    fds = {}
+    pipes = set()
+    for arg in options:
+        if arg == '--cleanup-on-exit' and not cleanup:
+            cleanup = True
+            continue
+        flag, _, value = arg.partition('=')
+        if (flag not in ('--ready-fd', '--receipt-fd') or flag in fds
+                or not sys.platform.startswith('linux') or not value.isascii() or not value.isdecimal()):
+            raise ValueError('Invalid worker option')
+        import fcntl
+        import stat
+        fd = int(value)
+        info = os.fstat(fd)
+        identity = info.st_dev, info.st_ino
+        if (fd < 3 or identity in pipes or not stat.S_ISFIFO(info.st_mode)
+                or fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_ACCMODE != os.O_WRONLY):
+            raise ValueError('Worker notifications need distinct writable pipes')
+        pipes.add(identity)
+        fds[flag] = fd
+    return cleanup, fds.get('--ready-fd'), fds.get('--receipt-fd')
+
+
 def main(arguments, *, gated=True):
-    ready_fd = None
-    if arguments and arguments[-1].startswith('--ready-fd='):
-        ready_fd = int(arguments[-1].split('=', 1)[1])
-        arguments = arguments[:-1]
-    if len(arguments) not in (2,3) or arguments[1] not in ('0','1') or len(arguments)==3 and arguments[2]!='--cleanup-on-exit':
+    if len(arguments) < 2 or arguments[1] not in ('0','1'):
         return 125
-    command=json.loads(arguments[0]);shell=arguments[1]=='1'
+    try:
+        cleanup, ready_fd, receipt_fd = _worker_options(arguments[2:])
+        command = json.loads(arguments[0])
+    except (ValueError, OSError, OverflowError):
+        return 125
+    shell=arguments[1]=='1'
     if (shell and not isinstance(command,str)) or (not shell and
         (not isinstance(command,list) or not command or not all(isinstance(x,str) for x in command))):
         return 125
     reset_foreign_loader()
     if sys.platform.startswith('linux'):
         from forge.tools.linux_process_worker import run
-        return run(command,shell,cleanup_normal=len(arguments)==3,ready_fd=ready_fd)
+        return run(command, shell, cleanup_normal=cleanup, ready_fd=ready_fd, receipt_fd=receipt_fd)
     if sys.platform!='win32': return 125
     if gated and os.read(0,1)!=b'!': return 125
     if not gated:

@@ -133,7 +133,7 @@ def test_retired_evidence_lives_in_journal_not_duplicate_recorder_state(tmp_path
             call=ToolCall(0,'verify-1','verify',{'command':'python check.py'})
             evidence=VerificationEvidence('python check.py','.',0,.1,False,0,verification_id=str(uuid4()))
             with recorder.tool(call):
-                recorder.tool_started(call)
+                recorder.tool_started(call, verification=True)
                 await recorder.before_verification()
                 await recorder.verification(evidence,call.id)
             assert not recorder.verifications and not recorder.evidence_before
@@ -149,6 +149,7 @@ def test_retired_evidence_lives_in_journal_not_duplicate_recorder_state(tmp_path
             recorder.completion(accepted=False,reason='stale evidence',revision=1,evidence_revision=0)
     asyncio.run(run())
     events=observations(journal)
+    assert [e['event_type'] for e in events].count('verification.started')==1
     assert [e['event_type'] for e in events].count('verification.finished')==1
     assert [e['event_type'] for e in events].count('verification.invalidated')==1
     assert events[-1]['attributes']['evidence_ids']==[]
@@ -376,7 +377,7 @@ def test_small_elapsed_usage_uses_decimal_literal_without_reserving_budget(tmp_p
     journal=SessionJournal(tmp_path/'budget.jsonl',session_id='session-'+'e'*24,project_root=tmp_path)
     journal.append('session_started',{})
     recorder=JournalRecorder(journal)
-    monkeypatch.setattr('forge.observability.recorder.monotonic', lambda: 1.00001)
+    monkeypatch.setattr('forge_core.observability.recorder.monotonic', lambda: 1.00001)
     with recorder.turn():
         recorder.finish_turn_usage(TurnState(started_at=1))
     consumed=next(e for e in observations(journal) if e['event_type']=='budget.consumed' and e['attributes']['dimension']=='wall_seconds')
@@ -446,3 +447,26 @@ def test_untrusted_journal_cannot_claim_core_source_and_conflict_is_quarantined(
         assert store.connection.execute('SELECT COUNT(*) FROM event_conflicts').fetchone()[0]==1
     finally:
         store.close()
+
+
+def test_plugin_named_verify_records_only_an_ordinary_tool(tmp_path):
+    from forge.permissions.policy import PermissionManager
+    from forge.plugins import PluginTool
+    from forge.runtime.executor import ToolExecutor
+    from forge.sessions.store import SessionStore
+    from forge.tools.base import ToolRegistry
+
+    journal = SessionStore(tmp_path, data_root=tmp_path / "private").create(model="offline")
+    journal.record_turn_started("lookup", None)
+    recorder = JournalRecorder(journal)
+    calls = []
+    tool = PluginTool("orders", "verify", "lookup", {"type": "object"},
+                      lambda args: calls.append(args) or "WAITING", "read_only")
+    executor = ToolExecutor(ToolRegistry([tool]), PermissionManager(tmp_path), session_journal=journal)
+    with recorder.turn():
+        outcome = asyncio.run(executor.execute(ToolCall(0, "one", "verify", {})))
+    assert outcome.result.content == "WAITING" and calls == [{}]
+    kinds = [event["event_type"] for event in observations(journal)]
+    assert "tool.started" in kinds and "tool.finished" in kinds
+    assert not any(kind.startswith("verification.") for kind in kinds)
+    assert not recorder.verifications and not recorder.current_evidence

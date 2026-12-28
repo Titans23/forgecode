@@ -20,6 +20,7 @@ from forge.tools.shell import (
     process_metadata,
     render_process_output,
     run_process,
+    unconfirmed_result,
 )
 
 
@@ -135,6 +136,8 @@ class ApplyPatchTool(Tool[ApplyPatchInput]):
                 patch_format=patch_format,
                 target_paths=target_paths,
             )
+        if failure := unconfirmed_result(check):
+            return failure
         if check.exit_code != 0:
             return ToolResult.fail(
                 'patch_rejected',
@@ -153,6 +156,8 @@ class ApplyPatchTool(Tool[ApplyPatchInput]):
             timeout_seconds=30,
             input_text=normalized_patch,
         )
+        if failure := unconfirmed_result(applied):
+            return failure
         if applied.exit_code != 0:
             return ToolResult.fail(
                 'patch_apply_failed',
@@ -171,6 +176,8 @@ class ApplyPatchTool(Tool[ApplyPatchInput]):
             cwd=self.root,
             timeout_seconds=30,
         )
+        if failure := unconfirmed_result(status):
+            return failure
         status_text = status.stdout.rstrip()
         changed_files = list(target_paths)
         if not status_text:

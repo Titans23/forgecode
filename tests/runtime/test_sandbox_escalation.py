@@ -252,7 +252,9 @@ def test_actual_runner_failure_supplies_recovery_without_invalidating_environmen
     asyncio.run(run())
 
 
-def test_cancellation_closes_the_temporary_command_backend(tmp_path):
+@pytest.mark.parametrize('confirmed', [True, False])
+def test_cancellation_closes_the_temporary_command_backend(tmp_path, confirmed):
+    from forge.tool_types import ToolExecutionCancelled
     async def run():
         root = tmp_path / 'project'
         root.mkdir()
@@ -261,7 +263,12 @@ def test_cancellation_closes_the_temporary_command_backend(tmp_path):
         class Running:
             async def execute(self, call, registry):
                 started.set()
-                await asyncio.Event().wait()
+                try:
+                    await asyncio.Event().wait()
+                except asyncio.CancelledError:
+                    if confirmed:
+                        raise ToolExecutionCancelled({'state': 'clean'}) from None
+                    raise
             async def close(self):
                 closed.append(True)
                 return {'state': 'clean'}
@@ -272,7 +279,10 @@ def test_cancellation_closes_the_temporary_command_backend(tmp_path):
         await asyncio.wait_for(started.wait(), 2)
         task.cancel()
         outcome = await task
-        assert outcome.result.error.code == 'execution_cancelled'
+        # Backend closure does not prove the individual command was reclaimed.
+        assert outcome.result.error.code == ('execution_cancelled' if confirmed else 'INDETERMINATE')
+        assert outcome.record.status == ('cancelled' if confirmed else 'indeterminate')
+        assert outcome.result.metadata['cleanup']['state'] == ('clean' if confirmed else 'unknown')
         assert closed == [True] and not setup.backend._temporary
         assert setup.backend._opening is None
         assert (await setup.backend.close())['state'] == 'clean'

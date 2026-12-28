@@ -49,7 +49,9 @@ async def open_execution(request: ExecutionRequest, provider: str | None, *, plu
             required_mode='local-trusted' if request.mode == 'full-access' else request.mode)
     except BaseException as error:
         try:
-            error.cleanup_report = await setup.backend.close()
+            from forge.coding.children import backend_is_borrowed
+            if not backend_is_borrowed(setup.backend):
+                error.cleanup_report = await setup.backend.close()
         except BaseException as cleanup_error:
             error.cleanup_report = {'state': 'unknown', 'reason': type(cleanup_error).__name__}
         raise

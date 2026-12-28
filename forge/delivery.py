@@ -1,6 +1,7 @@
 """Standard ZIP/source delivery with explicit files, dependency pins and receipts."""
 from dataclasses import replace
 from hashlib import sha256
+from io import BytesIO
 import json
 from pathlib import Path, PurePosixPath
 import re
@@ -8,6 +9,7 @@ from urllib.parse import urlsplit
 import zipfile
 
 from forge.agents import AgentDefinition
+from forge.core_artifact import application_lock, read_wheel, runtime_lock, validate_bytes
 from forge.validation import bindings, dependency_versions, digest, plugin_files, relative_file, validate_acceptance
 
 
@@ -39,6 +41,46 @@ def load_definition(path, *, trust=False):
     return replace(agent, plugins=tuple(specs))
 
 
+def _wheel_source(wheel, package):
+    prefix = package + '/'
+    return digest({name.removeprefix(prefix): sha256(wheel.read(name)).hexdigest()
+                   for name in wheel.namelist() if name.startswith(prefix)
+                   and Path(name).suffix in {'.py', '.md', '.json', '.sql', '.typed'}
+                   and '_sandbox' not in PurePosixPath(name).parts and '__pycache__' not in PurePosixPath(name).parts})
+
+
+def _check_pair(sdk, core, sdk_hash, core_hash):
+    with zipfile.ZipFile(BytesIO(sdk)) as wheel:
+        lock = application_lock(wheel)
+        if _wheel_source(wheel, 'forge') != sdk_hash:
+            raise ValueError('SDK wheel source does not match the checked runtime')
+    validate_bytes(core, lock)
+    with zipfile.ZipFile(BytesIO(core)) as wheel:
+        if _wheel_source(wheel, 'forge_core') != core_hash:
+            raise ValueError('Core wheel source does not match the checked runtime')
+    return lock
+
+
+def _validate_delivery_runtime(manifest, files):
+    artifacts = manifest.get('runtime_wheels')
+    included = {name for name in files if name.endswith('.whl')}
+    if manifest.get('sdk_artifact') == 'preinstalled' and artifacts == {} and not included:
+        return
+    if (manifest.get('sdk_artifact') != 'included' or not isinstance(artifacts, dict)
+            or set(artifacts) != {'forge-code', 'forge-core'}):
+        raise ValueError('Delivery requires both SDK and Core wheels')
+    sdk, core = artifacts['forge-code'], artifacts['forge-core']
+    if (len(included) != 2 or {sdk, core} != included or not sdk.startswith('artifacts/forge_code-')
+            or not core.startswith('artifacts/forge_core-')):
+        raise ValueError('Delivery requires both SDK and Core wheels')
+    lock = _check_pair(files[sdk], files[core], manifest['sdk_source_hash'], manifest['core_source_hash'])
+    lines = files['requirements.lock'].decode('utf-8').splitlines()
+    if (core != 'artifacts/' + lock['filename'] or
+            any(lines.count('./' + name) != 1 for name in included)
+            or any(re.match(r'(?i)^forge[-_.]+(?:core|code)\b', line.strip()) for line in lines)):
+        raise ValueError('Delivery wheel paths do not match the dependency lock')
+
+
 def export_agent(definition, acceptance, destination, *, receipt=None, models=None, sdk_wheel=None):
     acceptance = validate_acceptance(acceptance)
     portable(definition.as_dict())
@@ -59,22 +101,25 @@ def export_agent(definition, acceptance, destination, *, receipt=None, models=No
         specs.append(replace(spec, source=root, trusted=False))
     agent = replace(definition, plugins=tuple(specs))
     delivery_dependencies = dependency_versions(definition, sdk_extras=('cli', 'validation') if sdk_wheel else ())
-    requirements = ''.join(f'{name}=={version}\n' for name, version in delivery_dependencies.items())
+    artifacts = {}
     if sdk_wheel:
         sdk_wheel = Path(sdk_wheel)
-        if sdk_wheel.suffix != '.whl':
+        if sdk_wheel.suffix != '.whl' or not sdk_wheel.name.startswith('forge_code-'):
             raise ValueError('SDK artifact must be a standard wheel')
-        with zipfile.ZipFile(sdk_wheel) as wheel:
-            sdk_files = {name.removeprefix('forge/'): sha256(wheel.read(name)).hexdigest()
-                         for name in wheel.namelist() if name.startswith('forge/') and
-                         Path(name).suffix in {'.py', '.md', '.json', '.sql'} and
-                         '_sandbox' not in PurePosixPath(name).parts and '__pycache__' not in PurePosixPath(name).parts}
-        if digest(sdk_files) != current['sdk']:
-            raise ValueError('SDK wheel source does not match the checked runtime; rebuild the wheel')
-        name = 'artifacts/' + sdk_wheel.name
-        relative_file(name)
-        files[name] = sdk_wheel.read_bytes()
-        requirements = requirements.replace(f"forge-code=={current['dependencies']['forge-code']}\n", './' + name + '\n')
+        lock = runtime_lock()
+        core_wheel = sdk_wheel.parent / lock['filename']
+        if not core_wheel.exists():
+            core_wheel = Path(__file__).resolve().parents[1] / '.core-dist' / lock['filename']
+        sdk = sdk_wheel.read_bytes()
+        core = read_wheel(core_wheel, lock)
+        if _check_pair(sdk, core, current['sdk'], current['core']) != lock:
+            raise ValueError('The SDK wheel requires a different Core build')
+        artifacts = {'forge-code': 'artifacts/' + sdk_wheel.name, 'forge-core': 'artifacts/' + core_wheel.name}
+        relative_file(artifacts['forge-code'])
+        files[artifacts['forge-code']] = sdk
+        files[artifacts['forge-core']] = core
+    requirements = ''.join(('./' + artifacts[name] if name in artifacts else f'{name}=={version}') + '\n'
+                           for name, version in delivery_dependencies.items())
     files['requirements.lock'] = requirements.encode()
     files['agent.json'] = json.dumps(agent.as_dict(), indent=2).encode()
     files['acceptance.json'] = json.dumps(acceptance, indent=2).encode()
@@ -88,9 +133,10 @@ def export_agent(definition, acceptance, destination, *, receipt=None, models=No
                               business={'status': receipt.get('business', {}).get('status', 'unverified')},
                               model_evaluation={'status': 'unverified', 'api_calls': 0})
         files['validation.json'] = json.dumps(public_receipt, indent=2).encode()
-    manifest = {'schema_version': 'forge.agent.delivery.v1', 'agent': 'agent.json', 'acceptance': 'acceptance.json',
+    manifest = {'schema_version': 'forge.agent.delivery.v2', 'agent': 'agent.json', 'acceptance': 'acceptance.json',
         'dependencies': 'requirements.lock', 'sdk_source_hash': current['sdk'],
-        'sdk_artifact': 'included' if sdk_wheel else 'requires matching preinstalled SDK; version pin alone does not identify development source',
+        'core_source_hash': current['core'], 'runtime_wheels': artifacts,
+        'sdk_artifact': 'included' if sdk_wheel else 'preinstalled',
         'files': {name: sha256(raw).hexdigest() for name, raw in files.items()},
         'validation': 'source-environment evidence only; import requires fresh checks',
         'credentials': 'environment references only; no settings, environment files or sessions collected'}
@@ -117,9 +163,11 @@ def import_agent(archive_path, destination):
                 raise ValueError('Delivery entries must be regular files')
         files = {name: archive.read(name) for name in names}
     manifest = json.loads(files.pop('manifest.json'))
-    if manifest.get('schema_version') != 'forge.agent.delivery.v1' or manifest.get('files') != {
+    if manifest.get('schema_version') not in {'forge.agent.delivery.v1', 'forge.agent.delivery.v2'} or manifest.get('files') != {
             name: sha256(raw).hexdigest() for name, raw in files.items()}:
         raise ValueError('Delivery manifest does not match artifact bytes')
+    if manifest['schema_version'] == 'forge.agent.delivery.v2':
+        _validate_delivery_runtime(manifest, files)
     agent = AgentDefinition.from_dict(json.loads(files['agent.json']))
     portable(agent.as_dict())
     portable(json.loads(files['models.json']))

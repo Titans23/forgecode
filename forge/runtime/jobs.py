@@ -9,7 +9,7 @@ from time import monotonic
 from uuid import uuid4
 
 from forge.tool_types import ToolResult
-from forge.process_output import process_output
+from forge.process_output import bounded_local_sink, process_output
 
 
 @dataclass
@@ -33,9 +33,14 @@ class CommandJob:
     changed: asyncio.Event = field(default_factory=asyncio.Event)
     decoders: dict = field(default_factory=lambda: {name: codecs.getincrementaldecoder('utf-8')('replace')
                                                    for name in ('stdout', 'stderr')})
+    received_bytes: dict[str, int] = field(default_factory=lambda: {'stdout': 0, 'stderr': 0})
 
+    @bounded_local_sink
     def feed(self, stream, data, *, final=False):
-        text = self.decoders[stream].decode(data, final=final)
+        self.received_bytes[stream] += len(data)
+        self._append_text(stream, self.decoders[stream].decode(data, final=final))
+
+    def _append_text(self, stream, text):
         if not text:
             return
         self.cursor += 1
@@ -50,6 +55,34 @@ class CommandJob:
             self.chunks[0]['text'] = self.chunks[0]['text'][-65536:]
             self.characters = 65536
         self.changed.set()
+
+    @property
+    def output_truncated(self):
+        metadata = self.result.metadata if self.result else {}
+        return bool(self.discarded_characters or metadata.get('stdout_truncated') or metadata.get('stderr_truncated'))
+
+    def append_worker_tails(self):
+        if self.state not in {'completed', 'failed'} or self.result is None:
+            return
+        metadata = self.result.metadata
+        if not str(metadata.get('execution_boundary', '')).endswith('-file-worker'):
+            return
+        if metadata.get('cleanup', {}).get('state', 'clean') != 'clean':
+            return
+        for stream, received in self.received_bytes.items():
+            total = metadata.get(f'{stream}_bytes')
+            preview = metadata.get(stream)
+            if (metadata.get(f'{stream}_truncated') is not True or type(total) is not int or total <= received
+                    or not isinstance(preview, str) or not preview):
+                continue
+            # The worker sends a capped prefix. Only the last half of that byte
+            # budget is contiguous in its head/tail preview. Respect smaller caps
+            # without cutting a decoded character or crossing the join.
+            tail_bytes = max(received, len(preview)) // 2
+            if tail_bytes:
+                tail = preview[-2048:].encode('utf-8')[-tail_bytes:].decode('utf-8', 'ignore')
+                if tail:
+                    self._append_text(stream, '[tail snapshot, possible gap or overlap]\n' + tail)
 
 
 class CommandJobs:
@@ -146,7 +179,7 @@ class CommandJobs:
                 'origin_turn_id': job.origin_turn_id,
                 'state': job.state, 'lifetime': job.lifetime, 'elapsed_seconds': job.finished_at - job.started_at,
                 'result': asdict(job.result), 'output': list(job.chunks), 'next_cursor': job.cursor,
-                'output_truncated': job.discarded_characters > 0})
+                'output_truncated': job.output_truncated})
         except Exception as error:
             job.record_error = type(error).__name__
             job.state = 'indeterminate'
@@ -178,6 +211,7 @@ class CommandJobs:
             process_output.reset(token)
             for stream in job.decoders:
                 job.feed(stream, b'', final=True)
+            job.append_worker_tails()
             job.finished_at = monotonic()
             job.changed.set()
             self._finished(job)
@@ -208,13 +242,12 @@ class CommandJobs:
                 break
         chunks = [chunk for chunk in job.chunks if chunk['cursor'] > after]
         text = ''.join(f"[{chunk['stream']}] {chunk['text']}" for chunk in chunks)
-        truncated = job.discarded_characters > 0
         metadata = {'job_id': job.id, 'state': job.state, 'lifetime': job.lifetime, 'next_cursor': job.cursor,
                     'waited_seconds': monotonic() - started,
                     'wait_reason': ('completed' if job.state not in {'queued', 'running'} else
                         'caller_deadline' if wait_expired and deadline == self.caller_deadline else
                         'output' if wait_for == 'output' and job.cursor > after else 'wait_timeout'),
-                    'output_truncated': truncated, 'elapsed_seconds': (job.finished_at or monotonic()) - job.started_at,
+                    'output_truncated': job.output_truncated, 'elapsed_seconds': (job.finished_at or monotonic()) - job.started_at,
                     'exit_code': job.result.metadata.get('exit_code') if job.result else None}
         if job.result is not None:
             metadata['execution_result'] = {'success': job.result.success, 'summary': job.result.summary,
@@ -223,7 +256,6 @@ class CommandJobs:
             for key in ('timed_out', 'cleanup', 'output_incomplete'):
                 if key in job.result.metadata:
                     metadata[key] = job.result.metadata[key]
-            metadata['output_truncated'] |= bool(job.result.metadata.get('stdout_truncated') or job.result.metadata.get('stderr_truncated'))
             if not text and after == 0:
                 text = job.result.content
         if job.state in {'failed', 'cancelled', 'indeterminate'}:

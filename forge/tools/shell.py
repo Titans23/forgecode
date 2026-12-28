@@ -35,6 +35,11 @@ class ProcessResult:
     stdout_artifact: str | None = None
     stderr_artifact: str | None = None
     output_incomplete: bool = False
+    cleanup: dict[str, str] | None = None
+
+    @property
+    def cleanup_unconfirmed(self) -> bool:
+        return self.cleanup is not None and self.cleanup.get('state') != 'clean'
 
 
 MAX_PROCESS_OUTPUT_BYTES = 1_000_000
@@ -70,23 +75,31 @@ async def run_process(
         # Two streams plus JSON escaping must fit the one-frame helper response.
         max_output_bytes = min(max_output_bytes, access.limits['command_output_bytes'] // 2, 65536)
     job = None
+    receipt = None
     if os.name == 'nt':
         from forge.tools.windows_job import WindowsJob
         job = WindowsJob()
+    elif sys.platform.startswith('linux'):
+        from forge.release.cleanup_receipt import ReceiptPipe
+        receipt = ReceiptPipe()
     try:
         return await _run_process(command, cwd=cwd, timeout_seconds=timeout_seconds,
                                   input_text=input_text, shell=shell,
-                                  max_output_bytes=max_output_bytes, process_job=job,
+                                  max_output_bytes=max_output_bytes, process_job=job, receipt=receipt,
                                   artifact_root=None if access is not None else artifact_root or cwd)
     finally:
+        if receipt is not None:
+            receipt.close()
         if job is not None:
             job.close()
 
 
 async def _run_process(
-    command, *, cwd, timeout_seconds, input_text, shell, max_output_bytes, process_job, artifact_root,
+    command, *, cwd, timeout_seconds, input_text, shell, max_output_bytes, process_job, artifact_root, receipt,
 ) -> ProcessResult:
     started = perf_counter()
+    cancelled = False
+    from forge.release.cleanup_receipt import settle, unknown
     windows_acl = getattr(file_access_guard.get(), 'windows_acl', False)
     stdin = asyncio.subprocess.PIPE if input_text is not None else None
     process_options: dict[str, object] = {
@@ -111,7 +124,8 @@ async def _run_process(
             if (shell and not isinstance(command, str)) or (not shell and isinstance(command, str)):
                 raise TypeError('Shell commands must be strings; executable commands must be lists.')
             from forge.release.processes import worker_argv
-            command = worker_argv(command,shell=shell)
+            command = worker_argv(command, shell=shell, receipt_fd=receipt.writer)
+            process_options['pass_fds'] = (receipt.writer,)
             shell = False
     if shell:
         if not isinstance(command, str):
@@ -125,6 +139,15 @@ async def _run_process(
             # Anonymous pipes inherit the same token and remain in the owned Job.
             from forge.tools.windows_job import AnonymousPipeProcess
             process = await AnonymousPipeProcess.start(command, **process_options)
+        elif receipt is not None:
+            launch = asyncio.create_task(asyncio.create_subprocess_exec(*command, **process_options))
+            try:
+                process = await asyncio.shield(launch)
+            except asyncio.CancelledError:
+                cancelled = True
+                process = await settle(launch)
+            finally:
+                receipt.close_writer()
         else:
             process = await asyncio.create_subprocess_exec(*command, **process_options)
     if process_job is not None:
@@ -143,7 +166,10 @@ async def _run_process(
         _read_bounded(process.stderr, max_output_bytes, artifact_root, stream_name='stderr')
     )
     output_incomplete = False
+    timed_out = False
     try:
+        if cancelled:
+            raise asyncio.CancelledError
         # The timeout covers stdin backpressure AND inherited output pipes,
         # 超时覆盖完整输入输出过程；父进程退出后，子进程仍可能占着输出管道。
         # not just the parent process wait. A child may never consume stdin,
@@ -159,28 +185,36 @@ async def _run_process(
                 finally:
                     process.stdin.close()
             await process.wait()
-            await asyncio.shield(asyncio.gather(stdout_task, stderr_task))
+            await asyncio.wait((stdout_task, stderr_task))
             if process_job is not None:
                 # Match the Linux subreaper: a redirected child is still part
                 # of this command, even after the launching shell has exited.
                 while process_job.active_processes():
                     await asyncio.sleep(0.01)
-        timed_out = False
-    except TimeoutError:
-        output_incomplete = await _stop_and_collect(process, process_job, stdout_task, stderr_task)
-        timed_out = True
-    except asyncio.CancelledError:
-        # A stopped ForgeCode turn must not leave a compiler, test runner, or
-        # shell child alive after the caller has already moved on.
+    except BaseException as error:
+        # One teardown task owns the deadline even if cancellation is repeated.
+        stopping = asyncio.create_task(_stop_and_collect(process, process_job, stdout_task, stderr_task))
+        try:
+            output_incomplete = await asyncio.shield(stopping)
+        except asyncio.CancelledError:
+            cancelled = True
+            output_incomplete = await settle(stopping)
+        if not isinstance(error, (TimeoutError, asyncio.CancelledError)):
+            raise
+        timed_out = isinstance(error, TimeoutError)
+        cancelled = cancelled or isinstance(error, asyncio.CancelledError)
+    cleanup = None
+    if receipt is not None:
+        cleanup = receipt.collect() if process.returncode is not None else unknown('worker_exit_unconfirmed')
+    if cancelled:
         from forge.tool_types import ToolExecutionCancelled
-        incomplete = await _stop_and_collect(process, process_job, stdout_task, stderr_task)
-        confirmed = not incomplete and process.returncode is not None
-        if sys.platform.startswith('linux'):
-            confirmed = confirmed and 0 <= process.returncode < 256 and process.returncode != 125
-        if process_job is not None:
-            confirmed = confirmed and process_job.active_processes() == 0
-        raise ToolExecutionCancelled({'state': 'clean' if confirmed else 'unknown',
-                                      'scope': 'owned-process-tree'}) from None
+        if cleanup is None:
+            confirmed = not output_incomplete and process.returncode is not None
+            if process_job is not None:
+                confirmed = confirmed and process_job.active_processes() == 0
+            cleanup = {'state': 'clean' if confirmed else 'unknown', 'scope': 'owned-process-tree'}
+        raise ToolExecutionCancelled(cleanup, details={'worker_exit_code': process.returncode,
+                                                       'output_incomplete': output_incomplete})
     stdout_bytes, stdout_total, stdout_truncated, stdout_artifact = await stdout_task
     stderr_bytes, stderr_total, stderr_truncated, stderr_artifact = await stderr_task
     return ProcessResult(
@@ -196,6 +230,7 @@ async def _run_process(
         stdout_artifact=stdout_artifact,
         stderr_artifact=stderr_artifact,
         output_incomplete=output_incomplete,
+        cleanup=cleanup,
     )
 
 
@@ -207,10 +242,16 @@ async def _stop_and_collect(process, process_job, *readers) -> bool:
         async with asyncio.timeout(PROCESS_CLEANUP_SECONDS):
             await _terminate_process_tree(process, process_job)
             await process.wait()
-            await asyncio.shield(asyncio.gather(*readers))
+            await asyncio.wait(readers)
     except TimeoutError:
         incomplete = True
-        if os.name != 'nt':
+        if sys.platform.startswith('linux'):
+            if process.returncode is None:
+                try:
+                    process.kill()
+                except ProcessLookupError:
+                    pass
+        elif os.name != 'nt':
             import signal
             try:
                 os.killpg(process.pid, signal.SIGKILL)
@@ -236,6 +277,10 @@ async def _read_bounded(
 ) -> tuple[bytes, int, bool, str | None]:
     if stream is None:
         return b'', 0, False, None
+    from forge.process_output import process_output
+    sink = process_output.get() if emit_output else None
+    # Only an in-process rolling queue can accept more than the preview budget.
+    local_queue = file_access_guard.get() is None and getattr(sink, 'bounded_local_sink', False) is True
     kept = bytearray()
     tail = bytearray()
     total = 0
@@ -256,11 +301,9 @@ async def _read_bounded(
             digest.update(chunk)
             total += len(chunk)
             remaining = maximum - len(kept)
+            if sink is not None and (local_queue or remaining > 0):
+                sink(stream_name, chunk if local_queue else chunk[:remaining])
             if remaining > 0:
-                from forge.process_output import process_output
-                sink = process_output.get() if emit_output else None
-                if sink is not None:
-                    sink(stream_name, chunk[:remaining])
                 kept.extend(chunk[:remaining])
             tail.extend(chunk)
             if len(tail) > maximum // 2:
@@ -307,7 +350,8 @@ async def _terminate_process_tree(process: asyncio.subprocess.Process, process_j
     try:
         if sys.platform.startswith('linux'):
             # The worker owns detached descendants; let it reap them first.
-            os.kill(process.pid, signal.SIGTERM)
+            if process.returncode is None:
+                process.terminate()
         else:
             os.killpg(process.pid, signal.SIGKILL)
     except ProcessLookupError:
@@ -337,7 +381,16 @@ def process_metadata(result: ProcessResult) -> dict[str, object]:
         'stdout_artifact': result.stdout_artifact,
         'stderr_artifact': result.stderr_artifact,
         'output_incomplete': result.output_incomplete,
+        **({'cleanup': result.cleanup} if result.cleanup is not None else {}),
     }
+
+
+def unconfirmed_result(result: ProcessResult) -> ToolResult | None:
+    if not result.cleanup_unconfirmed:
+        return None
+    return ToolResult.fail('INDETERMINATE', 'Process cleanup was not confirmed. Inspect before retrying.',
+                           details={'cleanup': result.cleanup}, metadata=process_metadata(result),
+                           content=render_process_output(result))
 
 
 def render_process_output(result: ProcessResult) -> str:
@@ -535,6 +588,8 @@ class RunCommandTool(Tool[RunCommandInput]):
             shell=True,
             artifact_root=self.root,
         )
+        if failure := unconfirmed_result(result):
+            return failure
         metadata = {
             **process_metadata(result),
             'command': arguments.command,

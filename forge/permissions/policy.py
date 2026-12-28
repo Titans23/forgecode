@@ -2,96 +2,27 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
-from fnmatch import fnmatch
+from dataclasses import asdict
 import hashlib
 import json
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Literal
+from typing import Any, Literal
 
 from forge.config import warn_unknown_config_fields
 
 
-PermissionMode = Literal['ask', 'never', 'plan', 'supervised', 'auto']
-PermissionAction = Literal['allow', 'ask', 'deny']
-PermissionScope = Literal['user', 'project', 'session']
-ApprovalChoice = Literal[
-    'allow_once',
-    'allow_session',
-    'allow_project',
-    'deny',
-]
-
-
-@dataclass(frozen=True, slots=True)
-class PermissionRequest:
-    tool_name: str
-    capability: str
-    risk: Literal['low', 'medium', 'high', 'critical']
-    targets: tuple[str, ...] = ()
-    reason: str = ''
-    preview: str = ''
-    hard_deny: bool = False
-    arguments_hash: str = ''
-    sandbox_mode: str = ''
-
-    @property
-    def signature(self) -> str:
-        target = self.targets[0] if len(self.targets) == 1 else '*'
-        return f'{self.capability}:{target}'
-
-
-@dataclass(frozen=True, slots=True)
-class PermissionRule:
-    action: PermissionAction
-    capability: str = '*'
-    target: str = '*'
-    scope: PermissionScope = 'session'
-
-    def __post_init__(self) -> None:
-        if self.action not in {'allow', 'ask', 'deny'}:
-            raise ValueError(f'Invalid permission action: {self.action}')
-        if self.scope not in {'user', 'project', 'session'}:
-            raise ValueError(f'Invalid permission scope: {self.scope}')
-
-    def matches(self, request: PermissionRequest) -> bool:
-        if not fnmatch(request.capability, self.capability):
-            return False
-        targets = request.targets or ('',)
-        # A deny/ask applies if any target requires it; an allow grants only
-        # the targets it covers, never unrelated files in the same batch.
-        matches = (fnmatch(target, self.target) for target in targets)
-        return all(matches) if self.action == 'allow' else any(matches)
-
-    @property
-    def specificity(self) -> tuple[int, int]:
-        fixed = len(self.target.replace('*', '').replace('?', ''))
-        capability = len(self.capability.replace('*', ''))
-        return fixed, capability
-
-
-@dataclass(frozen=True, slots=True)
-class ApprovalResponse:
-    choice: ApprovalChoice
-    reason: str = ''
-
-    def __post_init__(self):
-        if self.choice not in {'allow_once', 'allow_session', 'allow_project', 'deny'}:
-            raise ValueError('Unknown approval choice')
-
-
-@dataclass(frozen=True, slots=True)
-class PermissionDecision:
-    action: Literal['allow', 'deny']
-    request: PermissionRequest
-    reason: str
-    source: str
-
-
-ApprovalHandler = Callable[
-    [PermissionRequest],
-    Awaitable[ApprovalResponse],
-]
+from forge_core.permissions.policy import (
+    PermissionMode as PermissionMode,
+    PermissionAction as PermissionAction,
+    PermissionScope as PermissionScope,
+    ApprovalChoice as ApprovalChoice,
+    PermissionRequest as PermissionRequest,
+    PermissionRule as PermissionRule,
+    ApprovalResponse as ApprovalResponse,
+    PermissionDecision as PermissionDecision,
+    ApprovalHandler as ApprovalHandler,
+    Authorizer as Authorizer,
+)
 
 
 class PermissionManager:
