@@ -6,6 +6,7 @@ import argparse
 import ast
 from datetime import datetime, timezone
 from hashlib import sha256
+from importlib.metadata import PackageNotFoundError, distribution
 import json
 import os
 from pathlib import Path
@@ -26,17 +27,19 @@ DOCS = ROOT / 'docs' / 'implementation'
 SYMBOLS = {
     'cli': ('forge/cli.py', ['main', 'create_session_runtime', 'render_streamed_turn']),
     'factory': ('forge/runtime/factory.py', ['create_runtime', 'load_runtime_mcp_servers']),
-    'conversation': ('forge/runtime/agent_loop.py', ['Conversation.__init__', 'Conversation.stream', 'Conversation.runtime_close']),
-    'runner': ('forge/runtime/runner.py', ['TurnRunner.__init__', 'TurnRunner.run', 'TurnRunner._prepare_turn']),
-    'executor': ('forge/runtime/executor.py', ['ToolExecutor.__init__', 'ToolExecutor.execute', 'ToolExecutor._journal_started', 'ToolExecutor._outcome']),
+    'conversation_host': ('forge/runtime/agent_loop.py', ['Conversation.__init__']),
+    'conversation': ('forge_core/runtime/agent_loop.py', ['Conversation.stream', 'Conversation.runtime_close']),
+    'runner': ('forge_core/runtime/runner.py', ['TurnRunner.__init__', 'TurnRunner.run', 'TurnRunner._prepare_turn']),
+    'executor_host': ('forge/runtime/executor.py', ['ToolExecutor.__init__']),
+    'executor': ('forge_core/runtime/executor.py', ['ToolExecutor.execute', 'ToolExecutor._journal_started', 'ToolExecutor._outcome']),
     'shell': ('forge/tools/shell.py', ['RunCommandTool.__init__', 'RunCommandTool.execute', 'run_process', '_terminate_process_tree']),
-    'file_tools': ('forge/tools/base.py', ['ToolRegistry.execute']),
+    'file_tools': ('forge_core/tools/registry.py', ['ToolRegistry.execute']),
     'tool_paths': ('forge/tools/paths.py', ['resolve_repository_path', 'mutation_target_paths']),
-    'context': ('forge/context/manager.py', ['ContextManager.prepare', 'ContextManager.compact_history']),
-    'model_observation': ('forge/runtime/model_observation.py', ['ObservedModelClient.stream', 'observe_wire_request']),
+    'context': ('forge_core/context/manager.py', ['ContextManager.prepare', 'ContextManager.compact_history']),
+    'model_observation': ('forge_core/runtime/model_observation.py', ['ObservedModelClient.stream', 'observe_wire_request']),
     'model': ('forge/runtime/model_client.py', ['AnthropicModelClient.__init__', 'AnthropicModelClient.stream']),
     'providers': ('forge/runtime/providers.py', ['create_model_client', 'NativeModelClient.stream']),
-    'journal': ('forge/sessions/store.py', ['SessionJournal.append', 'SessionJournal._append_locked', 'SessionStore.create', 'SessionStore.open', 'SessionStore.load']),
+    'journal': ('forge_core/sessions/store.py', ['SessionJournal.append', 'SessionJournal._append_locked', 'SessionStore.create', 'SessionStore.open', 'SessionStore.load']),
     'benchmark_catalog': ('benchmark/catalog.py', ['BenchmarkSpec']),
     'benchmark_runner': ('benchmark/harbor/run_forge.py', ['run_turn', 'main']),
     'benchmark_results': ('benchmark/harbor/summarize.py', ['summarize_run', 'assess_trial']),
@@ -78,8 +81,23 @@ def command(argv: list[str], root: Path = ROOT) -> str:
 def symbol_map(root: Path, specs: dict = SYMBOLS) -> dict:
     """Read signatures without importing runtime factories or provider modules."""
     result = {}
+    core = None
     for responsibility, (relative, requested) in specs.items():
-        tree = ast.parse((root / relative).read_text(encoding='utf-8-sig'))
+        path = root / relative
+        if relative.startswith('forge_core/'):
+            if core is None:
+                from forge.core_artifact import parse_lock
+                pin = parse_lock((root / 'core-artifact.lock').read_bytes())
+                try:
+                    core = distribution('forge-core')
+                except PackageNotFoundError as error:
+                    raise ValueError('Install the locked ForgeCore wheel before auditing') from error
+                if core.version != pin['version']:
+                    raise ValueError('Installed ForgeCore version differs from core-artifact.lock')
+            path = Path(core.locate_file(relative)).resolve(strict=True)
+            if not path.is_relative_to(Path(sys.prefix).resolve()):
+                raise ValueError('Audited ForgeCore source is outside the active environment')
+        tree = ast.parse(path.read_text(encoding='utf-8-sig'))
         found = {}
         for node in tree.body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):

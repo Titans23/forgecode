@@ -37,6 +37,8 @@ def test_audit_discovers_root_from_another_cwd_and_preserves_user_files(tmp_path
     audit = json.loads(result.stdout)
     assert Path(audit['repository_root']) == repository
     assert len(audit['git_commit']) == 40
+    assert audit['code_map']['conversation_host']['path'] == 'forge/runtime/agent_loop.py'
+    assert audit['code_map']['conversation']['path'] == 'forge_core/runtime/agent_loop.py'
     assert audit['code_map']['conversation']['symbols']['Conversation.stream']['signature'].startswith('async def stream(')
     after = subprocess.check_output(['git', 'status', '--porcelain=v1', '-z'], cwd=repository)
     assert after == before
@@ -54,6 +56,17 @@ def test_audit_reads_actual_signatures_and_leaves_dirty_file_bytes_unchanged(tmp
     mapping = impl.symbol_map(tmp_path, {'example': ('source.py', ['Example.run'])})
     assert mapping['example']['symbols']['Example.run']['signature'] == 'async def run(self, value: str, *, count=3)'
     assert dirty.read_bytes() == original
+
+
+def test_audit_rejects_an_installed_core_with_a_different_version(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    impl = load_impl()
+    lock = SCRIPT.parent.parent / 'core-artifact.lock'
+    (tmp_path / lock.name).write_bytes(lock.read_bytes())
+    monkeypatch.setattr(impl, 'distribution', lambda name: SimpleNamespace(version='0.0.0'))
+    import pytest
+    with pytest.raises(ValueError, match='version differs'):
+        impl.symbol_map(tmp_path, {'conversation': impl.SYMBOLS['conversation']})
 
 
 def test_missing_node_is_blocked_without_a_fabricated_version(monkeypatch):

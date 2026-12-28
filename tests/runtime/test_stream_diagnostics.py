@@ -4,7 +4,7 @@ from contextlib import aclosing
 
 import pytest
 
-from forge.runtime import model_observation
+from forge_core.runtime import model_observation
 from forge.runtime.model_observation import ObservedModelClient
 from forge.runtime.state import ModelTextDelta, ModelToolCallStarted, ModelToolCallArgumentsDelta
 from forge.runtime.turn_state import TurnState

@@ -90,18 +90,19 @@ def test_artifact_replace_failure_preserves_head(store):
     assert [m['content'] for m in store.load(journal.session_id).messages] == ['new action']
 
 
-def test_failed_log_sync_blocks_same_writer(store):
+@pytest.mark.parametrize('content', ['visible', LARGE], ids=['inline', 'external'])
+def test_failed_log_sync_blocks_same_writer(store, content):
     journal = store.create(model='offline')
     confirmed = head(journal)
     with journal.capture_appends() as captured, fail_log_sync(journal):
         with pytest.raises((OSError, SessionError)) as exc:
-            put(journal, 'visible')
+            put(journal, content)
     assert getattr(exc.value.__cause__ or exc.value, 'errno', None) == errno.EIO
     assert head(journal) == confirmed and captured == []
     assert_frozen(journal)
     state, reader = store.open(journal.session_id)
     assert state.info.sequence == reader.sequence == 2
-    assert [m['content'] for m in state.messages] == ['visible']
+    assert [m['content'] for m in state.messages] == [content]
 
 
 @contextmanager
@@ -402,37 +403,38 @@ def test_large_message_sync_order_and_round_trip(store, monkeypatch):
         assert events[-1] == 'log'
 
 
-@pytest.mark.skipif(os.name == 'nt', reason='POSIX directory fsync')
-@pytest.mark.parametrize('stage', ['new-parent', 'after-replace', 'after-log'])
-def test_directory_sync_errors_are_not_ignored(store, monkeypatch, stage):
-    journal = store.create(model='offline', deferred=stage == 'after-log')
-    directory = journal.artifact_directory
-    target = {'new-parent': directory.parent, 'after-replace': directory,
-              'after-log': journal.path.parent}[stage]
-    confirmed = head(journal)
-    hits = []
-    sync = os.fsync
+# Windows syncs the artifact and log files, but has no POSIX directory fsync.
+if os.name != 'nt':
+    @pytest.mark.parametrize('stage', ['new-parent', 'after-replace', 'after-log'])
+    def test_directory_sync_errors_are_not_ignored(store, monkeypatch, stage):
+        journal = store.create(model='offline', deferred=stage == 'after-log')
+        directory = journal.artifact_directory
+        target = {'new-parent': directory.parent, 'after-replace': directory,
+                  'after-log': journal.path.parent}[stage]
+        confirmed = head(journal)
+        hits = []
+        sync = os.fsync
 
-    def fail(fd):
-        if target.exists() and os.path.samestat(os.fstat(fd), target.stat()):
-            hits.append(target)
-            raise OSError(errno.EIO, 'directory sync')
-        sync(fd)
+        def fail(fd):
+            if target.exists() and os.path.samestat(os.fstat(fd), target.stat()):
+                hits.append(target)
+                raise OSError(errno.EIO, 'directory sync')
+            sync(fd)
 
-    with monkeypatch.context() as fault, journal.capture_appends() as captured:
-        fault.setattr(os, 'fsync', fail)
-        with pytest.raises((OSError, SessionError)) as exc:
-            if stage == 'after-log':
-                journal.commit()
-            else:
-                put(journal)
-    assert hits == [target]
-    assert (exc.value.__cause__ or exc.value).errno == errno.EIO
-    assert head(journal) == confirmed and not captured
-    if stage == 'after-log':
-        assert_frozen(journal)
-    else:
-        assert b'payload_ref' not in journal.path.read_bytes()
-        if stage == 'after-replace':
-            assert len(list(directory.glob('*.json'))) == 1
-        assert put(journal, 'independent')['sequence'] == 2
+        with monkeypatch.context() as fault, journal.capture_appends() as captured:
+            fault.setattr(os, 'fsync', fail)
+            with pytest.raises((OSError, SessionError)) as exc:
+                if stage == 'after-log':
+                    journal.commit()
+                else:
+                    put(journal)
+        assert hits == [target]
+        assert (exc.value.__cause__ or exc.value).errno == errno.EIO
+        assert head(journal) == confirmed and not captured
+        if stage == 'after-log':
+            assert_frozen(journal)
+        else:
+            assert b'payload_ref' not in journal.path.read_bytes()
+            if stage == 'after-replace':
+                assert len(list(directory.glob('*.json'))) == 1
+            assert put(journal, 'independent')['sequence'] == 2
