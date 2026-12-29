@@ -17,7 +17,7 @@ from benchmark.harbor.snapshot import freeze_source, verify_frozen_source
 from benchmark.adapters.materialize import materialize_dataset, reuse_taskset, resolve_task
 from forge.agents import AgentDefinition
 from forge.delivery import export_agent, import_agent, load_definition, portable
-from forge.runtime.model_registry import ModelSelection
+from forge.config import ModelSelection
 from forge.validation import digest
 
 

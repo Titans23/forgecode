@@ -28,7 +28,8 @@ from rich.text import Text
 
 from forge import __version__
 from forge.permissions.policy import ApprovalResponse, PermissionRequest
-from forge.runtime.state import TokenUsage, ToolCall, TurnResult
+from forge_core.events.model import TokenUsage, ToolCall
+from forge_core.events.conversation import TurnResult
 from forge.context.manager import ContextStats
 from forge.context.manager import CompactionReport
 from forge.tools.base import ToolResult, is_repository_path_protected

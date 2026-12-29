@@ -21,12 +21,9 @@ from forge.coding.completion import (
     verification_kind,
     verification_quality,
 )
-from forge.runtime.state import (
-    ModelTextDelta,
-    ToolExecutionCompleted,
-    ToolExecutionStarted,
-    TurnCompleted,
-    TurnResult,
+from forge_core.events.model import ModelTextDelta
+from forge_core.events.conversation import (
+    ToolExecutionCompleted, ToolExecutionStarted, TurnCompleted, TurnResult,
 )
 
 

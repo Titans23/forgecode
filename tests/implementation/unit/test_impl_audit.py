@@ -37,7 +37,7 @@ def test_audit_discovers_root_from_another_cwd_and_preserves_user_files(tmp_path
     audit = json.loads(result.stdout)
     assert Path(audit['repository_root']) == repository
     assert len(audit['git_commit']) == 40
-    assert audit['code_map']['conversation_host']['path'] == 'forge/runtime/agent_loop.py'
+    assert audit['code_map']['conversation_host']['path'] == 'forge/coding/agent.py'
     assert audit['code_map']['conversation']['path'] == 'forge_core/runtime/agent_loop.py'
     assert audit['code_map']['conversation']['symbols']['Conversation.stream']['signature'].startswith('async def stream(')
     after = subprocess.check_output(['git', 'status', '--porcelain=v1', '-z'], cwd=repository)

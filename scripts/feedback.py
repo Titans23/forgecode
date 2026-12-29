@@ -30,7 +30,7 @@ _ROUTES = {
                                        'tests/test_core_identity.py', 'tests/runtime/test_shared_usage.py'),
     'forge/runtime/model_registry.py': ('tests/test_model_selection.py', 'tests/runtime/test_model_boundary.py',
                                         'tests/runtime/test_native_providers.py', 'tests/runtime/test_transport_retry.py'),
-    'forge/runtime/retry.py': ('tests/runtime/test_transport_retry.py', 'tests/runtime/test_native_providers.py',
+    'forge/runtime/providers.py': ('tests/runtime/test_transport_retry.py', 'tests/runtime/test_native_providers.py',
                                'tests/runtime/test_model_client.py', 'tests/runtime/test_stream_diagnostics.py'),
     'forge/validation.py': ('tests/test_customization.py', 'tests/test_dual_wheel.py', 'tests/test_core_artifact.py'),
     'forge/delivery.py': ('tests/test_customization.py', 'tests/test_dual_wheel.py', 'tests/test_core_artifact.py'),

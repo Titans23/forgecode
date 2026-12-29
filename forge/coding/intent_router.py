@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Literal, Protocol
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
-from forge.runtime.state import ModelClient
-from forge.runtime.state import ModelTextDelta, ModelUsageUpdate, TokenUsage
+from forge_core.models.client import ModelClient
+from forge_core.events.model import ModelTextDelta, ModelUsageUpdate, TokenUsage
 
 if TYPE_CHECKING:
     from forge.tasks.state import ActiveTask

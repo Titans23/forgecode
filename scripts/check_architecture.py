@@ -8,8 +8,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # Shared by the source checks and the fresh-interpreter SDK probes.
 CORE_FILES = {
     '__init__.py', 'agents.py', 'api.py', 'plugins.py', 'context/manager.py',
-    'runtime/agent_loop.py', 'runtime/capabilities.py', 'runtime/executor.py',
-    'runtime/factory.py', 'runtime/runner.py', 'runtime/turn_state.py',
+    'coding/agent.py', 'sessions/controls.py', 'runtime/agent_loop.py', 'runtime/capabilities.py', 'runtime/executor.py',
+    'runtime/factory.py', 'runtime/runner.py', 'runtime/__init__.py',
     'sessions/store.py', 'tools/__init__.py', 'tools/base.py',
 }
 OPTIONAL_DOMAINS = (
@@ -96,9 +96,9 @@ def violations(root=ROOT):
                     node in eager and optional_domain(module) or
                     relative.parts[0] in {'runtime', 'coding', 'context', 'tools', 'sandbox', 'sessions'}
                     and module.startswith(('forge.cli', 'forge.application.models')) or
-                    relative.parts[0] == 'sandbox' and module == 'forge.runtime.agent_loop' or
+                    relative.parts[0] == 'sandbox' and module in {'forge.coding.agent', 'forge.runtime.agent_loop'} or
                     relative.as_posix() == 'runtime/runner.py' and node in executable
-                    and module == 'forge.runtime.agent_loop' or
+                    and module in {'forge.coding.agent', 'forge.runtime.agent_loop'} or
                     relative.as_posix() == 'application/evaluations.py'
                     and module == 'forge.application.evaluation_client' or
                     relative.as_posix() == 'application/sessions.py'

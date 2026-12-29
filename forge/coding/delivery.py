@@ -1,7 +1,7 @@
 '''Delivery and acceptance diagnostics are independent of an agent's success claim.'''
 
 from forge.coding.check_contracts import unresolved_verification_failures
-from forge.runtime.state import CompletionReport as CompletionReport, VerificationEvidence
+from forge_core.events.conversation import CompletionReport as CompletionReport, VerificationEvidence
 from forge.coding.verification import verification_quality
 
 

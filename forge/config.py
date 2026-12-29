@@ -243,3 +243,71 @@ def warn_unknown_config_fields(path: Path, value: Mapping[str, object], supporte
         warnings.warn(f'{path.name}: unsupported fields {names}; remove them or use supported fields '
                       f"{', '.join(sorted(supported))}. Values were ignored and the file was preserved.",
                       UserWarning, stacklevel=2)
+
+
+@dataclass(frozen=True, slots=True)
+class ModelSelection:
+    provider: str
+    model: str
+    api_key_env: str | None = None
+    base_url: str | None = None
+    context_window: int | None = 262144
+    max_tokens: int = 65536
+    reasoning_effort: str | None = None
+    chat_token_field: str = 'max_completion_tokens'
+    input_modalities: tuple[str, ...] | None = None
+
+    def __post_init__(self):
+        if self.base_url:
+            url = urlsplit(self.base_url)
+            if url.username or url.password or url.query or url.fragment:
+                raise ValueError('Model endpoint must not contain credentials, query or fragment')
+
+    def resolve(self, environment, base=None):
+        key = self.api_key_env or {'anthropic': 'ANTHROPIC_API_KEY', 'openai_chat': 'OPENAI_API_KEY',
+            'openai_responses': 'OPENAI_API_KEY', 'deepseek': 'DEEPSEEK_API_KEY', 'gemini': 'GEMINI_API_KEY'}.get(self.provider, 'FORGE_API_KEY')
+        inherit = self.api_key_env is None and base and base.provider == self.provider and (
+            self.base_url is None or self.base_url.rstrip('/') == base.base_url)
+        secret = base.api_key if inherit else environment.get(key, '')
+        return ForgeConfig(provider=self.provider, model_id=self.model, api_key=secret,
+            base_url=self.base_url or (base.base_url if base and base.provider == self.provider else None),
+            context_window=self.context_window, max_tokens=self.max_tokens,
+            reasoning_effort=self.reasoning_effort, chat_token_field=self.chat_token_field,
+            input_modalities=self.input_modalities)
+
+
+def model_catalog(options):
+    from forge.compositions import read_settings
+    configured = read_settings().get('models', {})
+    if not isinstance(configured, dict) or not isinstance(options.models, dict):
+        raise ConfigurationError('Model aliases must be an object')
+    result = {**configured, **options.models}
+    if 'default' in result:
+        raise ConfigurationError('default is reserved for the existing model configuration')
+    return result
+
+
+def restored_profile(conversation, state):
+    """Recover a saved choice without mutating the active transport in place."""
+    from dataclasses import replace
+    if state.model_selection:
+        selected = ModelSelection(**state.model_selection['selection']).resolve(
+            conversation.model_environment, conversation.default_model_config)
+        alias = state.model_selection['alias']
+    else:
+        selected = conversation.default_model_config
+        alias = conversation.agent_definition.role_models.get('main') or 'default'
+        if state.info.model:
+            selected = replace(selected, model_id=state.info.model)
+    if state.info.provider and state.info.provider != selected.provider:
+        raise ConfigurationError('Stored provider differs from its model selection')
+    return alias, selected
+
+
+def config_for_alias(conversation, alias):
+    if alias == 'default':
+        return conversation.default_model_config, None
+    if alias not in conversation.model_aliases:
+        raise ConfigurationError(f'Unknown model alias: {alias}')
+    selection = ModelSelection(**conversation.model_aliases[alias])
+    return selection.resolve(conversation.model_environment, conversation.default_model_config), selection

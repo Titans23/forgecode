@@ -243,8 +243,8 @@ uv run --no-sync python scripts/check_core_release.py --manifest /path/to/manife
 | 场景 | 命令 |
 |---|---|
 | 检查配置、锁、类型、事件、权限、会话恢复和一次工具回合 | `uv run --no-sync python scripts/impl.py quick` |
-| 预览按变更路径选择的用例，不运行测试 | `uv run --no-sync python scripts/impl.py related --plan forge/runtime/retry.py` |
-| 按一个或多个变更路径运行关联回归 | `uv run --no-sync python scripts/impl.py related forge/runtime/retry.py` |
+| 预览按变更路径选择的用例，不运行测试 | `uv run --no-sync python scripts/impl.py related --plan forge/runtime/providers.py` |
+| 按一个或多个变更路径运行关联回归 | `uv run --no-sync python scripts/impl.py related forge/runtime/providers.py` |
 
 `related` 对未知路径、共享执行内核以及权限、持久化等跨模块变更扩大到完整 Python 回归。可先用 `--plan` 预览范围。两种本地入口都保留测试 ID 清单和 JUnit，不签发 CI 凭证。本地清单记录实际收集的测试。原生平台和真实外部评测仍单独验收。
 

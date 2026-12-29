@@ -8,8 +8,9 @@ from time import monotonic
 from forge_core.runtime.policy import NeutralPolicy
 from forge_core.runtime.ports import CompletionDecision, ContextDelta
 from forge.hooks import HookEvent
-from forge.runtime.model_observation import ObservedModelClient
-from forge.runtime.state import ToolCall, WorkspaceChanged, VerificationCompleted
+from forge_core.runtime.model_observation import ObservedModelClient
+from forge_core.events.model import ToolCall
+from forge_core.events.conversation import WorkspaceChanged, VerificationCompleted
 from forge.coding.verification import verification_from_result
 from forge.tool_types import ToolResult
 

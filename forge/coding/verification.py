@@ -6,7 +6,7 @@ import re
 import shlex
 from typing import Literal
 
-from forge.runtime.state import VerificationEvidence
+from forge_core.events.conversation import VerificationEvidence
 from forge.tool_types import ToolResult
 
 
@@ -197,3 +197,70 @@ def is_positive_verification_command(command: str) -> bool:
 def completion_summary_has_unresolved_claims(summary: str) -> bool:
     '''Deprecated compatibility helper: prose is never a completion gate.'''
     return False
+
+
+def verification_missing_dependency(result: ToolResult) -> bool:
+    '''Detect verification failures caused by an unavailable dependency.'''
+    rendered = ' '.join(
+        part
+        for part in (
+            result.summary,
+            str(result.content or ''),
+            result.error.message if result.error is not None else '',
+        )
+        if part
+    ).casefold()
+    if 'is not recognized as an internal or external command' in rendered:
+        return True
+    if re.search(
+        r'(?:command\s+not\s+found|not\s+found|no\s+such\s+file\s+or\s+directory|'
+        r'executable\s+file\s+not\s+found)\b',
+        rendered,
+    ):
+        return True
+    if re.search(
+        r'\b(?:modulenotfounderror|importerror):?\s*(?:no\s+module\s+named|'
+        r'cannot\s+import)\b',
+        rendered,
+    ):
+        return True
+    if re.search(
+        r'\b(?:cannot\s+open\s+shared\s+object\s+file|'
+        r'could\s+not\s+find\s+\S+\s*\(missing:|'
+        r'no\s+such\s+package)',
+        rendered,
+    ):
+        return True
+    return False
+
+
+def is_tool_protocol_failure(result: ToolResult) -> bool:
+    '''Return whether every failure came from the tool-call protocol.'''
+    return (
+        not result.success
+        and result.error is not None
+        and result.error.code in {
+            'invalid_arguments',
+            'unknown_tool',
+            'tool_not_available_in_phase',
+            'plan_already_created_this_turn',
+            'protected_task_input_delete',
+            'not_executed_after_workspace_write_failure',
+            'finish_must_be_alone',
+            'unsupported_shell_syntax',
+            'file_already_exists',
+            'placeholder_write_denied',
+            'whole_file_correction_too_small',
+            'directory_intent_mismatch',
+            'invalid_json_content',
+            'parent_is_file',
+            'invalid_pattern',
+            'patch_contains_read_line_numbers',
+            'patch_empty_hunk',
+            'patch_missing_hunk',
+            'patch_no_changes',
+            'verification_read_budget_exhausted',
+            'text_no_change',
+            'git_diff_path_is_directory',
+        }
+    )

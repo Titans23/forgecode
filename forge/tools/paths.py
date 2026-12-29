@@ -6,7 +6,7 @@ from forge.tool_types import ToolExecutionError
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from forge.runtime.state import ToolCall
+    from forge_core.events.model import ToolCall
 
 def mutation_target_paths(
     tool_call: ToolCall,

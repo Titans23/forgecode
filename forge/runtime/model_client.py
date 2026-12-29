@@ -5,11 +5,13 @@ import sys
 from json import JSONDecodeError
 
 from forge.config import DEFAULT_MODEL_CONTEXT_WINDOW, DEFAULT_MODEL_MAX_TOKENS, ForgeConfig
-from forge_core.runtime.state import (
-    ModelClient as ModelClient,
+from forge_core.models.client import ModelClient as ModelClient
+from forge_core.models.errors import (
     ModelCallError as ModelCallError,
     ModelProtocolError as ModelProtocolError,
     ModelOutputTruncatedError as ModelOutputTruncatedError,
+)
+from forge_core.events.model import (
     ModelStreamCompleted as ModelStreamCompleted,
     ModelStreamEvent as ModelStreamEvent,
     ModelTextDelta as ModelTextDelta,

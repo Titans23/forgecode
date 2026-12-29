@@ -2,7 +2,7 @@
 import asyncio
 
 
-from forge.runtime.deadline import now_utc as now_utc, Deadline as Deadline
+from forge_core.runtime.deadline import now_utc as now_utc, Deadline as Deadline
 
 
 class PhaseLifecycle:

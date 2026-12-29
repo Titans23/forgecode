@@ -10,8 +10,8 @@ from forge.context.working import WorkingState
 from forge.coding.environment import resource_facts
 
 if TYPE_CHECKING:
-    from forge.runtime.agent_loop import Conversation
-    from forge.runtime.turn_state import TurnState
+    from forge.coding.agent import Conversation
+    from forge_core.runtime.turn_state import TurnState
 
 
 def repository_context(c: Conversation, query: str) -> str:

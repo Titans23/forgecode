@@ -9,7 +9,7 @@ import shlex
 from typing import Any
 
 from forge.permissions.policy import PermissionRequest
-from forge.runtime.state import ToolCall
+from forge_core.events.model import ToolCall
 
 
 NETWORK_PATTERN = re.compile(

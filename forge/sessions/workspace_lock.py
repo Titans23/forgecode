@@ -18,7 +18,7 @@ def workspace_execution(root):
     key = f'{identity.st_dev}:{identity.st_ino}'
     if key in _owned.get():
         # A child Explore turn inherits its parent's ownership and budget.
-        from forge.runtime.turn_state import parent_turn
+        from forge_core.runtime.turn_state import parent_turn
         if parent_turn.get() is not None:
             yield
             return

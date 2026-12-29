@@ -29,7 +29,7 @@ from forge.permissions.policy import PermissionManager
 from forge.coding.completion import TaskPolicy
 from forge.runtime.dependencies import RuntimeBindings
 from forge.runtime.factory import create_runtime
-from forge.runtime.state import TurnCompleted
+from forge_core.events.conversation import TurnCompleted
 from forge.tools.shell import run_process
 from scripts.evidence_gate import source_fingerprint
 from scripts.delivery_experiment import check_configuration, human_authorization

@@ -5,7 +5,9 @@ from dataclasses import dataclass
 from forge.protocol import ContractError, strict_loads
 from forge.permissions.policy import ApprovalResponse
 from forge.permissions.risk import classify_tool_call
-from forge.runtime.state import ModelResponseCompleted, ModelTextDelta, ModelToolCallCompleted, ModelUsageUpdate, TokenUsage, ToolCall
+from forge_core.events.model import (
+    ModelResponseCompleted, ModelTextDelta, ModelToolCallCompleted, ModelUsageUpdate, TokenUsage, ToolCall,
+)
 
 
 class MemoryCredentials:

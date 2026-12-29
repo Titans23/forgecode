@@ -31,9 +31,11 @@ ForgeCore 负责 Journal v2 的读写、分支、追加锁、故障恢复和输�
 | 模块 | 职责 |
 |---|---|
 | `forge/agents.py`、`api.py`、`runtime/factory.py` | 配置、会话 API 与唯一运行时装配 |
-| `runtime/agent_loop.py`、`runner.py` | 会话操作与单一模型/工具循环 |
-| `runtime/state.py`、`tool_types.py`、`messages.py` | 模型事件、工具契约、结果与多模态消息 |
-| `runtime/executor.py`、`tool_batch.py` | 参数、授权、Hook、派发与有序结算 |
+| `forge_core/runtime/agent_loop.py`、`runner.py` | Python 回合循环与模型、工具事件消费 |
+| `forge_core/events/model.py`、`conversation.py` | 模型与会话事件的唯一定义，两个 `runtime/state.py` 保留兼容导出 |
+| `forge_core/runtime/executor.py`、`tool_batch.py` | 参数、授权、Hook、派发与有序结算 |
+| `forge/coding/agent.py`、`composition.py` | 编程会话、策略装配和宿主资源释放 |
+| `forge/config.py`、`sessions/controls.py` | 宿主别名、凭据解析、切换、恢复与检查点 |
 | `coding/completion.py`、`verification.py`、`delivery.py`、`check_contracts.py` | 编程完成条件、验收证据、交付判断与检查继承 |
 | `coding/workspace.py`、`environment.py`、`intent_router.py` | 工作区变化、执行环境与可选意图分析 |
 | `context`、`sessions` | 请求窗口、压缩、Journal、队列与恢复 |

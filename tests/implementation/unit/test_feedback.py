@@ -31,14 +31,14 @@ def test_quick_and_related_plans_are_local_and_cover_real_targets():
     assert targets.count('tests/test_config.py') == 1
     assert not any(t.startswith('tests/test_config.py::') for t in targets)
     assert 'tests/test_model_selection.py' in targets
-    assert 'tests/runtime/test_transport_retry.py' in feedback.related(ROOT, ['forge/runtime/retry.py'])
+    assert 'tests/runtime/test_transport_retry.py' in feedback.related(ROOT, ['forge/runtime/providers.py'])
     strategy = 'forge/coding/model_strategy.py'
     assert {'tests/test_model_selection.py', 'tests/subagents/test_explore.py'} <= set(feedback.related(ROOT, [strategy]))
     assert feedback.ci_plan(ROOT, [('M', strategy)])['mode'] == 'full'
 
 
 @pytest.mark.parametrize('change', ['unknown.py', 'forge/permissions/policy.py', 'core-artifact.lock',
-                                   'forge/sessions/store.py', 'forge/runtime/agent_loop.py', '../outside.py'])
+                                   'forge/sessions/store.py', 'forge/runtime/agent_loop.py', 'forge/coding/agent.py', 'forge/sessions/controls.py', '../outside.py'])
 def test_unknown_or_shared_changes_expand_the_whole_selection(change):
     assert feedback.related(ROOT, ['forge/config.py', change]) == ['tests']
 
@@ -87,7 +87,7 @@ def test_inventory_is_platform_specific_and_rejects_duplicate_or_missing_cases(t
 
 @pytest.mark.parametrize('change', [
     ('D', 'README.md'), ('R', 'forge/cli.py'), ('M', 'pyproject.toml'), ('M', 'scripts/feedback.py'),
-    ('M', 'forge/runtime/model_registry.py'), ('M', 'forge/runtime/retry.py'), ('M', 'forge/sandbox/policy.py'),
+    ('M', 'forge/runtime/model_registry.py'), ('M', 'forge/runtime/providers.py'), ('M', 'forge/sandbox/policy.py'),
     ('M', 'forge/tools/finish.py'), ('M', 'tests/sessions/test_sandbox_modes.py'),
     ('M', 'core-artifact.lock'), ('M', 'tests/git_fixtures.py'), ('M', 'tests/test_core_identity.py'),
     ('M', 'tests/native/verify_terminal_native.py'), ('M', '../README.md'), ('A', 'unknown.xyz')])

@@ -40,8 +40,8 @@ asyncio.run(main())
     process = subprocess.run([sys.executable, "-I", "-B", "-c", script], cwd=tmp_path,
                              capture_output=True, text=True, check=True, timeout=30)
     loaded, kinds, text, status = json.loads(process.stdout)
-    assert "forge.runtime.agent_loop" in loaded
-    assert not {"forge.runtime.delivery", "forge.coding.policy", "forge.runtime.jobs",
+    assert {"forge.runtime.agent_loop", "forge.coding.agent"} <= set(loaded)
+    assert not {"forge.runtime.delivery", "forge.coding.delivery", "forge.coding.workspace", "forge.coding.policy", "forge.runtime.jobs",
                 "forge.sessions.workspace_lock"} & set(loaded)
     assert kinds == ["ModelCallStarted", "ModelTextDelta", "ModelResponseCompleted",
                      "ModelCallCompleted", "TurnCompleted"]

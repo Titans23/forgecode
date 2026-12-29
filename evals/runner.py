@@ -27,7 +27,8 @@ from forge.api import HarnessSession, RunProfile, SessionOptions
 from forge.config import ForgeConfig, model_environment
 from forge.coding.completion import TaskPolicy, matches_any
 from forge_core.models import ModelClient
-from forge.runtime.state import ToolCall, TurnResult
+from forge_core.events.model import ToolCall
+from forge_core.events.conversation import TurnResult
 from forge.coding.verification import verification_kind
 from forge.sandbox.path_policy import inspect_path
 from forge.tools.shell import ProcessResult

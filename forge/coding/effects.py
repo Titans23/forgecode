@@ -7,7 +7,7 @@ import json
 
 from forge_core.runtime.ports import EffectLease, EffectPlan, Observation, RegistryEffects
 from forge.permissions.risk import classify_tool_call
-from forge.runtime.state import ToolCall
+from forge_core.events.model import ToolCall
 from forge.sessions.errors import CheckpointError
 from forge.tools.base import ToolResult
 
@@ -205,7 +205,7 @@ class CodingEffects(RegistryEffects):
                 self._read_cache[cache_key] = result
 
     def start_job(self, effective_call, run_job):
-        from forge.runtime.turn_state import parent_turn
+        from forge_core.runtime.turn_state import parent_turn
         arguments = effective_call.arguments
         if self.tracker is not None:
             self.tracker.mark_environment_change()

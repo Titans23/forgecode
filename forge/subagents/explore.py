@@ -10,14 +10,14 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from forge.runtime.state import TurnCompleted
+from forge_core.events.conversation import TurnCompleted
 from forge.tools.base import Tool, ToolInput, ToolRegistry, ToolResult
 from forge.tools.filesystem import ListDirectoryTool, ReadFileTool
 from forge.tools.git import GitLogTool
 from forge.tools.search import FindFilesTool, GrepTool
 
 if TYPE_CHECKING:
-    from forge.runtime.state import ModelClient
+    from forge_core.models.client import ModelClient
 
 
 MAX_REPORT_CHARACTERS = 20_000
@@ -166,7 +166,7 @@ class ExploreRepositoryTool(Tool[ExploreRepositoryInput]):
         arguments: ExploreRepositoryInput,
     ) -> ToolResult:
         # Local import avoids coupling module initialization to the main loop.
-        from forge.runtime.agent_loop import Conversation
+        from forge.coding.agent import Conversation
 
         focus = (
             '\nFocus paths supplied by the parent:\n'

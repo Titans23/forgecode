@@ -198,7 +198,7 @@ class EvaluationScheduler:
         # Trusted executor owns actual runner termination, artifacts and grader; no RPC-supplied command or grade.
         task = asyncio.create_task(executor.execute(work, self))
         self.active[work['id']] = task
-        from forge.runtime.deadline import Deadline
+        from forge_core.runtime.deadline import Deadline
         from time import monotonic
         deadline = Deadline(work['duration_seconds'],monotonic(),datetime.fromisoformat(work['deadline'].replace('Z','+00:00')))
         try:

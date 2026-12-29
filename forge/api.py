@@ -11,15 +11,14 @@ from pathlib import Path
 
 from forge_core.api import HarnessSession as _CoreSession
 from forge_core.events import event_dict as event_dict, TurnCompleted as TurnCompleted
-from forge.config import ForgeConfig, model_environment
+from forge.config import ForgeConfig, ModelSelection as ModelSelection, model_catalog, model_environment
 from forge.agents import AgentDefinition
 from forge.messages import UserInput as UserInput
 from forge.permissions.policy import PermissionManager
 from forge.runtime.dependencies import RuntimeBindings
-from forge.runtime.startup import ModelStartup
-from forge.runtime.factory import create_runtime
-from forge.runtime.state import TurnResult as TurnResult
-from forge.runtime.model_registry import ProviderRegistry, ModelSelection as ModelSelection, model_catalog
+from forge_core.runtime.startup import ModelStartup
+from forge.runtime.factory import ProviderRegistry, create_runtime, initial_model
+from forge_core.events.conversation import TurnResult as TurnResult
 from forge.sessions.trajectory import TrajectoryRecorder, sanitize as sanitize
 
 
@@ -88,7 +87,6 @@ async def open_runtime(options, *, approval_handler=None, model_client_factory=N
         data = Path(options.data_root or os.environ.get('FORGE_DATA_DIR') or Path.home() / '.forge').resolve()
         host = await PluginHost(workspace=options.root, data_root=data).load(options.agent.plugins)
     try:
-        from forge.runtime.model_registry import initial_model
         config, plan = initial_model(options)
         options = replace(options, config=config)
         if model_client_factory is None:

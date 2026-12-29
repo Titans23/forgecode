@@ -3,7 +3,7 @@ from contextvars import ContextVar
 from dataclasses import replace
 
 from forge_core.runtime.children import child_models
-from forge.runtime.model_registry import config_for_role
+from forge.runtime.factory import config_for_role
 
 
 _ancestor_backends = ContextVar("forge_ancestor_backends", default=())

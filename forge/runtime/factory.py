@@ -9,10 +9,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Callable, TYPE_CHECKING
 
+from forge_core.models import ProviderError, ProviderRegistry as _CoreRegistry
 from forge_core.runtime.factory import create_runtime as assemble_runtime
 from forge.agents import AgentDefinition
-from forge.config import ForgeConfig, model_environment
-from forge.runtime.agent_loop import Conversation
+from forge.config import (
+    ConfigurationError, ForgeConfig, ModelSelection, config_for_alias, model_catalog, model_environment,
+)
+from forge.coding.agent import Conversation
 from forge.runtime.dependencies import RuntimeBindings
 from forge.runtime.profile import ExecutionProfile
 from forge.sessions.store import SessionJournal, SessionState, SessionStore
@@ -21,11 +24,52 @@ if TYPE_CHECKING:
     from forge.coding.completion import TaskPolicy
 
 
+class ProviderRegistry(_CoreRegistry):
+    """Keep host error types and plugin factory signatures stable."""
+    def create(self, config, *, max_tokens=None, max_retries=2):
+        try:
+            return super().create(config, max_tokens=max_tokens, max_retries=max_retries)
+        except ProviderError as error:
+            message = str(error).replace('forge-core[', 'forge-code[')
+            if error.reason == 'unknown_provider':
+                message += f': {config.provider}'
+            raise ConfigurationError(message) from error
+
+
+def initial_model(options):
+    from forge.coding.model_strategy import role_plan
+    path = options.root / '.env' if options.root else None
+    default = options.config
+    if default is None and options.agent.role_models.get('main', 'default') in ('', 'default'):
+        default = ForgeConfig.from_env(model_environment(path))
+    aliases = model_catalog(options) if options.agent.role_models.get('main') else {}
+    plan = role_plan(options.agent, 'main', aliases, default)
+    target, = plan.candidates
+    if target.credential_ref == 'default':
+        return default, plan
+    return ModelSelection(**aliases[target.credential_ref]).resolve(
+        model_environment(path, normalize_aliases=False), default), plan
+
+
+def initial_config(options):
+    return initial_model(options)[0]
+
+
+def config_for_role(conversation, role):
+    from forge.coding.model_strategy import role_plan
+    active = (conversation.model_alias, conversation.model_config)
+    target, = role_plan(conversation.agent_definition, role, conversation.model_aliases,
+                        conversation.default_model_config, active=active).candidates
+    if (target.credential_ref, target.provider, target.model) == (
+            conversation.model_alias, conversation.model_config.provider, conversation.model_config.model_id):
+        return conversation.model_config
+    return config_for_alias(conversation, target.credential_ref)[0]
+
+
 def create_model_client(config=None, *, max_tokens=None, max_retries=2, registry=None,
                         limiter=None, plan=None):
     """Build the session gateway. Explicit client factories bypass this host default."""
-    from forge_core.models import ProviderError, create_model_client as open_model, gateway_for_plan
-    from forge.config import ConfigurationError
+    from forge_core.models import create_model_client as open_model, gateway_for_plan
     config = config or ForgeConfig.from_env()
     try:
         if plan is None:
@@ -67,7 +111,7 @@ def create_runtime(
     client_factory = bindings.model_client_factory if bindings and bindings.model_client_factory else create_model_client
     store = SessionStore(root, data_root=bindings.data_root) if bindings else SessionStore(root)
     from forge.coding.composition import CodingComposition
-    from forge.runtime.model_registry import portable_history
+    from forge.sessions.controls import portable_history
     composition = CodingComposition(
         root=root, agent=agent, store=store, client_factory=client_factory, config=config,
         bindings=bindings, task_policy=task_policy, execution_profile=execution_profile,

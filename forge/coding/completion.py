@@ -9,7 +9,7 @@ from hashlib import sha256
 import re
 
 from forge.runtime.capabilities import delivery_repair_capability, effective_delivery_repairs
-from forge.runtime.state import VerificationEvidence
+from forge_core.events.conversation import VerificationEvidence
 from forge.coding.check_contracts import (
     assertion_contract,
     verification_command_key as verification_command_key,

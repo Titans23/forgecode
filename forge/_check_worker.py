@@ -12,7 +12,8 @@ from forge.agents import AgentDefinition
 from forge.api import HarnessSession, RunProfile, SessionOptions
 from forge.config import ForgeConfig
 from forge.permissions.policy import ApprovalResponse
-from forge.runtime.state import ModelToolCallCompleted, ModelResponseCompleted, ModelTextDelta, ToolCall, ToolExecutionCompleted, TurnCompleted
+from forge_core.events.model import ModelToolCallCompleted, ModelResponseCompleted, ModelTextDelta, ToolCall
+from forge_core.events.conversation import ToolExecutionCompleted, TurnCompleted
 
 
 class ProbeModel:

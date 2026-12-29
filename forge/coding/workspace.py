@@ -436,3 +436,27 @@ def fingerprint_path(root: Path, relative_path: str) -> str:
         for chunk in iter(lambda: file.read(1024 * 1024), b''):
             digest.update(chunk)
     return f'file:{digest.hexdigest()}'
+
+
+def summarize_changed_paths(
+    changed_paths: tuple[str, ...],
+    *,
+    maximum_paths: int = 30,
+    maximum_characters: int = 4_000,
+) -> str:
+    '''Render bounded workspace evidence for model-visible prompts.'''
+    if not changed_paths:
+        return 'none'
+    visible: list[str] = []
+    used = 0
+    for path in changed_paths[:maximum_paths]:
+        separator = 2 if visible else 0
+        if used + separator + len(path) > maximum_characters:
+            break
+        visible.append(path)
+        used += separator + len(path)
+    omitted = len(changed_paths) - len(visible)
+    rendered = ', '.join(visible) if visible else '(paths omitted)'
+    if omitted:
+        rendered += f' ... (+{omitted} more; {len(changed_paths)} total)'
+    return rendered

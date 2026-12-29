@@ -156,7 +156,7 @@ def effective_configuration(args) -> tuple[ForgeConfig | None, dict]:
     launch_plan = None
     if args.launch_plan:
         from benchmark.harbor.platform import load_plan
-        from forge.runtime.model_registry import ModelSelection
+        from forge.config import ModelSelection
         plan_path, launch_plan = load_plan(args.launch_plan)
         if launch_plan['composition']['definition']['plugins'] and not args.trust_plugins:
             raise ValueError('Frozen plugin composition requires --trust-plugins')

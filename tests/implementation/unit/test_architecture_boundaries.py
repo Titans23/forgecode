@@ -5,6 +5,10 @@ from scripts.check_architecture import violations
 
 
 @pytest.mark.parametrize(('path', 'source', 'forbidden'), [
+    ('sandbox/backend.py', 'from forge.coding.agent import Conversation', True),
+    ('runtime/runner.py', 'from forge.coding.agent import Conversation', True),
+    ('coding/agent.py', 'import forge.coding.workspace', True),
+    ('sessions/controls.py', 'import forge.runtime.jobs', True),
     ('runtime/runner.py', 'from forge.runtime.agent_loop import helper', True),
     ('runtime/runner.py', 'def run():\n    import forge.runtime.agent_loop', True),
     ('runtime/runner.py', 'from typing import TYPE_CHECKING\n'

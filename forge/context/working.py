@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
-from forge.runtime.state import ToolCall
+from forge_core.events.model import ToolCall
 from forge.tools.base import ToolResult
 
 

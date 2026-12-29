@@ -6,7 +6,7 @@ from hashlib import sha256
 import json
 import os
 
-from forge.runtime.state import VerificationEvidence
+from forge_core.events.conversation import VerificationEvidence
 
 def resolve_stored_check(arguments, evidence):
     '''Resolve shorthand before validation/authorization; never weaken assertions.'''

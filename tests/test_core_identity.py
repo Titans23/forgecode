@@ -171,3 +171,37 @@ def test_public_event_entry_point_shares_the_existing_types_and_safe_projection(
     assert 'not-visible' not in json.dumps(event_dict(events.ModelProviderState('test', {'secret': 'not-visible'})))
     with pytest.raises(TypeError):
         event_dict(make_dataclass('ModelTextDelta', ['text'])('lookalike'))
+
+
+@pytest.mark.parametrize('previous,owner', [
+    ('chat_stream', 'models.providers.chat_stream'),
+    ('deadline', 'runtime.deadline'),
+    ('model_observation', 'runtime.model_observation'),
+    ('provider_errors', 'models.errors'),
+    ('request_snapshot', 'runtime.request_snapshot'),
+    ('retry', 'models.retry'),
+    ('service_health', 'models.health'),
+    ('startup', 'runtime.startup'),
+    ('tool_batch', 'runtime.tool_batch'),
+    ('turn_state', 'runtime.turn_state'),
+])
+def test_legacy_runtime_names_share_the_core_module(previous, owner):
+    from importlib import import_module
+    import forge.runtime
+    module = import_module('forge.runtime.' + previous)
+    assert module is getattr(forge.runtime, previous) is import_module('forge_core.' + owner)
+
+
+def test_legacy_conversation_and_selection_have_one_owner():
+    from forge.coding.agent import Conversation as CodingConversation
+    from forge.config import ModelSelection
+    from forge.runtime import model_registry
+    from forge.sessions import controls
+    from forge_core.runtime.agent_loop import Conversation as CoreConversation
+
+    assert Conversation is CodingConversation
+    assert Conversation.stream is CoreConversation.stream
+    assert Conversation.session_resume is controls.SessionControls.session_resume
+    assert model_registry.ModelSelection is ModelSelection
+    assert model_registry.select_model is controls.select_model
+    assert model_registry.portable_history is controls.portable_history

@@ -17,7 +17,7 @@ from forge.application.workspaces import WorkspaceService
 from forge.config import ForgeConfig
 from forge.engine.journal_projection import JournalProjector
 from forge.engine.persistence import encoded, new_id, utc_now
-from forge.runtime.state import TurnCompleted
+from forge_core.events.conversation import TurnCompleted
 from forge.sessions.store import SessionStore
 from forge.sandbox.policy import compile_policy
 
@@ -341,7 +341,7 @@ class ApplicationServices:
             async for event in adapter.stream(json.loads(turn['input_json'])):
                 messages.observe(event)
                 now=asyncio.get_running_loop().time()
-                from forge.runtime.state import ToolExecutionCompleted
+                from forge_core.events.conversation import ToolExecutionCompleted
                 if now-last_projection>=0.25 or isinstance(event,(ToolExecutionCompleted,TurnCompleted)):
                     project_live()
                 if isinstance(event, TurnCompleted):

@@ -29,7 +29,7 @@ DOCS = ROOT / 'docs' / 'implementation'
 SYMBOLS = {
     'cli': ('forge/cli.py', ['main', 'create_session_runtime', 'render_streamed_turn']),
     'factory': ('forge/runtime/factory.py', ['create_runtime', 'load_runtime_mcp_servers']),
-    'conversation_host': ('forge/runtime/agent_loop.py', ['Conversation.__init__']),
+    'conversation_host': ('forge/coding/agent.py', ['Conversation.__init__']),
     'conversation': ('forge_core/runtime/agent_loop.py', ['Conversation.stream', 'Conversation.runtime_close']),
     'runner': ('forge_core/runtime/runner.py', ['TurnRunner.__init__', 'TurnRunner.run', 'TurnRunner._prepare_turn']),
     'executor_host': ('forge/runtime/executor.py', ['ToolExecutor.__init__']),

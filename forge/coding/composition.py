@@ -9,7 +9,7 @@ from forge_core.runtime.ports import RuntimeParts
 from forge.agents import CODING_TOOLS
 from forge.config import ConfigurationError, model_environment
 from forge.hooks import HookManager
-from forge.runtime.agent_loop import Conversation, policy_for_session
+from forge.coding.agent import Conversation, policy_for_session
 from forge.coding.intent_router import ModelIntentRouter
 from forge.tools import create_default_registry
 from forge.tools.base import ToolRegistry
@@ -39,7 +39,7 @@ class CodingComposition:
 
     def resolve_model(self, state, fork_session):
         if state and state.model_selection and not fork_session:
-            from forge.runtime.model_registry import ModelSelection
+            from forge.config import ModelSelection
             environment = (self.bindings.model_environment if self.bindings
                            else model_environment(self.root / '.env'))
             self.config = ModelSelection(**state.model_selection['selection']).resolve(
