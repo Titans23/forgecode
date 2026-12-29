@@ -6,9 +6,14 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from zipfile import ZIP_DEFLATED, ZipFile
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+sys.path.insert(0, str(ROOT))
+from forge.sandbox.assets import PTY, SCHEMA, host_target, validate_inventory
 
 
 def digest(path):
@@ -47,12 +52,54 @@ def dependency_paths(lock):
     return seen
 
 
+# Audited package-relative development trees only. Preserve declarations,
+# source maps, schemas, license notices and dynamically selected JS entry points.
+DEVELOPMENT = (
+    'node_modules/zod/src/v3/tests/', 'node_modules/zod/src/v4/classic/tests/',
+    'node_modules/zod/src/v4/core/tests/', 'node_modules/zod/src/v4/mini/tests/',
+    'node_modules/undici/docs/', 'node_modules/fast-uri/test/', 'node_modules/fast-uri/benchmark/',
+    'node_modules/ajv/.runkit_example.js',
+)
+SYMBOLS = {PTY + platform + '/' + module + '.pdb'
+           for platform in ('win32-x64', 'win32-arm64') for module in ('conpty', 'conpty_console_list')}
+
+
+def select_asset(name, target):
+    if Path(name).name.lower().startswith(('license', 'notice', 'copying')):
+        return True
+    if name.startswith(PTY):
+        return name.startswith(PTY + target + '/') and name not in SYMBOLS
+    # binding.gyp inputs duplicate the adjacent DLL/exe used by conpty.node.
+    return not name.startswith((*DEVELOPMENT, 'node_modules/node-pty/third_party/conpty/'))
+
+
+def archive_symbols(destination, lock):
+    """Keep the matching CodeView identifiers and both digests outside the npm payload."""
+    destination.mkdir(parents=True, exist_ok=True)
+    index = {'version': lock['packages']['node_modules/node-pty']['version'], 'symbols': []}
+    with ZipFile(destination / 'node-pty-symbols.zip', 'x', ZIP_DEFLATED) as archive:
+        for name in sorted(SYMBOLS):
+            symbol = ROOT / name
+            binary = symbol.with_suffix('.node')
+            data = binary.read_bytes()
+            offset = data.index(b'RSDS') + 4
+            guid = data[offset:offset + 16]
+            if len(guid) != 16 or guid not in symbol.read_bytes():
+                raise ValueError('Debug symbols differ from node-pty binary: ' + name)
+            archive.write(symbol, name)
+            index['symbols'].append({'path': name, 'guid': guid.hex(), 'sha256': digest(symbol),
+                                     'binary_sha256': digest(binary)})
+        archive.writestr('index.json', json.dumps(index, indent=2) + '\n')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true')
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--bundle-python', action='store_true', help='Include verified sandbox assets in a Python wheel')
+    parser.add_argument('--symbols', type=Path, help='Separate private symbol archive directory')
     args = parser.parse_args()
+    target = host_target()
     if not args.no_build:
         node = shutil.which('node')
         if node is None:
@@ -72,9 +119,14 @@ def main():
             if path.is_file():
                 if not path.resolve().is_relative_to(ROOT):
                     raise ValueError('Runtime dependency points outside the installation')
-                files.add(path.relative_to(ROOT).as_posix())
-    inventory = {'schema_version': 'forge.bridge.runtime.v1', 'package_lock_sha256': digest(ROOT / 'package-lock.json'), 'files': [
+                name = path.relative_to(ROOT).as_posix()
+                if select_asset(name, target):
+                    files.add(name)
+    inventory = {'schema_version': SCHEMA, 'target': target, 'package_lock_sha256': digest(ROOT / 'package-lock.json'), 'files': [
         {'path': path, 'sha256': digest(ROOT / path)} for path in sorted(files)]}
+    validate_inventory(inventory, lambda name: (ROOT / name).read_bytes())
+    if args.symbols:
+        archive_symbols(args.symbols, package_lock)
     manifest = ROOT / 'sandbox_bridge/runtime-manifest.json'
     encoded = (json.dumps(inventory, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
     if args.check:
@@ -98,7 +150,7 @@ def bundle_python(inventory):
         source = ROOT / entry['path']
         target = destination / entry['path']
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(source.read_bytes())
+        shutil.copy(source, target)
         files[entry['path']] = digest(target)
     for name, content in {
         'node_modules/@forgecode/contracts/package.json': '{"type":"module","exports":"./index.js"}\n',

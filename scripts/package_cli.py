@@ -114,7 +114,8 @@ def build(output):
     npm_cli = os.environ.get('npm_execpath') or (npm.parent / 'node_modules/npm/bin/npm-cli.js' if sys.platform == 'win32' else npm)
     npm_command = [node, str(npm_cli)]
     run_logged([*npm_command, 'ci', '--ignore-scripts'], ROOT, log)
-    run_logged([sys.executable, str(ROOT / 'scripts/build_bridge.py'), '--bundle-python'], ROOT, log)
+    run_logged([sys.executable, str(ROOT / 'scripts/build_bridge.py'), '--bundle-python',
+                '--symbols', str(output / 'private')], ROOT, log)
     native = ROOT / 'forge/_sandbox/node_modules/@koromix/koffi-win32-x64/win32_x64/koffi.node'
     if sys.platform == 'win32' and not native.is_file():
         raise ValueError('Windows archive is missing the locked Windows x64 Koffi asset.')
@@ -163,6 +164,7 @@ def build(output):
         raise ValueError('Source changed during package creation; rebuild the archive.')
     return {'status': 'pass', 'scope': 'npm-archive', 'archive': str(archive), 'sha256': digest(archive),
             'source_inventory_hash': prepared_source,
+            'symbols_sha256': digest(output / 'private/node-pty-symbols.zip'),
             'platforms': ['win32-x64'] if sys.platform == 'win32' else ['ubuntu-22.04-x64', 'ubuntu-24.04-x64'],
             'wheel': wheel_report, 'core': lock, 'files': files, 'published': False}
 

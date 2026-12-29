@@ -125,6 +125,8 @@ Hooks 保留匹配规则、JSON 协议和有界输出，外部进程由 LocalPro
 
 内置提供方复用 DSH sandbox-local/subprocess-local 0.2.1-alpha.1。文件 helper 做可信路径策略，命令/Git/verify 按需启动原生 runner；不在 CLI 启动时遍历所有目录或修改 ACL。Windows 原生 workspace-write 仍需要 WRITE_OWNER 和 DSH 的 ACL/完整性标签授权；Linux runner 由 DSH 选择。完整读取、网络和硬资源隔离仍未完成，strict 强隔离准入保持拒绝。
 
+桥清单 v2 限定 x64 宿主、依赖锁和逐文件摘要。构建只选当前平台的原生文件，保留动态加载入口、协议、许可、声明及源映射。`node-pty` 的 PDB 独立存入构建输出的 `private/`，按二进制摘要和调试标识查找，不进入 npm 包。
+
 文件实际目标按模式检查，链接/Junction 不触发全工作区启动拒绝。单次扩大权限需明确理由和 allow_once，快照、执行与观察共用临时后端；完成后关闭，不改变会话模式。既有 deny、显式任务范围、环境凭据过滤与工具自带策略继续生效。清理未知返回 indeterminate 并保留现场，不主动重放。
 
 宿主命令保留任务原有的 PATH、HOME 与临时目录，通过现有凭据/加载器过滤后传递。辅助进程用绝对解释器路径启动，不把 Harness 的 Python 环境插到任务 PATH 前面。npm 启动器用进程内的 `FORGE_TASK_PATH` 交接原始搜索路径；共享子进程过滤恢复任务路径优先级、把管理工具目录留作后备，并移除交接变量。受限提供方仍使用自己的执行环境。

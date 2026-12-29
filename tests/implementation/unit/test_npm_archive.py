@@ -100,7 +100,7 @@ def test_runtime_payload_is_required(tmp_path):
 
 
 @pytest.mark.parametrize(('extra', 'reason'), [
-    (None, None),
+    (None, 'inventory version'),
     ('forge/_sandbox/sandbox_bridge/dist/workspace-runner.js', 'outside its verified inventory'),
     ('extensions/qwen_tool_distillation.py', 'Retired'),
     ('forge/training.py', 'Retired'),
@@ -121,11 +121,8 @@ def test_wheel_rejects_retired_source_and_uninventoried_assets(tmp_path, extra, 
         archive.writestr(prefix + 'sandbox_bridge/dist/native-session.js', payload)
         if extra:
             archive.writestr(extra, b'retired code')
-    if extra:
-        with pytest.raises(ValueError, match=reason):
-            check(output)
-    else:
-        assert check(output)['status'] == 'pass'
+    with pytest.raises(ValueError, match=reason):
+        check(output)
 
 
 def test_bundle_discards_retired_assets_and_preserves_sources(tmp_path, monkeypatch):

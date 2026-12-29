@@ -3,12 +3,18 @@ import argparse
 from hashlib import sha256
 import json
 from pathlib import Path, PurePosixPath
+import sys
 import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from forge.sandbox.assets import validate_inventory
 
 
 def check(path):
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
+        if len(names) != len(archive.namelist()):
+            raise ValueError('Duplicate wheel members')
         if any(name.startswith(('forge_core/', 'forge_core-')) for name in names):
             raise ValueError('ForgeCore must be installed from its own pinned wheel')
         if any(name.startswith(('extensions/', 'benchmark/analysis/')) or name in {
@@ -17,11 +23,11 @@ def check(path):
             raise ValueError('Retired development or training code must not be shipped')
         prefix = 'forge/_sandbox/'
         manifest = json.loads(archive.read(prefix + 'sandbox_bridge/runtime-manifest.json'))
-        if manifest['schema_version'] != 'forge.bridge.runtime.v1' or not manifest['files']:
+        if not manifest['files']:
             raise ValueError('Sandbox inventory is missing')
         for entry in manifest['files']:
             relative = PurePosixPath(entry['path'])
-            if relative.is_absolute() or '..' in relative.parts:
+            if '\\' in entry['path'] or relative.as_posix() != entry['path'] or relative.is_absolute() or '..' in relative.parts:
                 raise ValueError('Sandbox asset escapes its root')
             if sha256(archive.read(prefix + entry['path'])).hexdigest() != entry['sha256']:
                 raise ValueError('Sandbox asset hash differs: ' + entry['path'])
@@ -31,6 +37,7 @@ def check(path):
             prefix + 'sandbox_bridge/runtime-manifest.json', prefix + 'package-lock.json'}
         if any(name.startswith(prefix) and not name.endswith('/') and name not in expected for name in names):
             raise ValueError('Wheel contains sandbox assets outside its verified inventory')
+        validate_inventory(manifest, lambda name: archive.read(prefix + name))
         if 'forge/engine/http_adapter.py' in names or any(
                 '/node_modules/' + package + '/' in name for name in names
                 for package in ('electron', 'react', 'react-dom', 'vite')):

@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 
 from forge.protocol import ContractError
+from forge.sandbox.assets import validate_inventory
 
 
 _SOURCE = Path(__file__).resolve().parents[2]
@@ -51,14 +52,14 @@ def verify_code_inventory(root: Path = ROOT) -> tuple[Path, str]:
     manifest_path = root / 'sandbox_bridge/runtime-manifest.json'
     try:
         inventory = json.loads(manifest_path.read_text(encoding='utf-8'))
-        if inventory.get('schema_version') != 'forge.bridge.runtime.v1' or not inventory.get('files'):
-            unavailable('Sandbox code inventory is incomplete; run scripts/build_bridge.py')
         if sha256((root / 'package-lock.json').read_bytes()).hexdigest() != inventory.get('package_lock_sha256'):
             unavailable('Sandbox dependency lock differs; rebuild the sandbox')
         paths = {entry['path']: verify_asset(root, entry) for entry in inventory['files']}
+        try:
+            validate_inventory(inventory, lambda name: (root / name).read_bytes())
+        except ValueError as error:
+            unavailable(str(error))
         entry = paths['sandbox_bridge/dist/native-session.js']
-        if 'sandbox_bridge/dist/dispatcher.js' not in paths or 'packages/contracts/dist/index.js' not in paths:
-            unavailable('Sandbox code inventory is incomplete')
         return entry, sha256(manifest_path.read_bytes()).hexdigest()
     except (OSError, ValueError, KeyError, TypeError):
         unavailable('Native sandbox code unavailable; run npm ci and scripts/build_bridge.py')

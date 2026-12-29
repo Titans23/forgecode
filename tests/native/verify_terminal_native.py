@@ -375,7 +375,9 @@ def test_native_scoped_write_does_not_write_sibling(tmp_path):
 
 def test_native_helper_command_git_and_additional_read_scope(tmp_path):
     async def run():
-        options = settings(tmp_path, 'workspace-write')
+        from forge.agents import AgentDefinition, CODING_TOOLS
+        options = settings(tmp_path, 'workspace-write',
+                           agent=AgentDefinition(tools=(*CODING_TOOLS, 'git_status')))
         outside = tmp_path / 'reference'
         outside.mkdir()
         (outside / 'reference.txt').write_text('reference data', encoding='utf-8')
