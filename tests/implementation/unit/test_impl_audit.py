@@ -157,6 +157,30 @@ def test_verify_keeps_real_reports_local_and_gate_can_read_them(tmp_path, monkey
         check_evidence(tmp_path, saved)
 
 
+def test_cleanup_handles_long_checkpoint_paths_and_readonly_git_objects(tmp_path, monkeypatch):
+    import os
+    import stat
+    from forge.storage_paths import private_storage_path
+    impl = load_impl()
+    monkeypatch.setattr(impl, 'ROOT', tmp_path)
+    output = tmp_path / '.local/implementation/test-run'
+    owned = output / 'tmp'
+    owned.mkdir(parents=True)
+    original = owned.lstat()
+    blob = private_storage_path(owned / ('a' * 90) / ('b' * 90) / ('c' * 90) / 'blob')
+    blob.parent.mkdir(parents=True)
+    blob.write_bytes(b'checkpoint')
+    if os.name == 'nt':
+        blob.chmod(stat.S_IREAD)
+    try:
+        impl._remove_passed_workspace(output, original)
+        assert not owned.exists()
+    finally:
+        if blob.exists():
+            blob.chmod(stat.S_IREAD | stat.S_IWRITE)
+            blob.unlink()
+
+
 def test_cleanup_refuses_replaced_or_unrelated_workspace(tmp_path, monkeypatch):
     import pytest
     impl = load_impl()

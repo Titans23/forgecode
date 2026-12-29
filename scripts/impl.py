@@ -246,12 +246,17 @@ def _remove_passed_workspace(output: Path, owner: os.stat_result) -> None:
             or not os.path.samestat(owner, path.lstat())):
         raise ValueError('Verification workspace was redirected or replaced')
 
+    # Use the same spelling as Journal writers only after verifying ownership.
+    from forge.storage_paths import private_storage_path
+    path = private_storage_path(path)
+
     def retry_readonly(function, name, error):
         # Windows Git fixtures contain read-only objects. Never chmod shared files.
+        if os.name != 'nt' or function is not os.unlink or not isinstance(error, PermissionError):
+            raise error
         file = Path(name)
         info = file.lstat()
-        if (os.name != 'nt' or function is not os.unlink or not isinstance(error, PermissionError)
-                or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_mode & stat.S_IWRITE
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_mode & stat.S_IWRITE
                 or not file.resolve(strict=True).is_relative_to(path)):
             raise error
         file.chmod(stat.S_IWRITE | stat.S_IREAD)
