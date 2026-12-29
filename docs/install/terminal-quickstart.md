@@ -21,10 +21,13 @@ forge --version
 npm install -g ./titans23-forgecode-1.0.0.tgz
 ```
 
-以上安装包对应源码标签。开发版 `main` 的 npm 完整安装仍使用 `npm run setup`。仅使用 Python SDK 或宿主终端时，无需准备 Node，在仓库目录执行以下命令。
+以上安装包对应源码标签。开发版 `main` 的 npm 完整安装仍使用 `npm run setup`。Python SDK 和宿主终端无需 Node。先在仓库目录按当前提交的 [Core 锁](../../core-artifact.lock) 准备制品，已有匹配文件时直接核验。
+
+- 本地未发布组合使用 `python -I -B -S scripts/materialize_core.py --wheel /path/to/forge_core-0.1.2-py3-none-any.whl`。只接受来自可信构建且与锁匹配的文件。
+- 已发布组合使用 `python -I -B -S scripts/materialize_core.py --ensure` 下载并校验。遇到不匹配时先核对源码提交和原始制品，不从候选文件重写锁。
 
 ```sh
-python -I -B -S scripts/materialize_core.py --ensure
+python -I -B -S scripts/materialize_core.py --verify
 uv sync --locked --no-dev --extra terminal
 uv run --no-sync forge --version
 ```
@@ -45,6 +48,15 @@ uv run --no-sync forge --version
 | `terminal` | 默认 coding CLI 的组合依赖 |
 
 基础 SDK 无需 Node、YAML、CLI 或模型 SDK。源码标签与 registry 发布分别管理，不应把标签存在理解为 npm/PyPI 已上传同名版本。
+
+宿主编程 SDK 可用 `uv sync --locked --no-dev --extra coding --extra openai`。OpenAI Chat、Responses 和 DeepSeek 共用 `openai`，其他协议可选 `anthropic` 或 `gemini`。终端使用 Gemini 时同时指定 `--extra terminal --extra gemini`。每次同步都列出要保留的全部选项。
+
+## 回退安装组合
+
+1. 升级前保留对应提交、原始安装包、摘要和依赖锁。先退出运行中的终端和 Engine。同名应用 wheel 可能来自不同构建，按摘要确认身份。
+2. npm 安装可重新执行 `npm install -g ./原平台安装包.tgz`。源码安装切回原提交后，按上面的步骤核验该版本的 Core，再按原选项同步。需要受限命令时一并恢复匹配的原生组件。
+3. 交付的 Agent 使用原归档导入到新目录。在导入目录执行 `uv venv --python 3.12` 和 `uv pip install -r requirements.lock`，再运行 `uv pip check`。保留锁中引用的两份原始 wheel。先审查插件源码，确认信任后重新执行下文的 `agent check`。
+4. 用原入口检查 `forge --version` 和 `forge config`。切换软件时保留会话、Journal 和数据库。数据库版本不兼容时停止，恢复能读取该版本的软件。历史查询使用 `forge history list --data-dir <数据目录>`，无需重新导入或重放工具。
 
 ## 模型配置
 
@@ -217,10 +229,10 @@ Journal 保存私有完整事实。导出 ATIF / OpenAI messages JSONL 会脱敏
 
 在 `main` 上，`--ensure` 先核对 [core-artifact.lock](../../core-artifact.lock)、项目依赖和 uv 锁。缺少 wheel 时，它从锁定的 GitHub Release 下载构建清单和 wheel。已有文件校验失败时会停止。后续同步前可用 `--verify` 只读检查。
 
-本地候选版未发布时，先用 `python -I -B -S scripts/materialize_core.py --wheel /path/to/forge_core-0.1.2-py3-none-any.whl` 导入与锁匹配的本地制品。
+本地候选版和已发布组合分别按[安装与升级](#安装与升级)准备制品，再执行以下开发检查。
 
 ```sh
-python -I -B -S scripts/materialize_core.py --ensure
+python -I -B -S scripts/materialize_core.py --verify
 uv sync --locked --all-extras --group dev
 npm ci --ignore-scripts
 uv run --no-sync python scripts/build_bridge.py

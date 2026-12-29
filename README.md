@@ -20,14 +20,15 @@ forge config setup
 
 升级到其他标签时执行 `git fetch --tags`、`git checkout <版本标签>`、`npm run setup`。开发者使用 `main`，准备命令见 [使用指南](docs/install/terminal-quickstart.md#开发与验证)。
 
-开发版 SDK 使用 Python 3.12+。本地联调使用尚未发布的 ForgeCore 0.1.2。首次安装先用 `python -I -B -S scripts/materialize_core.py --wheel <已核验的本地wheel路径>` 导入与锁一致的制品。远程版本使用其提交中锁定的发行制品。单独使用 SDK 时，在同步依赖前运行以下命令。
+开发版 SDK 使用 Python 3.12+ 和 uv。先按当前提交的 [Core 锁](core-artifact.lock) 准备制品。本地联调用尚未发布的 ForgeCore 0.1.2，首次执行 `python -I -B -S scripts/materialize_core.py --wheel <可信本地wheel路径>`。锁定版本已发布时可改用 `--ensure`。以下命令只安装基础 SDK。
 
 ```sh
-python -I -B -S scripts/materialize_core.py --ensure
-uv sync --locked --no-dev --extra anthropic
+python -I -B -S scripts/materialize_core.py --verify
+uv sync --locked --no-dev
+uv run --no-sync python -c "from forge.api import HarnessSession"
 ```
 
-在 `main` 使用纯 Python 终端时，核验 Core 后运行 `uv sync --locked --no-dev --extra terminal` 和 `uv run --no-sync forge --version`。宿主命令和按权限检查的文件操作无需 Node。受限命令需要原生组件，缺失时拒绝执行。详见[安装与升级](docs/install/terminal-quickstart.md#安装与升级)。
+按用途在同步命令中增加 `--extra coding`、[模型协议](docs/install/terminal-quickstart.md#模型配置)或 `--extra terminal`。例如 `uv sync --locked --no-dev --extra coding --extra openai` 支持宿主编程和 OpenAI 兼容协议。终端装好后运行 `uv run --no-sync forge --version`。宿主命令和按权限检查的文件操作无需 Node。受限命令需要原生组件，缺失时拒绝执行。升级前保留原组合，见[回退步骤](docs/install/terminal-quickstart.md#回退安装组合)。
 
 开发版 npm 完整包携带应用、Core 和当前平台的原生组件。启动器复用缓存前核验三份 wheel、工具清单及依赖约束。维护者可按[交付演练](docs/install/terminal-quickstart.md#开发与验证)验证安装、插件导出和离线评测装配。
 
