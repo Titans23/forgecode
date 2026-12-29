@@ -16,9 +16,9 @@ from forge.tools import create_default_registry
 from forge.tools.base import SandboxInput
 
 
-async def runtime_at(root, data, *, mode='workspace-write', approval='ask', accept=True):
+async def runtime_at(root, data, *, mode='workspace-write', approval='ask', accept=True, write_roots=None):
     root.mkdir(exist_ok=True)
-    setup = await open_native_execution(ExecutionRequest(root, data, mode, (), None))
+    setup = await open_native_execution(ExecutionRequest(root, data, mode, (), write_roots))
     prompts = []
     async def approve(request):
         prompts.append(request)
@@ -56,7 +56,8 @@ def test_file_access_has_no_implicit_sensitive_name_deny(tmp_path, name):
 def test_file_grant_covers_checkpoint_and_write_but_not_following_call(tmp_path, mode, target):
     async def run():
         root, data = tmp_path / 'project', tmp_path / 'data'
-        runtime, prompts = await runtime_at(root, data, mode=mode)
+        # A sibling in the system temp directory must be outside this grant's standing scope.
+        runtime, prompts = await runtime_at(root, data, mode=mode, write_roots=(root,))
         destination = root / 'item.txt' if mode == 'read-only' else tmp_path / 'outside.txt'
         destination.write_text('before', encoding='utf-8')
         checkpoint = runtime.checkpoint_store.begin()

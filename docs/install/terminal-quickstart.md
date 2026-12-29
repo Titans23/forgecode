@@ -131,6 +131,8 @@ forge --sandbox danger-full-access --approval supervised
 
 普通 coding 不初始化原生沙盒，不运行独立意图路由、强制全盘扫描、自动检查点或完成验收。已有文件编辑须先读取并保持版本一致；这是防止覆盖并发修改的检查。任务显式限制、拒绝规则和插件自身策略继续有效。
 
+内置 `workspace-write` 文件策略默认允许写入工作区和平台临时目录（包括存在的 `/tmp`）。只允许写入项目时显式传入 `--write-root .`，也可重复指定子目录。SDK 对应 `SessionOptions(root, write_roots=(root,))`。显式列表替代默认可写根，已有拒绝规则继续生效。
+
 内置执行提供方采用 DSH 文件/进程分离机制。文件 helper 执行路径策略，不能称为 OS 隔离；命令、Git 和 verify 在受限模式下由 DSH runner 执行。符号链接/Junction 不导致整个工作区拒绝启动，实际写目标仍按已选范围检查。
 
 `SANDBOX_UNAVAILABLE` 表示该命令未启动。Windows 的 `WRITE_OWNER` 错误表示 DSH 无法设置所需 ACL/完整性标签；可编辑文件不等于有权设置沙盒。默认宿主模式不修改项目 ACL；显式原生 workspace-write 在执行时会按 DSH 机制申请授权。

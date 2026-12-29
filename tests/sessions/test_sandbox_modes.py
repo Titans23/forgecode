@@ -41,7 +41,9 @@ async def write(session, path, content='fixture'):
 
 def test_switch_updates_backend_observer_scope_and_model_context(tmp_path):
     async def run():
-        settings = options(tmp_path, agent=AgentDefinition(tools=('write_file', 'explore_repository')))
+        # tmp_path can itself be under an allowed platform temp directory.
+        settings = options(tmp_path, write_roots=(tmp_path / 'project',),
+                           agent=AgentDefinition(tools=('write_file', 'explore_repository')))
         async with await HarnessSession.open(settings, model_client_factory=lambda *a, **k: NoRequests()) as session:
             initial = session.backend
             assert session.conversation.permission_manager.mode == 'ask'
@@ -56,6 +58,7 @@ def test_switch_updates_backend_observer_scope_and_model_context(tmp_path):
             assert 'full-access' in session.conversation._permission_system_context()
             await session.set_sandbox('workspace-write')
             assert session.backend.mode == 'workspace-write'
+            assert session.conversation.permission_manager.authorized_write_roots == (settings.root.resolve(),)
             assert not (await write(session, outside, 'not allowed')).result.success
             assert outside.read_text() == 'fixture'
             assert initial._opening is None and initial._closing is not None
