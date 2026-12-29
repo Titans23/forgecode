@@ -85,6 +85,9 @@ from scripts.check_architecture import violations
     ('compatibility_cli.py', 'def load():\n    from forge.application.legacy_import import LegacyImporter', False),
     ('compatibility_cli.py', 'def load():\n    from forge.engine.rpc import Engine', True),
     ('workers.py', 'from forge.engine.bootstrap import create_application', True),
+    ('api.py', 'from forge.channels import load_channel_settings', True),
+    ('runtime/factory.py', 'from forge.office.mcp_server import main', True),
+    ('coding/agent.py', 'def optional():\n    from forge.mcp.manager import MCPClientManager', False),
 ])
 def test_dependency_direction(tmp_path, path, source, forbidden):
     target = tmp_path / 'forge' / path

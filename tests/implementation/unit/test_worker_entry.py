@@ -54,6 +54,14 @@ def observe(event, args):
         raise AssertionError('ordinary startup read the RPC schema')
 sys.addaudithook(observe)
 import forge.api, forge.cli, forge.workers, benchmark.cli, benchmark.harbor.run_forge
-assert not {'forge.engine', 'forge.application', 'forge.engine.persistence', 'forge.engine.rpc'} & sys.modules.keys()
+assert not {'forge.engine', 'forge.application', 'forge.engine.persistence', 'forge.engine.rpc',
+            'forge.channels', 'forge.office', 'forge.mcp', 'mcp', 'lark_channel'} & sys.modules.keys()
+from forge.cli import ChannelConfig, FeishuChannelAdapter, MCPConfigurationError, ChannelGateway
+from forge.channels import ChannelConfig as ActualConfig
+from forge.channels.feishu import FeishuChannelAdapter as Adapter
+from forge.channels.gateway import ChannelGateway as Gateway
+from forge.mcp import MCPConfigurationError as ConfigError
+assert ChannelConfig is ActualConfig and FeishuChannelAdapter is Adapter
+assert ChannelGateway is Gateway and MCPConfigurationError is ConfigError
 """
     subprocess.run([sys.executable, '-IB', '-c', code], cwd=tmp_path, check=True, timeout=30)

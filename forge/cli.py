@@ -10,7 +10,7 @@ import secrets
 import signal
 import sys
 import threading
-from typing import Annotated, Any, Callable
+from typing import TYPE_CHECKING, Annotated, Any, Callable
 
 import typer
 from click import Choice
@@ -18,17 +18,8 @@ from dotenv import dotenv_values, load_dotenv, set_key
 
 from forge import __version__
 from forge import config as model_config
-from forge.channels import (
-    ChannelConfig,
-    ChannelConfigurationError,
-    InboundMessage,
-    load_channel_settings,
-)
-from forge.channels.feishu import FeishuChannelAdapter, FeishuChannelUnavailable
-from forge.channels.gateway import ChannelGateway
 from forge.config import ConfigurationError, ForgeConfig
 from forge.hooks import HookConfigurationError
-from forge.mcp import MCPConfigurationError
 from forge.coding.agent import Conversation
 from forge.coding.completion import TaskPolicy
 from forge.runtime.factory import create_runtime, load_runtime_mcp_servers
@@ -62,6 +53,27 @@ from forge.terminal import (
     TerminalUI,
 )
 from forge.tools.base import is_repository_path_protected
+
+if TYPE_CHECKING:
+    from forge.channels import ChannelConfig, InboundMessage
+    from forge.channels.gateway import ChannelGateway
+
+
+def __getattr__(name):
+    """Keep historical CLI imports available without loading optional adapters at startup."""
+    if name in {'ChannelConfig', 'ChannelConfigurationError', 'InboundMessage', 'load_channel_settings'}:
+        from forge import channels
+        return getattr(channels, name)
+    if name in {'FeishuChannelAdapter', 'FeishuChannelUnavailable'}:
+        from forge.channels import feishu
+        return getattr(feishu, name)
+    if name == 'ChannelGateway':
+        from forge.channels.gateway import ChannelGateway
+        return ChannelGateway
+    if name == 'MCPConfigurationError':
+        from forge.mcp import MCPConfigurationError
+        return MCPConfigurationError
+    raise AttributeError(name)
 
 
 app = typer.Typer(
@@ -189,8 +201,6 @@ def main(
         except (
             ConfigurationError,
             HookConfigurationError,
-            MCPConfigurationError,
-            ChannelConfigurationError,
             SessionError,
             BlockingIOError,
             ValueError,
@@ -202,7 +212,9 @@ def main(
 
 def print_configuration_error(error: Exception) -> None:
     '''Print actionable model configuration guidance.'''
-    from forge.protocol import ContractError
+    from forge_core.protocol import ContractError
+    from forge.mcp import MCPConfigurationError
+    from forge.channels import ChannelConfigurationError
     if isinstance(error, ContractError):
         typer.echo(f'{error.kind}: {error}', err=True)
         return
@@ -1174,16 +1186,16 @@ def set_model_config(
 
 
 async def _pair_feishu_user(
-    config: ChannelConfig,
+    config: 'ChannelConfig',
     *,
     pairing_code: str,
     timeout_seconds: float,
 ) -> str:
-    adapter = FeishuChannelAdapter(config, pairing_mode=True)
+    adapter = sys.modules[__name__].FeishuChannelAdapter(config, pairing_mode=True)
     pairing_loop = asyncio.get_running_loop()
     paired: asyncio.Future[str] = pairing_loop.create_future()
 
-    async def on_message(message: InboundMessage) -> None:
+    async def on_message(message: 'InboundMessage') -> None:
         expected = f'绑定 {pairing_code}'
         code_matches = message.text.strip() == expected
         typer.echo(
@@ -1248,6 +1260,7 @@ def setup_feishu(
         )
         raise typer.Exit(code=1)
 
+    from forge.channels import ChannelConfig
     config = ChannelConfig(
         platform='feishu',
         enabled=False,
@@ -1275,7 +1288,7 @@ def setup_feishu(
     except TimeoutError:
         typer.echo('Pairing timed out. Run forge feishu setup again.', err=True)
         raise typer.Exit(code=1) from None
-    except (FeishuChannelUnavailable, RuntimeError, ValueError) as error:
+    except (RuntimeError, ValueError) as error:
         typer.echo(f'Feishu pairing failed: {error}', err=True)
         raise typer.Exit(code=1) from error
 
@@ -1289,6 +1302,7 @@ def setup_feishu(
 @app.command('integrations')
 def show_integrations() -> None:
     '''Show channel readiness without displaying credentials.'''
+    from forge.channels import ChannelConfigurationError, load_channel_settings
     try:
         settings = load_channel_settings(Path.cwd())
     except ChannelConfigurationError as error:
@@ -1395,7 +1409,7 @@ def _exit_gateway_process_cleanly() -> None:
 
 
 async def serve_channel_gateway(
-    gateway: ChannelGateway,
+    gateway: 'ChannelGateway',
     process_stopped: threading.Event | None = None,
 ) -> bool:
     '''Run a channel gateway with explicit Windows console signal handling.'''
@@ -1473,6 +1487,8 @@ def run_gateway(
     ] = None,
 ) -> None:
     '''Run one official chat channel gateway until interrupted.'''
+    from forge.channels import ChannelConfigurationError, load_channel_settings
+    from forge.channels.gateway import ChannelGateway
     root = Path.cwd()
     try:
         settings = load_channel_settings(root)
@@ -1508,7 +1524,7 @@ def run_gateway(
             )
         store = SessionStore(root)
         state_directory = store.directory.parent / 'channels' / channel
-        adapter = FeishuChannelAdapter(config)
+        adapter = sys.modules[__name__].FeishuChannelAdapter(config)
 
         def runtime_factory(identifier: str | None):
             return create_session_runtime(

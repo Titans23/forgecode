@@ -17,8 +17,10 @@ def check_base(archive):
         raise ValueError('Duplicate wheel members')
     if any(name.startswith(('forge_core/', 'forge_core-')) for name in names):
         raise ValueError('ForgeCore must be installed from its own pinned wheel')
-    if any(name.startswith(('extensions/', 'benchmark/analysis/')) or name in {
-            'forge/training.py', 'forge/runtime/model_budget.py', 'forge/engine/http_adapter.py',
+    retired = {'training', 'training.py', 'distillation', 'distillation.py', 'qwen_tool_distillation.py'}
+    if any(name.startswith(('extensions/', 'benchmark/analysis/'))
+           or retired.intersection(PurePosixPath(name).parts) or name in {
+            'forge/runtime/model_budget.py', 'forge/engine/http_adapter.py',
             'forge/sandbox/windows_python_compat.py'} for name in names):
         raise ValueError('Retired development or training code must not be shipped')
     if any({'_sandbox', 'node_modules', 'sandbox_bridge', 'forge_code_native'} & set(PurePosixPath(name).parts)
