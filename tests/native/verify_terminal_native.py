@@ -400,6 +400,29 @@ def test_native_helper_command_git_and_additional_read_scope(tmp_path):
     asyncio.run(run())
 
 
+def test_native_deadline_reclaims_started_command(tmp_path):
+    async def run():
+        async with await HarnessSession.open(settings(tmp_path, 'workspace-write')) as session:
+            native = await prepared_native(session)
+            marker = Path(native.workspace['canonical_path']) / 'heartbeat'
+            script = "const fs=require('fs');setInterval(()=>fs.appendFileSync('heartbeat','x'),50)"
+            deadline = datetime.now(timezone.utc) + timedelta(seconds=4)
+            identity = 'exec-11111111-1111-4111-8111-111111111113'
+            await native.execute(identity, {'mode': 'argv', 'argv': [str(native.runtime.node), '-e', script],
+                'cwd': str(marker.parent), 'environment': {}, 'output_limit_bytes': 1024,
+                'deadline_utc': deadline.isoformat().replace('+00:00', 'Z')})
+            async with asyncio.timeout(15):
+                while (status := await native.status(identity))['state'] == 'running':
+                    await asyncio.sleep(0.05)
+            assert status['state'] == 'indeterminate' and not status['runner_failed'], status
+            assert marker.stat().st_size > 0
+            size = marker.stat().st_size
+            await asyncio.sleep(0.2)
+            assert marker.stat().st_size == size
+        assert session.cleanup['state'] == 'clean'
+    asyncio.run(run())
+
+
 def test_native_cancellation_reconciles_process_tree(tmp_path):
     async def run():
         async with await HarnessSession.open(settings(tmp_path, 'workspace-write')) as session:

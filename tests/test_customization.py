@@ -143,6 +143,23 @@ def activate(ctx, config):
     asyncio.run(run())
 
 
+def test_development_requires_native_before_writing_or_requesting_a_model(tmp_path, monkeypatch):
+    from forge.plugin_cli import app
+    from forge.sandbox import launcher
+    monkeypatch.setattr(launcher, 'ROOT', tmp_path / 'absent')
+    _, _, cases = fixture(tmp_path)
+    path = tmp_path / 'cases.json'
+    path.write_text(json.dumps(cases))
+    candidate = tmp_path / 'uncreated'
+    result = CliRunner().invoke(app, ['develop', 'greet', '--cases', str(path),
+                                      '--directory', str(candidate), '--execute'])
+    assert result.exit_code == 1, result.output
+    report = json.loads(result.stdout)
+    assert report['status'] == 'blocked' and report['sandbox'] == 'workspace-write'
+    assert report['model_api_calls'] == 0 and 'forge-code-native' in report['reason']
+    assert not candidate.exists()
+
+
 def test_development_repairs_real_plugin_in_original_budget(tmp_path):
     import os
     import shlex

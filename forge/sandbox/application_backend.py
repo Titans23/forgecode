@@ -30,7 +30,7 @@ class NativeBackendFactory:
         if self.mode == 'strict':
             raise ContractError('Strict isolation is unavailable in the terminal bundle',kind='SANDBOX_UNAVAILABLE',code=-32010)
         if self.mode in ('read-only','workspace-write'):
-            from forge.sandbox.workspace_backend import require_workspace_policy
+            from forge.sandbox.policy import require_workspace_policy
             require_workspace_policy(policy)
             if self.mode=='read-only' and policy['filesystem']['write_roots']:
                 raise ContractError('Read-only cannot grant writable roots',kind='CAPABILITY_UNSATISFIED',code=-32010)

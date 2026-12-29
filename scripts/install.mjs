@@ -30,6 +30,7 @@ try {
   const report = JSON.parse(readFileSync(join(root, 'dist/npm-package-report.json'), 'utf8'));
   if (report.status !== 'pass') throw new Error('ForgeCode build did not pass.');
   verifyFile(report.archive, report.sha256);
+  verifyFile(join(root, 'dist', report.native.wheel), report.native.sha256);
   console.error('Installing the built ForgeCode package...');
   run(process.execPath, [npm, 'install', '--global', '--foreground-scripts', report.archive], options);
   console.error('ForgeCode installed. Run forge in your target project directory.');

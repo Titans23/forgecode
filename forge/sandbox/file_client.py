@@ -8,7 +8,9 @@ import sys
 from uuid import uuid4
 
 from forge.protocol import ContractError, MAX_FRAME_BYTES, canonical_hash, strict_loads, validate
-from forge.sandbox.launcher import ROOT
+
+
+WORKER_ROOT = Path(__file__).resolve().parents[2]
 
 
 def worker_argv():
@@ -160,7 +162,7 @@ class FileWorkerClient:
                 ready_deadline = min(ready_deadline, deadline)
             admission['submitted'] = input_path is not None  # A file-backed service inherits its request at spawn.
             try:
-                owner = await LocalProcessOwner.start(worker_argv(), cwd=str(ROOT),
+                owner = await LocalProcessOwner.start(worker_argv(), cwd=str(WORKER_ROOT),
                     environment=environment, output=True, capture_stderr=input_path is None,
                     output_path=output_path, input_path=input_path,
                     ready_deadline=ready_deadline)

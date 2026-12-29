@@ -25,7 +25,7 @@ def test_changed_experiment_budget_invalidates_source_evidence_but_private_notes
     assert source_fingerprint(root)!=before
 
 
-@pytest.mark.parametrize('relative', ['core-artifact.lock', 'packaging/npm/bin/forge.mjs', 'packaging/npm/lib/tools.json', 'scripts/package_cli.py'])
+@pytest.mark.parametrize('relative', ['core-artifact.lock', 'setup.py', 'packaging/npm/bin/forge.mjs', 'packaging/npm/lib/tools.json', 'scripts/package_cli.py'])
 def test_changed_npm_installer_invalidates_source_evidence(tmp_path, relative):
     from scripts.evidence_gate import source_fingerprint
     subprocess.run(['git', 'init', '--quiet', str(tmp_path)], check=True, capture_output=True)

@@ -19,7 +19,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from forge.core_artifact import application_lock, read_wheel, validate_bytes, verify_project_lock
 from scripts.materialize_core import materialize
-from scripts.check_wheel import check as check_wheel
+from forge.sandbox.assets import MANIFEST, VERSION, host_target, native_filename
+from scripts.build_bridge import native_wheel, archive_symbols
+from scripts.check_wheel import check as check_wheel, check_base, check_native
 from scripts.evidence_gate import inventory_fingerprint, source_fingerprint
 
 
@@ -67,13 +69,15 @@ def check_archive(archive, wheel_name):
                 raise ValueError('Private or development files leaked into the npm archive.')
         lock = verify_project_lock(ROOT)
         assets = 'package/assets/'
-        expected = {assets + wheel_name, assets + lock['filename']}
+        native = native_filename()
+        expected = {assets + wheel_name, assets + lock['filename'], assets + native}
         required = expected | {'package/lib/runtime.mjs', 'package/lib/tools.json','package/bin/forge.mjs', 'package/lib/install.mjs', 'package/assets/runtime.json',
                     'package/assets/constraints.txt', 'package/assets/' + wheel_name,
                     'package/LICENSE', 'package/THIRD_PARTY_NOTICES.md',
                     'package/licenses/pi.txt', 'package/licenses/deepseek-harness.txt'}
         if (len(names) != len(set(names)) or any(not entry.isfile() for entry in package_archive)
                 or {name for name in names if name.endswith('.whl')} != expected
+                or set(names) - required - {'package/README.md', 'package/package.json'}
                 or not required.issubset(names)):
             raise ValueError('npm archive is incomplete.')
         def read(name):
@@ -81,14 +85,20 @@ def check_archive(archive, wheel_name):
 
         manifest = json.loads(read(assets + 'runtime.json'))
         sdk, core = read(assets + wheel_name), read(assets + lock['filename'])
+        component = read(assets + native)
         constraints = read(assets + 'constraints.txt')
         if (manifest.get('wheel') != {'file': wheel_name, 'sha256': sha256(sdk).hexdigest()}
                 or manifest.get('core') != {'file': lock['filename'], 'sha256': sha256(core).hexdigest()}
+                or manifest.get('native') != {'file': native, 'sha256': sha256(component).hexdigest(),
+                                              'version': VERSION, 'target': host_target()}
                 or manifest.get('constraints_sha256') != sha256(constraints).hexdigest()
                 or manifest.get('tools_sha256') != sha256(read('package/lib/tools.json')).hexdigest()):
             raise ValueError('npm asset digest mismatch')
         validate_bytes(core, lock)
+        with ZipFile(BytesIO(component)) as payload:
+            check_native(payload, native)
         with ZipFile(BytesIO(sdk)) as wheel:
+            check_base(wheel)
             if application_lock(wheel, filename=wheel_name) != lock:
                 raise ValueError('npm application requires a different Core build')
         lines = constraints.decode('utf-8').splitlines()
@@ -114,24 +124,27 @@ def build(output):
     npm_cli = os.environ.get('npm_execpath') or (npm.parent / 'node_modules/npm/bin/npm-cli.js' if sys.platform == 'win32' else npm)
     npm_command = [node, str(npm_cli)]
     run_logged([*npm_command, 'ci', '--ignore-scripts'], ROOT, log)
-    run_logged([sys.executable, str(ROOT / 'scripts/build_bridge.py'), '--bundle-python',
-                '--symbols', str(output / 'private')], ROOT, log)
-    native = ROOT / 'forge/_sandbox/node_modules/@koromix/koffi-win32-x64/win32_x64/koffi.node'
-    if sys.platform == 'win32' and not native.is_file():
-        raise ValueError('Windows archive is missing the locked Windows x64 Koffi asset.')
+    run_logged([sys.executable, str(ROOT / 'scripts/build_bridge.py')], ROOT, log)
     prepared_source = build_fingerprint()
     version = tomllib.loads((ROOT / 'pyproject.toml').read_text(encoding='utf-8'))['project']['version']
     with tempfile.TemporaryDirectory(prefix='forge-npm-', dir=output) as temporary:
         stage = Path(temporary)
         if not stage.resolve().is_relative_to(output):
             raise ValueError('Package staging exceeds the selected output directory.')
-        # Match the SDK installer: an incremental build/lib may retain removed
-        # helpers, so every delivery builds in its own newly owned staging tree.
-        run_logged([uv, 'build', '--wheel', '--out-dir', str(stage / 'wheel'),
-                    '--config-setting=--global-option=build',
-                    '--config-setting=--global-option=--build-base=' + str(stage / 'build')], ROOT, log)
+        run_logged([uv, 'build', '--wheel', '--out-dir', str(stage / 'wheel')], ROOT, log)
         wheel, = (stage / 'wheel').glob('*.whl')
         wheel_report = check_wheel(wheel)
+        native = native_wheel(json.loads((ROOT / MANIFEST).read_bytes()), stage)
+        native_report = check_wheel(native)
+        archive_symbols(stage, json.loads((ROOT / 'package-lock.json').read_bytes()))
+        symbols = stage / 'node-pty-symbols.zip'
+        symbols_hash = digest(symbols)
+        private = output / 'private' / f'node-pty-{symbols_hash}.zip'
+        private.parent.mkdir(exist_ok=True)
+        if not private.exists():
+            symbols.rename(private)
+        if digest(private) != symbols_hash:
+            raise ValueError('Private debug archive changed')
         with ZipFile(wheel) as archive:
             if application_lock(archive, filename=wheel.name) != lock:
                 raise ValueError('Application wheel has a different Core lock')
@@ -148,23 +161,39 @@ def build(output):
         assets = package / 'assets'
         assets.mkdir()
         shutil.copyfile(wheel, assets / wheel.name)
+        shutil.copyfile(native, assets / native.name)
         (assets / candidate.name).write_bytes(read_wheel(candidate, lock))
         constraints = assets / 'constraints.txt'
         export_terminal_constraints(uv, constraints)
         runtime = {'python_version': (ROOT / '.python-version').read_text(encoding='utf-8').strip(),
                    'wheel': {'file': wheel.name, 'sha256': digest(wheel)},
+                   'native': {'file': native.name, 'sha256': native_report['sha256'],
+                              'version': VERSION, 'target': host_target()},
                    'core': {'file': candidate.name, 'sha256': lock['sha256']},
                    'constraints_sha256': digest(constraints), 'tools_sha256': digest(package / 'lib/tools.json')}
         (assets / 'runtime.json').write_text(json.dumps(runtime, indent=2) + '\n', encoding='utf-8')
-        packed = subprocess.run([*npm_command, 'pack', '--json', '--pack-destination', str(output)],
+        packed = subprocess.run([*npm_command, 'pack', '--json', '--pack-destination', str(stage)],
                                 cwd=package, check=True, capture_output=True, text=True, encoding='utf-8')
-        archive = output / json.loads(packed.stdout)[0]['filename']
-    files = check_archive(archive, wheel_report['wheel'])
+        packed_file = stage / json.loads(packed.stdout)[0]['filename']
+        files = check_archive(packed_file, wheel_report['wheel'])
+        # Keep a separately installable, versioned component for offline recovery.
+        component = output / native.name
+        if not component.exists():
+            native.rename(component)
+        if digest(component) != native_report['sha256']:
+            raise ValueError('Native wheel already exists with different bytes')
+        archive = output / packed_file.name
+        if archive.exists():
+            archive = output / f'{packed_file.stem}-{digest(packed_file)}.tgz'
+        if not archive.exists():
+            packed_file.rename(archive)
+        elif digest(archive) != digest(packed_file):
+            raise ValueError('Existing npm archive digest differs')
     if build_fingerprint() != prepared_source:
         raise ValueError('Source changed during package creation; rebuild the archive.')
     return {'status': 'pass', 'scope': 'npm-archive', 'archive': str(archive), 'sha256': digest(archive),
             'source_inventory_hash': prepared_source,
-            'symbols_sha256': digest(output / 'private/node-pty-symbols.zip'),
+            'symbols_sha256': symbols_hash, 'native': native_report,
             'platforms': ['win32-x64'] if sys.platform == 'win32' else ['ubuntu-22.04-x64', 'ubuntu-24.04-x64'],
             'wheel': wheel_report, 'core': lock, 'files': files, 'published': False}
 

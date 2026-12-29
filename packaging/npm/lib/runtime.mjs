@@ -40,7 +40,8 @@ export function runtimeEnvironment(directories, source = process.env) {
 }
 
 export function runtimeIdentity(manifest) {
-  return createHash('sha256').update(JSON.stringify([manifest.wheel.sha256, manifest.core.sha256, manifest.constraints_sha256,
+  return createHash('sha256').update(JSON.stringify([manifest.wheel.sha256, manifest.core.sha256,
+    manifest.native.file, manifest.native.version, manifest.native.target, manifest.native.sha256, manifest.constraints_sha256,
     manifest.tools_sha256, manifest.python_version])).digest('hex').slice(0, 16);
 }
 
@@ -94,13 +95,18 @@ export async function prepareRuntime(root = packageRoot) {
   const manifest = JSON.parse(readFileSync(join(root, 'assets/runtime.json'), 'utf8'));
   const verifiedWheel = (entry, pattern) => {
     if (!entry || !pattern.test(entry.file) || !/^[0-9a-f]{64}$/.test(entry.sha256))
-      throw new Error('Both ForgeCode and Core wheel identities are required.');
+      throw new Error('ForgeCode, Core and native wheel identities are required.');
     const file = join(root, 'assets', entry.file);
     verifyFile(file, entry.sha256);
     return file;
   };
   const wheel = verifiedWheel(manifest.wheel, /^forge_code-[\w.]+-py3-none-any\.whl$/);
   const core = verifiedWheel(manifest.core, /^forge_core-[\w.]+-py3-none-any\.whl$/);
+  const native = verifiedWheel(manifest.native, /^forge_code_native-[\w.]+-py3-none-(win_amd64|linux_x86_64)\.whl$/);
+  const tag = platform === 'win32-x64' ? 'win_amd64' : 'linux_x86_64';
+  if (manifest.native.target !== platform || !/^[\w.]+$/.test(manifest.native.version)
+      || manifest.native.file !== `forge_code_native-${manifest.native.version}-py3-none-${tag}.whl`)
+    throw new Error('Native sandbox version or platform mismatch.');
   const constraints = join(root, 'assets/constraints.txt');
   verifyFile(constraints, manifest.constraints_sha256);
   verifyFile(join(root, 'lib/tools.json'), manifest.tools_sha256);
@@ -128,7 +134,7 @@ export async function prepareRuntime(root = packageRoot) {
   const venv = join(cache, 'python');
   if (!resolve(venv).startsWith(resolve(cache) + sep)) throw new Error('Python environment exceeds its private cache.');
   run(tools.uv, ['venv', '--clear', '--managed-python', '--python', manifest.python_version, venv], { env: environment });
-  run(tools.uv, ['pip', 'install', '--python', python, '--constraints', constraints, `${wheel}[terminal]`, core], { env: environment });
+  run(tools.uv, ['pip', 'install', '--python', python, '--constraints', constraints, `${wheel}[terminal]`, core, native], { env: environment });
   run(python, ['-I', '-c', 'from forge.sandbox.launcher import verify_code_inventory; verify_code_inventory()'], { env: environment });
   if (process.platform === 'linux' && !existsSync('/usr/bin/bwrap'))
     console.error('Ubuntu native sandbox prerequisite missing: bubblewrap. Install it with your system package manager before running tasks.');

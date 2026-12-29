@@ -10,33 +10,24 @@ from uuid import uuid4
 
 from forge.protocol import ContractError, canonical_hash, validate
 from forge.sandbox.capabilities import CapabilityReport, FEATURES
-from forge.sandbox.launcher import ROOT, verify_runtime
+from forge.sandbox.launcher import verify_runtime
 from forge.sandbox.path_policy import inspect_path
-from forge.sandbox.policy import compile_policy
+from forge.sandbox.policy import compile_policy, require_workspace_policy
 from forge.storage_paths import private_storage_path
-
-
-def require_workspace_policy(policy):
-    validate('sandbox-policy', policy)
-    if (policy['filesystem']['read_mode'] != 'host_default' or policy['network']['mode'] != 'inherit'
-            or policy['network']['allowed_domains'] or policy['network']['dns_isolation_required']
-            or any(policy['limits'][key] and policy['limits'][key]['enforcement'] == 'hard_required'
-                   for key in ('memory_bytes', 'disk_bytes', 'pids'))):
-        raise ContractError('Workspace-write cannot satisfy requested read/network/hard-resource isolation',
-                            kind='CAPABILITY_UNSATISFIED', code=-32010)
 
 
 class WorkspaceWriteBackend:
     mode = 'workspace-write'
 
-    def __init__(self, workspace, owner, control_root, *, trusted_root=ROOT, mode='workspace-write', diagnostic_root=None):
+    def __init__(self, workspace, owner, control_root, *, trusted_root=None, mode='workspace-write', diagnostic_root=None):
         if mode not in ('read-only', 'workspace-write'):
             raise ValueError('Invalid native mode')
         self.mode = mode
         validate('cleanup-report', {'owner': owner, 'state': 'unknown', 'remaining_processes': 0,
                                    'diagnostic_refs': [], 'completed_at_utc': None})
         self.workspace, self.owner = dict(workspace), dict(owner)
-        self.control_root, self.trusted_root = Path(control_root).absolute(), Path(trusted_root)
+        self.control_root = Path(control_root).absolute()
+        self.trusted_root = Path(trusted_root) if trusted_root is not None else None
         self.diagnostic_root = Path(diagnostic_root).absolute() if diagnostic_root is not None else None
         self.outputs = asyncio.Queue(maxsize=8)
         self._prepared = None

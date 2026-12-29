@@ -1,1 +1,1 @@
-graft forge/_sandbox
+prune forge/_sandbox

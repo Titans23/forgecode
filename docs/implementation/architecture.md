@@ -21,7 +21,7 @@ coding 的 `features` 可选择 tasks、repository、skills、hooks、mcp、chec
 普通 CLI/SDK 会话的 `verify` 只接收命令、工作目录、stdin、超时和单次授权参数，记录退出码、输出、耗时及执行时的工作区状态，不要求 JSON 报告、检查 ID 或需求绑定，也不分析检查程序是否足以证明任务完成。`AgentDefinition(completion="strict")` 或显式 TaskPolicy 才装配完整验收接口；两种模式复用同一命令执行与授权路径。既有低层 `VerifyTool` / `create_default_registry` 的默认接口为兼容调用方保持不变，可用 `strict=False` / `strict_verification=False` 选择简化接口。
 
 开发版通过 `core-artifact.lock` 固定独立仓库 ForgeCore 的提交、版本和 wheel 摘要，uv 使用已核验的相对路径制品。
-消费方对照构建清单、项目依赖和 uv 锁。应用 wheel 内只声明 Core 精确版本并附带受审锁。npm 归档携带两份 wheel，缓存身份包含两份摘要，每次命中前复核字节。Harbor 冻结和上传阶段仅复制锁指定的单份 Core，锁和制品均计入快照指纹。旧单包快照沿用原安装逻辑。
+消费方对照构建清单、项目依赖和 uv 锁。应用 wheel 内只声明 Core 精确版本并附带受审锁。Python 基础 wheel 通过独立临时目录构建，排除旧 `forge/_sandbox`。npm 完整归档另带平台专用的 `forge-code-native` wheel，缓存身份绑定三个制品、平台、Python、工具和约束，每次命中前复核归档内的制品。Harbor 冻结和上传阶段仅复制锁指定的单份 Core，锁和制品均计入快照指纹。旧单包快照沿用原安装逻辑。
 `forge_core` 定义消息、工具与流事件类型、观测上下文、严格 JSON、事件校验、用量计价和脱敏。旧模块显式重导出同一对象。
 事件目录与其引用的 schema 由 Core 维护，`scripts/check_contracts.py` 从安装包投影到应用及 TypeScript 契约。
 ForgeCore 负责 Journal v2 的读写、分支、追加锁、故障恢复和输入队列。共享组件还包括工具目录、授权规则、可信插件生命周期、模型流观察、上下文压缩、只读轨迹导出及唯一的回合循环。ForgeCode 负责宿主配置、编程任务、文件检查点、模型供应商、权限审批、仓库证据、调试采集、RPC、数据库和网络发送。插件回调在宿主进程内执行，工具的验证资格由受信任的注册信息决定。模型、CLI、coding、MCP、观测、渠道、验收和 benchmark 依赖按 extra 安装。Docker 不参与日常 SDK/CLI 安装和运行。
@@ -124,6 +124,8 @@ Hooks 保留匹配规则、JSON 协议和有界输出，外部进程由 LocalPro
 权限预设同时描述执行模式和审批。普通 coding 默认宿主执行；受限模式使用所选提供方，失败不回退。切换只在空闲时准备新资源，确认旧资源清理并持久化一条组合事件后发布状态。受管子任务继承父权限，不能换更宽的提供方。
 
 内置提供方复用 DSH sandbox-local/subprocess-local 0.2.1-alpha.1。文件 helper 做可信路径策略，命令/Git/verify 按需启动原生 runner；不在 CLI 启动时遍历所有目录或修改 ACL。Windows 原生 workspace-write 仍需要 WRITE_OWNER 和 DSH 的 ACL/完整性标签授权；Linux runner 由 DSH 选择。完整读取、网络和硬资源隔离仍未完成，strict 强隔离准入保持拒绝。
+
+宿主进程和受限文件操作共享 Python 文件客户端。内置受限提供方仅在进程工具、Git 或显式预检时加载原生启动器。安装版从同一环境的 `forge_code_native/` 读取资源，按应用固定的版本、协议和清单摘要校验，不搜索工作区。源码开发版使用编译后的本地桥。更新原生版本时须分别核验两个平台的清单并更新 `forge/sandbox/assets.py` 的摘要。
 
 桥清单 v2 限定 x64 宿主、依赖锁和逐文件摘要。构建只选当前平台的原生文件，保留动态加载入口、协议、许可、声明及源映射。`node-pty` 的 PDB 独立存入构建输出的 `private/`，按二进制摘要和调试标识查找，不进入 npm 包。
 

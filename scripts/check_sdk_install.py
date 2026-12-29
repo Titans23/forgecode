@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT))
 from forge.core_artifact import application_lock, read_wheel, verify_project_lock
 from scripts.check_architecture import optional_domain
 from scripts.materialize_core import materialize
+from scripts.check_wheel import check as check_wheel
 
 
 def main():
@@ -49,10 +50,9 @@ def main():
         wheel = wheels / args.app_wheel.name
         shutil.copyfile(args.app_wheel, wheel)
     else:
-        run([uv, 'build', '--wheel', '--out-dir', wheels,
-             '--config-setting=--global-option=build',
-             '--config-setting=--global-option=--build-base=' + str(output / 'build')], cwd=ROOT)
+        run([uv, 'build', '--wheel', '--out-dir', wheels], cwd=ROOT)
         wheel, = wheels.glob('*.whl')
+    check_wheel(wheel)
     with ZipFile(wheel) as archive:
         if application_lock(archive, filename=wheel.name) != lock:
             raise ValueError('Application wheel has a different Core lock')

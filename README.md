@@ -27,7 +27,9 @@ python -I -B -S scripts/materialize_core.py --ensure
 uv sync --locked --no-dev --extra anthropic
 ```
 
-本地 npm 包携带应用和 Core 两份 wheel。启动器核验两份摘要后才会复用缓存。维护者可按[交付演练](docs/install/terminal-quickstart.md#开发与验证)验证安装、插件导出和离线评测装配。
+在 `main` 使用纯 Python 终端时，核验 Core 后运行 `uv sync --locked --no-dev --extra terminal` 和 `uv run --no-sync forge --version`。宿主命令和按权限检查的文件操作无需 Node。受限命令需要原生组件，缺失时拒绝执行。详见[安装与升级](docs/install/terminal-quickstart.md#安装与升级)。
+
+开发版 npm 完整包携带应用、Core 和当前平台的原生组件。启动器复用缓存前核验三份 wheel、工具清单及依赖约束。维护者可按[交付演练](docs/install/terminal-quickstart.md#开发与验证)验证安装、插件导出和离线评测装配。
 
 基础 SDK 不要求工作区、Node、CLI、YAML 或模型 SDK。可选依赖：`anthropic`、`openai`、`gemini`、`cli`、`coding`、`mcp`、`validation`、`observability`、`channels`、`evaluation`；`terminal` 包含默认 coding CLI 所需依赖。
 

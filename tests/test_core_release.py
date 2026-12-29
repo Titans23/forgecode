@@ -28,6 +28,9 @@ def test_private_inputs_are_not_inherited(tmp_path, monkeypatch):
     monkeypatch.setattr(release.subprocess, 'check_output', lambda *a, **kw: str(tmp_path))
     env = release.isolated_environment(tmp_path, tmp_path)
     assert 'not-inherited' not in env.values()
+    assert Path(env['LOCALAPPDATA']).is_dir()
+    if sys.platform == 'win32':
+        assert Path(env['LOCALAPPDATA']) == tmp_path / 'AppData/Local'
     assert env['UV_OFFLINE'] == env['UV_NO_INDEX'] == '1'
     assert env['npm_config_offline'] == 'true'
     (tmp_path / runtime_lock()['filename']).touch()
@@ -40,5 +43,5 @@ def test_export_has_only_reviewed_wheel_and_build_inputs(tmp_path):
     wheel = release.build_source(root, runtime_lock())
     assert list(root.rglob('*.whl')) == [wheel]
     assert not any((root / name).exists() for name in ('.git', '.venv', 'node_modules', 'forge/_sandbox', '.env'))
-    for name in ('scripts/check_sdk_install.py', 'scripts/build_bridge.py', 'packaging/npm/lib/runtime.mjs'):
+    for name in ('setup.py', 'scripts/check_sdk_install.py', 'scripts/build_bridge.py', 'packaging/npm/lib/runtime.mjs'):
         assert (root / name).is_file()

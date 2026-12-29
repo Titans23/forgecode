@@ -1,19 +1,21 @@
 """Build and inventory the fixed Bridge dependency closure. --check never rewrites manifests."""
 import argparse
+from base64 import urlsafe_b64encode
 from hashlib import sha256
 import json
 from pathlib import Path
 import shutil
 import subprocess
 import sys
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 sys.path.insert(0, str(ROOT))
-from forge.sandbox.assets import PTY, SCHEMA, host_target, validate_inventory
+from forge.sandbox.assets import (MANIFEST, PROTOCOL, PTY, SCHEMA, TAGS, VERSION,
+                                  host_target, native_filename, packaged_inventory, validate_inventory)
 
 
 def digest(path):
@@ -96,7 +98,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true')
     parser.add_argument('--no-build', action='store_true')
-    parser.add_argument('--bundle-python', action='store_true', help='Include verified sandbox assets in a Python wheel')
+    parser.add_argument('--native-wheel', type=Path, help='Build the optional platform wheel in this directory')
     parser.add_argument('--symbols', type=Path, help='Separate private symbol archive directory')
     args = parser.parse_args()
     target = host_target()
@@ -134,43 +136,53 @@ def main():
             raise ValueError('Bridge runtime inventory differs from the actual compiled/dependency bytes')
     else:
         manifest.write_bytes(encoded)
-    if args.bundle_python:
-        bundle_python(inventory)
+    if args.native_wheel:
+        native_wheel(inventory, args.native_wheel)
     print(json.dumps({'status': 'pass', 'scope': 'bridge-runtime-inventory', 'files': len(files), 'check': args.check}))
 
 
-def bundle_python(inventory):
-    """A wheel carries the same verified closure, with a fixed workspace-package alias."""
-    destination = ROOT / 'forge' / '_sandbox'
-    destination.mkdir(parents=True, exist_ok=True)
-    if destination.resolve() != destination:
-        raise ValueError('Generated sandbox bundle must not redirect to another directory')
-    files = {}
-    for entry in inventory['files']:
-        source = ROOT / entry['path']
-        target = destination / entry['path']
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(source, target)
-        files[entry['path']] = digest(target)
-    for name, content in {
-        'node_modules/@forgecode/contracts/package.json': '{"type":"module","exports":"./index.js"}\n',
-        'node_modules/@forgecode/contracts/index.js': 'export * from "../../../packages/contracts/dist/index.js";\n',
-    }.items():
-        target = destination / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding='utf-8')
-        files[name] = digest(target)
-    shutil.copyfile(ROOT / 'package-lock.json', destination / 'package-lock.json')
-    manifest = destination / 'sandbox_bridge/runtime-manifest.json'
-    manifest.write_text(json.dumps({**inventory, 'files': [
-        {'path': path, 'sha256': value} for path, value in sorted(files.items())]}, indent=2) + '\n', encoding='utf-8')
-    expected = set(files) | {'package-lock.json', 'sandbox_bridge/runtime-manifest.json'}
-    for path in destination.rglob('*'):
-        if not path.resolve().is_relative_to(destination):
-            raise ValueError('Generated sandbox asset redirects outside its owned bundle')
-        if path.is_file() and path.relative_to(destination).as_posix() not in expected:
-            path.unlink()
-    print(json.dumps({'scope': 'python-sandbox-bundle', 'files': len(files)}))
+def native_wheel(inventory, output):
+    """Build a resource-only wheel without staging anything in the Python tree."""
+    target = host_target()
+    output.mkdir(parents=True, exist_ok=True)
+    destination = output / native_filename()
+    dist = f'forge_code_native-{VERSION}.dist-info/'
+    tag = f'py3-none-{TAGS[target]}'
+    records = []
+    files = {item['path']: item['sha256'] for item in inventory['files']}
+    aliases = {
+        'node_modules/@forgecode/contracts/package.json': b'{"type":"module","exports":"./index.js"}\n',
+        'node_modules/@forgecode/contracts/index.js': b'export * from "../../../packages/contracts/dist/index.js";\n',
+    }
+    files.update({name: sha256(data).hexdigest() for name, data in aliases.items()})
+    manifest = {**inventory, 'component_version': VERSION, 'protocol': PROTOCOL,
+                'files': [{'path': path, 'sha256': value} for path, value in sorted(files.items())]}
+    raw = (json.dumps(manifest, indent=2, sort_keys=True) + '\n').encode()
+    packaged_inventory(raw)
+    with ZipFile(destination, 'x') as archive:
+        def write(name, data):
+            # Fixed timestamps, platform and permissions make the wheel reproducible.
+            info = ZipInfo(name)
+            info.create_system = 3
+            info.external_attr = (0o100755 if name.endswith('/landlock-run') else 0o100644) << 16
+            archive.writestr(info, data, compress_type=ZIP_DEFLATED)
+            digest = urlsafe_b64encode(sha256(data).digest()).decode().rstrip('=')
+            records.append(f'{name},sha256={digest},{len(data)}\n')
+
+        for name, expected in sorted({**files, 'package-lock.json': inventory['package_lock_sha256']}.items()):
+            data = aliases[name] if name in aliases else (ROOT / name).read_bytes()
+            if sha256(data).hexdigest() != expected:
+                raise ValueError('Sandbox asset changed while packaging: ' + name)
+            write('forge_code_native/' + name, data)
+        write('forge_code_native/' + MANIFEST, raw)
+        write(dist + 'METADATA', (f'Metadata-Version: 2.1\nName: forge-code-native\nVersion: {VERSION}\n'
+                                  'Requires-Python: >=3.12\n\n').encode())
+        write(dist + 'WHEEL', ('Wheel-Version: 1.0\nGenerator: forge-code\nRoot-Is-Purelib: false\n'
+                               f'Tag: {tag}\n').encode())
+        for name in ('LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses/pi.txt', 'licenses/deepseek-harness.txt'):
+            write(dist + 'licenses/' + name, (ROOT / name).read_bytes())
+        write(dist + 'RECORD', (''.join(records) + dist + 'RECORD,,\n').encode())
+    return destination
 
 
 if __name__ == '__main__':

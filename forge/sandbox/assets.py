@@ -1,9 +1,20 @@
 """Shared, dependency-free validation for the native bridge and packaged assets."""
+from hashlib import sha256
 import json
 import platform
 import sys
 
 SCHEMA = 'forge.bridge.runtime.v2'
+# The reviewed packaged inventory binds every byte, including both workspace
+# aliases. Update it with the component version after a two-platform rebuild.
+VERSION = '0.1.0.dev1'
+PROTOCOL = 'forge.dsh.jsonl.v1'
+TAGS = {'win32-x64': 'win_amd64', 'linux-x64': 'linux_x86_64'}
+MANIFEST_SHA256 = {
+    'win32-x64': '53d6c40bdd056b80def499fbe002f353bcac35a050356d230317e8f9e0090ecf',
+    'linux-x64': '0ab3a8160d930f5f7e92e531f6daa79b9b1e5ef1791bf444aa7fab8ca8b1cda9',
+}
+MANIFEST = 'sandbox_bridge/runtime-manifest.json'
 PTY = 'node_modules/node-pty/prebuilds/'
 BINARIES = {
     'win32-x64': (
@@ -27,6 +38,25 @@ def host_target():
     if target not in BINARIES or platform.machine().lower() not in {'amd64', 'x86_64'} or sys.maxsize < 2**32:
         raise ValueError('Unsupported native sandbox platform or architecture')
     return target
+
+
+def native_filename():
+    return f'forge_code_native-{VERSION}-py3-none-{TAGS[host_target()]}.whl'
+
+
+def packaged_inventory(raw):
+    target = host_target()
+    inventory = json.loads(raw)
+    if not isinstance(inventory, dict) or inventory.get('component_version') != VERSION:
+        raise ValueError('Native sandbox component version mismatch: expected ' + VERSION)
+    if inventory.get('target') != target:
+        raise ValueError('Native sandbox platform mismatch: expected ' + target)
+    if inventory.get('protocol') != PROTOCOL:
+        raise ValueError('Native sandbox protocol mismatch')
+    digest = sha256(raw).hexdigest()
+    if digest != MANIFEST_SHA256[target]:
+        raise ValueError('Native sandbox inventory integrity mismatch: ' + digest)
+    return inventory
 
 
 def check_binary(name, data, target):

@@ -21,9 +21,19 @@ forge --version
 npm install -g ./titans23-forgecode-1.0.0.tgz
 ```
 
-以上安装包对应已发布的源码标签。当前开发版将 ForgeCore 独立锁定。先按[开发与验证](#开发与验证)准备可信制品，
-再运行 `uv sync --locked --no-dev --extra anthropic`。使用已构建的开发版时，先核验 Core，
-再将它与应用一起安装，例如 `uv tool install --with .core-dist/forge_core-0.1.0.dev19-py3-none-any.whl 'dist/forge_code-1.0.0-py3-none-any.whl[terminal]'`。
+以上安装包对应源码标签。开发版 `main` 的 npm 完整安装仍使用 `npm run setup`。仅使用 Python SDK 或宿主终端时，无需准备 Node，在仓库目录执行以下命令。
+
+```sh
+python -I -B -S scripts/materialize_core.py --ensure
+uv sync --locked --no-dev --extra terminal
+uv run --no-sync forge --version
+```
+
+仅安装基础 SDK 时去掉 `--extra terminal`。要从 wheel 安装独立的宿主 CLI，可运行 `uv build --wheel`，再执行 `uv tool install --with .core-dist/forge_core-0.1.0.dev19-py3-none-any.whl 'dist/forge_code-1.0.0-py3-none-any.whl[terminal]'`。基础 wheel 不含 Node 资源。
+
+受限文件工具仍检查路径和写入范围。内置提供方运行受限命令、Git 和 `verify` 时需要 Node 22.13+ 和匹配的 `forge-code-native`。缺少组件或校验失败时命令不会启动。可用 `forge sandbox --system` 查看 `runtime`，该诊断不会授予目录权限。
+
+维护者可运行 `uv run --no-sync python scripts/package_cli.py --output-dir dist` 生成完整 npm 包及独立原生 wheel。对照可信构建的 `npm-package-report.json` 核验 `native.sha256`，在安装了基础 wheel 的同一虚拟环境执行 `uv pip install <本平台原生wheel路径>`。源码开发环境按[开发与验证](#开发与验证)编译桥。保留上一版完整 npm 包以便回退，勿混装不同版本的组件。调试符号保存在构建输出的 `private/`，不随安装包分发。
 
 | Extra | 用途 |
 |---|---|
@@ -160,7 +170,7 @@ forge plugin develop "开发一个问候工具" --directory ./greeter --cases ./
 forge plugin develop "开发一个问候工具" --directory ./greeter --cases ./acceptance.json --execute
 ```
 
-不带 `--execute` 只生成计划/骨架。执行默认使用严格 coding 与 workspace-write，验收预期由控制器持有；完成后不自动启用。接口检查、独立业务结果与模型表现分别记录，不能把插件检查当作恶意代码隔离认证。
+不带 `--execute` 只生成计划/骨架。执行默认使用严格 coding 与 workspace-write，创建候选文件和调用模型前会检查原生组件。验收预期由控制器持有，完成后不自动启用。接口检查、独立业务结果与模型表现分别记录，不能把插件检查当作恶意代码隔离认证。
 
 交付 Agent 时，`--sdk-wheel` 指向与验收源码匹配的 ForgeCode wheel。将锁定的 Core wheel 放在它旁边，
 或在源码环境使用已核验的 `.core-dist/`。导出清单记录两份源码摘要和两份制品摘要。

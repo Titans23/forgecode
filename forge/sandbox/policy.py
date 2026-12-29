@@ -83,3 +83,13 @@ def compile_policy(policy, workspace, *, control_roots=(), temporary_roots=(), a
     paths = PathPolicy(root, filesystem['read_mode'], tuple(map(Path, filesystem['read_roots'])),
                        tuple(map(Path, filesystem['write_roots'])), tuple(map(Path, filesystem['protected_paths'])), mode)
     return PolicySnapshot(json.dumps(value, ensure_ascii=False, sort_keys=True), canonical_hash(value), paths)
+
+
+def require_workspace_policy(policy):
+    validate('sandbox-policy', policy)
+    if (policy['filesystem']['read_mode'] != 'host_default' or policy['network']['mode'] != 'inherit'
+            or policy['network']['allowed_domains'] or policy['network']['dns_isolation_required']
+            or any(policy['limits'][key] and policy['limits'][key]['enforcement'] == 'hard_required'
+                   for key in ('memory_bytes', 'disk_bytes', 'pids'))):
+        raise ContractError('Workspace-write cannot satisfy requested read/network/hard-resource isolation',
+                            kind='CAPABILITY_UNSATISFIED', code=-32010)

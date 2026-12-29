@@ -19,17 +19,15 @@ def main():
     p=argparse.ArgumentParser();p.add_argument('--layer',choices=('portable','native','packaged'),default='portable');a=p.parse_args()
     if a.layer!='portable' and not trusted_native_dispatch(os.environ):
         print(json.dumps({'status':'blocked','reason':'Native/packaged CI requires trusted main manual dispatch; no privileged operations started'}));return 2
-    subprocess.run([sys.executable,str(ROOT/'scripts/build_bridge.py')],cwd=ROOT,check=True)
-    if a.layer=='portable':suites=['contracts','quality','unit','portable']
-    elif a.layer=='native':suites=['terminal-native']
-    else:
-        subprocess.run([sys.executable,str(ROOT/'scripts/build_bridge.py'),'--bundle-python'],cwd=ROOT,check=True)
-        subprocess.run(['uv','build','--wheel','--out-dir',str(ROOT/'.local/terminal/wheels')],cwd=ROOT,check=True)
-        wheels=list((ROOT/'.local/terminal/wheels').glob('*.whl'))
-        if len(wheels)!=1:raise ValueError('Expected exactly one built terminal wheel')
-        subprocess.run([sys.executable,str(ROOT/'scripts/check_wheel.py'),str(wheels[0]),
-            '--output',str(ROOT/'.local/ci/wheel.json')],cwd=ROOT,check=True)
+    if a.layer=='packaged':
+        from scripts.package_cli import build
+        result = build(ROOT / '.local/terminal')
+        output = ROOT / '.local/ci/wheel.json'
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
         return 0
+    subprocess.run([sys.executable,str(ROOT/'scripts/build_bridge.py')],cwd=ROOT,check=True)
+    suites=['contracts','quality','unit','portable'] if a.layer=='portable' else ['terminal-native']
     records=[];output=ROOT/'.local/ci'/('run-'+a.layer+'.json');output.parent.mkdir(parents=True,exist_ok=True)
     prepared_source_hash = source_fingerprint(ROOT)
     for suite in suites:

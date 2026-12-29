@@ -11,6 +11,8 @@ import pytest
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
+from forge.sandbox.assets import MANIFEST, VERSION, host_target, native_filename
+from scripts.build_bridge import native_wheel
 from scripts.package_cli import ROOT, check_archive, export_terminal_constraints
 
 
@@ -41,7 +43,12 @@ def test_terminal_install_constraints_include_locked_optional_dependencies(tmp_p
 APP = 'forge_code-1.0.0-py3-none-any.whl'
 
 
-def archive(tmp_path, additional=(), *, change=None):
+@pytest.fixture(scope='module')
+def native(tmp_path_factory):
+    return native_wheel(json.loads((ROOT / MANIFEST).read_bytes()), tmp_path_factory.mktemp('native')).read_bytes()
+
+
+def archive(tmp_path, additional=(), *, change=None, native=b'fixture'):
     output = tmp_path / 'package.tgz'
     pin = (ROOT / 'core-artifact.lock').read_bytes()
     lock = json.loads(pin)
@@ -56,6 +63,7 @@ def archive(tmp_path, additional=(), *, change=None):
                            'package/LICENSE', 'package/THIRD_PARTY_NOTICES.md', 'package/licenses/pi.txt',
                            'package/licenses/deepseek-harness.txt', *additional], b'fixture')
     files[core] = (ROOT / '.core-dist' / lock['filename']).read_bytes()
+    files[assets + native_filename()] = native
     files[assets + APP] = sdk.getvalue()
     files['package/lib/tools.json'] = b'{}'
     pins = ('forge-core==' + lock['version'] + '\n').encode()
@@ -63,12 +71,16 @@ def archive(tmp_path, additional=(), *, change=None):
     files[assets + 'runtime.json'] = json.dumps({
         'wheel': {'file': APP, 'sha256': sha256(sdk.getvalue()).hexdigest()},
         'core': {'file': lock['filename'], 'sha256': lock['sha256']},
+        'native': {'file': native_filename(), 'version': VERSION, 'target': host_target(),
+                   'sha256': sha256(native).hexdigest()},
         'constraints_sha256': sha256(pins).hexdigest(), 'tools_sha256': sha256(b'{}').hexdigest()
     }).encode()
     if change == 'remove':
         del files[core]
     if change == 'replace':
         files[core] += b'changed'
+    if change == 'native':
+        files[assets + native_filename()] += b'changed'
     if change == 'app':
         files[assets + APP] += b'changed'
     with tarfile.open(output, 'w:gz') as package:
@@ -79,8 +91,8 @@ def archive(tmp_path, additional=(), *, change=None):
     return output
 
 
-@pytest.mark.parametrize('change', ['remove', 'replace', 'app'])
-def test_both_wheel_bytes_are_required(tmp_path, change):
+@pytest.mark.parametrize('change', ['remove', 'replace', 'app', 'native'])
+def test_all_wheel_bytes_are_required(tmp_path, change):
     with pytest.raises(ValueError, match='incomplete|digest'):
         check_archive(archive(tmp_path, change=change), APP)
 
@@ -92,16 +104,16 @@ def test_private_files_refuse_distribution(tmp_path, name):
         check_archive(archive(tmp_path, [name]), APP)
 
 
-def test_runtime_payload_is_required(tmp_path):
-    output = archive(tmp_path)
-    assert check_archive(output, APP) == 12
+def test_runtime_payload_is_required(tmp_path, native):
+    output = archive(tmp_path, native=native)
+    assert check_archive(output, APP) == 13
     with pytest.raises(ValueError, match='incomplete'):
         check_archive(output, 'missing.whl')
 
 
 @pytest.mark.parametrize(('extra', 'reason'), [
-    (None, 'inventory version'),
-    ('forge/_sandbox/sandbox_bridge/dist/workspace-runner.js', 'outside its verified inventory'),
+    ('forge/extra/node_modules/loader.js', 'Node assets'),
+    ('forge/_sandbox/sandbox_bridge/dist/workspace-runner.js', 'Node assets'),
     ('extensions/qwen_tool_distillation.py', 'Retired'),
     ('forge/training.py', 'Retired'),
     ('forge/runtime/model_budget.py', 'Retired'),
@@ -111,32 +123,40 @@ def test_runtime_payload_is_required(tmp_path):
 def test_wheel_rejects_retired_source_and_uninventoried_assets(tmp_path, extra, reason):
     from scripts.check_wheel import check
     output = tmp_path / 'fixture.whl'
-    prefix = 'forge/_sandbox/'
-    payload = b'export {}'
-    manifest = {'schema_version': 'forge.bridge.runtime.v1', 'package_lock_sha256': sha256(b'{}').hexdigest(),
-                'files': [{'path': 'sandbox_bridge/dist/native-session.js', 'sha256': sha256(payload).hexdigest()}]}
     with zipfile.ZipFile(output, 'w') as archive:
-        archive.writestr(prefix + 'package-lock.json', '{}')
-        archive.writestr(prefix + 'sandbox_bridge/runtime-manifest.json', json.dumps(manifest))
-        archive.writestr(prefix + 'sandbox_bridge/dist/native-session.js', payload)
-        if extra:
-            archive.writestr(extra, b'retired code')
+        archive.writestr(extra, b'retired code')
     with pytest.raises(ValueError, match=reason):
         check(output)
 
 
-def test_bundle_discards_retired_assets_and_preserves_sources(tmp_path, monkeypatch):
-    from scripts import build_bridge
-    monkeypatch.setattr(build_bridge, 'ROOT', tmp_path)
-    (tmp_path / 'package-lock.json').write_text('{}')
-    asset = tmp_path / 'sandbox_bridge/dist/current.js'
-    asset.parent.mkdir(parents=True)
-    asset.write_text('export {}')
-    destination = tmp_path / 'forge/_sandbox'
-    destination.mkdir(parents=True)
-    retired = destination / 'retired.js'
-    retired.write_text('obsolete')
-    build_bridge.bundle_python({'files': [{'path': 'sandbox_bridge/dist/current.js', 'sha256': build_bridge.digest(asset)}]})
-    assert not retired.exists()
-    assert asset.read_text() == (destination / 'sandbox_bridge/dist/current.js').read_text() == 'export {}'
-    assert (destination / 'node_modules/@forgecode/contracts/index.js').is_file()
+def test_native_wheel_rejects_unlisted_files_and_digest_changes(tmp_path, native):
+    from scripts.check_wheel import check
+    path = tmp_path / native_filename()
+    path.write_bytes(native)
+    assert check(path)['sandbox_files'] > 0
+    with zipfile.ZipFile(path, 'a') as archive:
+        archive.writestr('forge_code_native/node_modules/extra.js', b'unreviewed')
+    with pytest.raises(ValueError, match='inventory'):
+        check(path)
+    with zipfile.ZipFile(io.BytesIO(native)) as source, zipfile.ZipFile(path, 'w') as output:
+        for entry in source.infolist():
+            raw = source.read(entry)
+            output.writestr(entry, raw + b'changed' if entry.filename.endswith('/dist/native-session.js') else raw)
+    with pytest.raises(ValueError, match='hash differs'):
+        check(path)
+
+
+@pytest.mark.parametrize(('key', 'value', 'reason'), [
+    ('component_version', '0.0.0', 'version'), ('protocol', 'wrong', 'protocol'),
+    ('target', 'wrong', 'platform'), ('files', [], 'integrity'),
+])
+def test_native_component_must_match_the_application_pin(tmp_path, native, key, value, reason):
+    from forge.protocol import ContractError
+    from forge.sandbox.launcher import verify_runtime
+    with zipfile.ZipFile(io.BytesIO(native)) as archive:
+        manifest = json.loads(archive.read('forge_code_native/' + MANIFEST))
+    path = tmp_path / MANIFEST
+    path.parent.mkdir()
+    path.write_text(json.dumps({**manifest, key: value}))
+    with pytest.raises(ContractError, match=reason):
+        verify_runtime(tmp_path)

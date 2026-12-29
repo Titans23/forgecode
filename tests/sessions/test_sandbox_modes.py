@@ -64,6 +64,38 @@ def test_switch_updates_backend_observer_scope_and_model_context(tmp_path):
     asyncio.run(run())
 
 
+def test_missing_component_preserves_file_policy_and_resumed_restrictions(tmp_path, monkeypatch):
+    from forge.sandbox import launcher
+    monkeypatch.setattr(launcher, 'ROOT', tmp_path / 'absent')
+    async def run():
+        settings = options(tmp_path, sandbox='full-access')
+        (settings.root / 'source.txt').write_text('local')
+        factory = lambda *a, **k: NoRequests()
+        async with await HarnessSession.open(settings, model_client_factory=factory) as session:
+            remember_user(session)
+            await session.set_permissions('read-only')
+            assert session.backend._opening is None
+            identity = session.session_id
+        async with await HarnessSession.open(settings, resume_identifier=identity, model_client_factory=factory) as restored:
+            registry = restored.conversation.registry
+            for mode in ('read-only', 'workspace-write'):
+                assert restored.backend.mode == mode
+                assert restored.conversation.permission_manager.execution_mode == mode
+                command = ToolCall(0, 'run', 'run_command', {'command': 'echo unexpected > started'})
+                denied = await restored.backend.execute(command, registry)
+                assert not denied.success and denied.error.code == 'SANDBOX_UNAVAILABLE', denied
+                assert 'forge-code-native' in denied.content and denied.error.details['command_started'] is False
+                assert not (settings.root / 'started').exists()
+                read = await restored.backend.execute(ToolCall(0, 'read', 'read_file', {'path': 'source.txt'}), registry)
+                assert read.success and 'local' in read.content
+                result = await write(restored, 'result.txt')
+                assert result.result.success == (mode == 'workspace-write')
+                if mode == 'read-only':
+                    await restored.set_permissions('workspace-write')
+        assert restored.cleanup['state'] == 'clean'
+    asyncio.run(run())
+
+
 def test_resume_replays_mode_and_approval_without_leaking_to_new_session(tmp_path):
     async def run():
         settings = options(tmp_path)

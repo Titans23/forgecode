@@ -15,6 +15,15 @@ async def develop_plugin(request, directory, acceptance, *, execute=False,
     acceptance = validate_acceptance(acceptance)  # Controller's private copy, outside candidate scope.
     if not acceptance['cases']:
         raise ValueError('Development requires frozen independent acceptance cases')
+    if execute and sandbox != 'full-access':
+        # Development must run verify. Check before scaffolding or connecting to a model.
+        from forge.protocol import ContractError
+        from forge.sandbox.launcher import verify_runtime
+        try:
+            verify_runtime()
+        except ContractError as error:
+            return {'status': 'blocked', 'reason': str(error), 'code': error.kind, 'sandbox': sandbox,
+                    'model_api_calls': 0, 'plugin_enabled': False, 'directory': str(directory)}
     if not directory.exists():
         from forge.plugin_cli import initialize
         initialize(directory, name=directory.name)

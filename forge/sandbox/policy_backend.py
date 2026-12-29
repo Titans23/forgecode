@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from forge.protocol import ContractError, canonical_hash
 from forge.sandbox.tool_backend import FileToolBackend, FILE_TOOLS, PROCESS_TOOLS, sandbox_unavailable_result
-from forge.sandbox.workspace_backend import require_workspace_policy
+from forge.sandbox.policy import require_workspace_policy
 from forge.tools.base import ToolResult
 
 

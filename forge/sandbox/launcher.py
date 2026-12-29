@@ -7,11 +7,12 @@ from pathlib import Path
 import sys
 
 from forge.protocol import ContractError
-from forge.sandbox.assets import validate_inventory
+from forge.sandbox.assets import MANIFEST, VERSION, packaged_inventory, validate_inventory
 
 
 _SOURCE = Path(__file__).resolve().parents[2]
-ROOT = _SOURCE if (_SOURCE / 'sandbox_bridge/package.json').is_file() else Path(__file__).resolve().parents[1] / '_sandbox'
+_DEVELOPMENT = (_SOURCE / 'sandbox_bridge/package.json').is_file() and (_SOURCE / 'pyproject.toml').is_file()
+ROOT = _SOURCE if _DEVELOPMENT else _SOURCE / 'forge_code_native'
 
 
 def unavailable(message):
@@ -46,30 +47,64 @@ class TrustedRuntime:
     tools: dict[str, Path] = field(default_factory=dict)
 
 
-def verify_code_inventory(root: Path = ROOT) -> tuple[Path, str]:
+def _installed_files(root):
+    # Enumerate once. Directory entries catch redirected directories and extra
+    # JS loaders that would otherwise escape per-file digest verification.
+    pending = [root]
+    while pending:
+        with os.scandir(pending.pop()) as entries:
+            for entry in entries:
+                if entry.is_symlink() or entry.is_junction():
+                    unavailable('Native sandbox asset redirects outside its installation')
+                if entry.is_dir(follow_symlinks=False):
+                    pending.append(entry.path)
+                elif entry.is_file(follow_symlinks=False):
+                    yield Path(entry.path).relative_to(root).as_posix()
+                else:
+                    unavailable('Unexpected native sandbox asset type')
+
+
+def verify_code_inventory(root: Path | None = None) -> tuple[Path, str]:
     """Check shipped code bytes without claiming host tools or OS acceptance."""
-    root = root.resolve(strict=True)
-    manifest_path = root / 'sandbox_bridge/runtime-manifest.json'
+    root = ROOT if root is None else root
+    source = root == _SOURCE and _DEVELOPMENT
     try:
-        inventory = json.loads(manifest_path.read_text(encoding='utf-8'))
+        if not root.is_dir() or not (root / MANIFEST).is_file():
+            if source:
+                unavailable('Build the native sandbox with npm ci --ignore-scripts and scripts/build_bridge.py')
+            unavailable(f'Native sandbox missing. Install forge-code-native=={VERSION} for this platform '
+                        'or use the complete npm package. Restricted commands cannot start.')
+        if root.is_symlink() or root.is_junction():
+            unavailable('Native sandbox root must not be redirected')
+        raw = (root / MANIFEST).read_bytes()
+        inventory = json.loads(raw) if source else packaged_inventory(raw)
         if sha256((root / 'package-lock.json').read_bytes()).hexdigest() != inventory.get('package_lock_sha256'):
             unavailable('Sandbox dependency lock differs; rebuild the sandbox')
-        paths = {entry['path']: verify_asset(root, entry) for entry in inventory['files']}
-        try:
-            validate_inventory(inventory, lambda name: (root / name).read_bytes())
-        except ValueError as error:
-            unavailable(str(error))
-        entry = paths['sandbox_bridge/dist/native-session.js']
-        return entry, sha256(manifest_path.read_bytes()).hexdigest()
-    except (OSError, ValueError, KeyError, TypeError):
-        unavailable('Native sandbox code unavailable; run npm ci and scripts/build_bridge.py')
+        if source:
+            for entry in inventory['files']:
+                verify_asset(root, entry)
+        else:
+            expected = {entry['path'] for entry in inventory['files']} | {MANIFEST, 'package-lock.json'}
+            if set(_installed_files(root)) != expected:
+                unavailable('Native sandbox files differ from the verified inventory')
+            for entry in inventory['files']:
+                if sha256((root / entry['path']).read_bytes()).hexdigest() != entry['sha256']:
+                    unavailable('Native sandbox asset integrity mismatch: ' + entry['path'])
+        validate_inventory(inventory, lambda name: (root / name).read_bytes())
+        return root / 'sandbox_bridge/dist/native-session.js', sha256(raw).hexdigest()
+    except PermissionError:
+        unavailable('Permission denied reading the native sandbox component')
+    except ValueError as error:
+        unavailable(str(error))
+    except (OSError, KeyError, TypeError, AttributeError):
+        unavailable('Native sandbox installation incomplete or unreadable')
 
 
-def verify_runtime(root: Path = ROOT) -> TrustedRuntime:
+def verify_runtime(root: Path | None = None) -> TrustedRuntime:
     """Require verified code and actual installed host tools before admission."""
     import shutil
     import subprocess
-    root = root.resolve(strict=True)
+    root = ROOT if root is None else root
     entry, manifest_hash = verify_code_inventory(root)
     try:
         node_path = shutil.which('node')

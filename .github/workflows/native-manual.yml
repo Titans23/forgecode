@@ -86,7 +86,8 @@ jobs:
           retention-days: 14
           path: |
             .local/ci/
-            .local/terminal/wheels/
+            .local/terminal/*.whl
+            .local/terminal/*.tgz
             .local/implementation/*/*.json
             .local/implementation/*/*.log
           if-no-files-found: error
