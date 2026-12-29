@@ -343,3 +343,98 @@ def test_legacy_invalid_sources_and_partial_tails_are_readonly(tmp_path,fault):
                 assert rejected.value.kind=='MANIFEST_MISMATCH' and importer.list()==[]
             assert journal.path.read_bytes()==original and not native.index_path.exists()
     finally:store.close()
+
+
+def test_history_reader_never_initializes_or_migrates_storage(tmp_path):
+    import sqlite3
+    from forge.application.legacy_import import LegacyImporter
+    from forge.protocol import ContractError
+
+    directory = tmp_path / 'archive'
+    reader = LegacyImporter(profile_id='history', data_dir=directory)
+    assert reader.list() == [] and not directory.exists()
+    directory.mkdir()
+    path = directory / 'engine.sqlite3'
+    db = sqlite3.connect(path)
+    try:
+        db.execute('CREATE TABLE historical_sample(value TEXT)')
+        db.execute('PRAGMA user_version=1')
+        db.commit()
+    finally:
+        db.close()
+    original = path.read_bytes()
+    with pytest.raises(ContractError) as error:
+        reader.list()
+    assert error.value.kind == 'INCOMPATIBLE_PROTOCOL'
+    assert list(directory.iterdir()) == [path] and path.read_bytes() == original
+
+
+def test_offline_history_verifies_before_opening_writer_and_never_reconciles_other_work(tmp_path):
+    import sqlite3
+    from forge.application.legacy_import import LegacyImporter
+    from forge.engine.persistence import Store
+    from forge.protocol import ContractError
+
+    _, store, project, native, journal = legacy_source(tmp_path)
+    store.close()
+    data = tmp_path / 'target'
+    tool = LegacyImporter(profile_id='user', data_dir=data)
+    original = journal.path.read_bytes()
+    plan = tool.prepare(project, native.directory)
+    db = data / 'engine.sqlite3'
+    assert not db.exists()
+    with pytest.raises(ContractError, match='not confirmed'):
+        tool.import_confirmed(project, native.directory, confirmation_sha256='0' * 64)
+    assert not db.exists()
+    with Store(data) as active:
+        active.connection.execute("INSERT INTO work_items(id,kind,business_id,state,owner_epoch) "
+                                  "VALUES('held','turn','old-turn','running','old-owner')")
+        assert tool.list() == []
+    result = tool.import_confirmed(project, native.directory, confirmation_sha256=plan['sha256'])
+    key, = result['imported_ids']
+    raw = db.read_bytes()
+    before = {p.name for p in data.iterdir()}
+    assert tool.inspect(key)['origin'] == 'imported_unverified'
+    assert tool.list()[0]['id'] == key
+    assert LegacyImporter(profile_id='other', data_dir=data).list() == []
+    assert db.read_bytes() == raw
+    assert {p.name for p in data.iterdir()} == before
+    connection = sqlite3.connect(db.as_uri() + '?mode=ro', uri=True)
+    try:
+        assert connection.execute("SELECT state FROM work_items WHERE id='held'").fetchone() == ('running',)
+    finally:
+        connection.close()
+    backup = data / plan['backup_key'] / 'manifest.json'
+    backup.unlink()
+    with pytest.raises((ContractError, OSError)):
+        tool.import_confirmed(project, native.directory, confirmation_sha256=plan['sha256'])
+    assert not backup.exists() and journal.path.read_bytes() == original
+
+
+def test_failed_history_projection_rolls_back_workspace_and_retries_once(tmp_path, monkeypatch):
+    from forge.application.legacy_import import LegacyImporter
+
+    importer, store, project, native, journal = legacy_source(tmp_path)
+    original = journal.path.read_bytes()
+    try:
+        plan = importer.prepare(project, native.directory)
+        observer = LegacyImporter(data_dir=store.data_dir, profile_id=importer.profile_id)
+        original_insert = store._insert_event
+
+        def interrupt(*args, **kwargs):
+            original_insert(*args, **kwargs)
+            assert observer.list() == []
+            raise OSError('simulated interruption')
+
+        with monkeypatch.context() as patch:
+            patch.setattr(store, '_insert_event', interrupt)
+            with pytest.raises(OSError, match='simulated interruption'):
+                importer.import_confirmed(project, native.directory, confirmation_sha256=plan['sha256'])
+        for table in ('workspaces', 'legacy_imports', 'events', 'event_provenance'):
+            assert store.connection.execute(f'SELECT count(*) FROM {table}').fetchone()[0] == 0
+        result = importer.import_confirmed(project, native.directory, confirmation_sha256=plan['sha256'])
+        assert observer.inspect(result['imported_ids'][0])['readonly']
+        assert len(observer.list()) == 1
+        assert journal.path.read_bytes() == original
+    finally:
+        store.close()

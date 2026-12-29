@@ -10,16 +10,19 @@ history=typer.Typer(help='Readonly legacy scan, verified backup, explicit hash c
 def run_history(operation,data_dir,profile_id,project=None,source=None,confirmation=None,legacy_id=None,offset=0):
     from forge.application.legacy_import import LegacyImporter
     from forge.protocol import ContractError
-    from forge.engine.persistence import Store
+    from sqlite3 import Error as DatabaseError
     try:
-        with Store(data_dir) as store:
-            importer=LegacyImporter(store,profile_id=profile_id)
-            if operation=='prepare':result=importer.prepare(project,source)
-            elif operation=='import':result=importer.import_confirmed(project,source,confirmation_sha256=confirmation)
-            elif operation=='list':result=importer.list(offset=offset)
-            else:result=importer.inspect(legacy_id)
-            typer.echo(json.dumps(result,ensure_ascii=False,sort_keys=True))
-    except (ContractError,OSError) as error:
+        importer = LegacyImporter(profile_id=profile_id, data_dir=data_dir)
+        if operation == 'prepare':
+            result = importer.prepare(project, source)
+        elif operation == 'import':
+            result = importer.import_confirmed(project, source, confirmation_sha256=confirmation)
+        elif operation == 'list':
+            result = importer.list(offset=offset)
+        else:
+            result = importer.inspect(legacy_id)
+        typer.echo(json.dumps(result, ensure_ascii=False, sort_keys=True))
+    except (ContractError, OSError, DatabaseError) as error:
         typer.echo(json.dumps({'status':'blocked','kind':str(getattr(error,'kind','SOURCE_UNAVAILABLE'))}),err=True)
         raise typer.Exit(1) from None
 

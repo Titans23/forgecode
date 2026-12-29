@@ -279,6 +279,10 @@ uv run --no-sync python scripts/check_core_release.py --manifest /path/to/manife
 | 验证最小 SDK、插件和第二环境交付 | `scripts/check_sdk_install.py` |
 | 运行与 CI 一致的检查 | `scripts/ci_checks.py`、`scripts/ci_run.py` |
 
+旧会话使用 `forge history prepare PROJECT SOURCE --data-dir DATA` 生成预览和备份。核对后执行 `forge history import PROJECT SOURCE --data-dir DATA --confirm-sha256 HASH`。目标目录应在源 Journal 目录外。导入会核验预览摘要与已有备份，同一来源重试复用已导入记录。备份丢失或不一致时请保留现场，不要用新的 Journal 覆盖旧证据。
+
+`forge history list --data-dir DATA` 和 `forge history inspect LEGACY_ID --data-dir DATA` 只查询已有映射，不启动 Engine、不执行数据库迁移。使用自定义 `--profile-id` 时，四个命令须选同一身份。
+
 `tests/implementation` 的 RPC 演示及冻结实验检查用于兼容性回归；`tests/native` 与相应原生探针需要专门的平台条件。保留这些入口不代表日常使用必须执行它们。旧实验范围、结果和原始输入见 [Harbor 历史记录](../../benchmark/harbor/README.md#t01-历史实验与冻结输入)。
 
 ```sh

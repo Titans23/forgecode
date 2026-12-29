@@ -32,12 +32,12 @@ def sync_directory(path):
 
 class DirectoryLock:
     """The OS handle is authoritative; a stale lock file does not own the directory."""
-    def __init__(self, directory):
-        self.file = (directory / 'owner.lock').open('a+b')
+    def __init__(self, directory, *, existing=False):
+        self.file = (directory / 'owner.lock').open('rb' if existing else 'a+b')
         try:
             if os.name == 'nt':
                 import msvcrt
-                if self.file.seek(0, os.SEEK_END) == 0:
+                if not existing and self.file.seek(0, os.SEEK_END) == 0:
                     self.file.write(b'0')
                     self.file.flush()
                 self.file.seek(0)
@@ -79,7 +79,7 @@ def validate_data_directory(directory):
 
 
 class Store:
-    def __init__(self, data_dir: Path, *, migrations_dir: Path | None = None):
+    def __init__(self, data_dir: Path, *, migrations_dir: Path | None = None, _history_import=False):
         self.data_dir = validate_data_directory(Path(data_dir))
         self.data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.lock = DirectoryLock(self.data_dir)
@@ -101,6 +101,9 @@ class Store:
                 with self.transaction():
                     self.connection.execute('INSERT OR IGNORE INTO store_meta VALUES(?,?)', ('producer_id', new_id('producer')))
                     self.connection.execute('INSERT OR IGNORE INTO store_meta VALUES(?,?)', ('generation', new_id('generation')))
+                    if _history_import:
+                        # Only Engine startup may take ownership of interrupted operations.
+                        return
                     # Old ownership requires reconciliation, never automatic re-execution.
                     self.connection.execute("UPDATE work_items SET state='reconciling',version=version+1 WHERE state IN ('running','cancel_requested') AND owner_epoch!=?", (self.epoch,))
                     self.connection.execute("UPDATE turns SET state='reconciling' WHERE id IN (SELECT business_id FROM work_items WHERE state='reconciling' AND kind='turn') AND state!='finished'")

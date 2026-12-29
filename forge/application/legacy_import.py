@@ -1,16 +1,19 @@
 """Trusted CLI-only historical import. Original Journals remain readonly evidence."""
+from contextlib import closing, contextmanager, ExitStack
 from hashlib import sha256
 from itertools import islice
 import json
 import os
 from pathlib import Path
+import re
+import sqlite3
 import tempfile
 from uuid import NAMESPACE_URL, uuid5
 
-from forge.file_selection import selected_file
+from forge.file_selection import file_identity, selected_file
 from forge.protocol import ContractError, canonical_hash
 from forge.engine.journal_projection import journal_facts
-from forge.engine.persistence import encoded, new_id, sync_directory, utc_now
+from forge.engine.persistence import DirectoryLock, Store, encoded, new_id, sync_directory, utc_now, validate_data_directory
 from forge.sessions.store import SESSION_ID_PATTERN, SessionStore
 from forge.storage_paths import private_storage_path
 
@@ -37,9 +40,44 @@ def read_bytes(path, root):
 
 
 class LegacyImporter:
-    def __init__(self, store, *, profile_id):
-        self.store,self.profile_id=store,profile_id
-        self.backup_root=private_storage_path(store.data_dir)/'legacy-backups'
+    def __init__(self, store=None, *, profile_id, data_dir=None):
+        self.store, self.profile_id = store, profile_id
+        self.data_dir = store.data_dir if store is not None else validate_data_directory(Path(data_dir))
+        self.backup_root = private_storage_path(self.data_dir) / 'legacy-backups'
+
+    @contextmanager
+    def _reader(self):
+        """Query the current committed view, including a live WAL, without starting an Engine."""
+        if self.store is not None:
+            yield self.store.connection
+            return
+        path = self.data_dir / 'engine.sqlite3'
+        if not path.exists():
+            yield None
+            return
+        with ExitStack() as stack:
+            uri = path.as_uri() + '?mode=ro'
+            # Only a closed, checkpointed Engine may skip SQLite's writable sidecars.
+            # Never ignore a live writer's WAL or pending rollback journal.
+            if (self.data_dir / 'owner.lock').is_file():
+                file_identity(self.data_dir / 'owner.lock')
+                try:
+                    stack.enter_context(closing(DirectoryLock(self.data_dir, existing=True)))
+                except ContractError as exc:
+                    if exc.kind != 'DATA_DIR_IN_USE':
+                        raise
+                else:
+                    if not any(os.path.lexists(str(path) + suffix) for suffix in ('-wal', '-shm', '-journal')):
+                        uri += '&immutable=1'
+            file_identity(path)
+            connection = stack.enter_context(closing(sqlite3.connect(uri, uri=True, isolation_level=None)))
+            connection.row_factory = sqlite3.Row
+            connection.execute('PRAGMA trusted_schema=OFF')
+            connection.execute('PRAGMA query_only=ON')
+            connection.execute('BEGIN')
+            if not connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='legacy_imports'").fetchone():
+                raise ContractError('History schema unavailable', kind='INCOMPATIBLE_PROTOCOL', code=-32010)
+            yield connection
 
     def scan(self, project, source):
         project=Path(project).resolve(strict=True)
@@ -49,7 +87,7 @@ class LegacyImporter:
         paths=list(islice(source.glob('session-*.jsonl'),1001))
         if len(paths)>1000:raise ContractError('Legacy session count exceeds quota',kind='ARTIFACT_LIMIT',code=-32010)
         entries=[];total=0
-        reader=SessionStore(project,data_root=self.store.data_dir)
+        reader=SessionStore(project,data_root=self.data_dir)
         for path in sorted(paths):
             if not SESSION_ID_PATTERN.fullmatch(path.stem):
                 raise ContractError('Legacy filename has an unsupported session identity')
@@ -100,7 +138,10 @@ class LegacyImporter:
         body={key:value for key,value in plan.items() if key!='sha256'}
         if canonical_hash(body)!=plan.get('sha256') or plan.get('profile_id')!=self.profile_id:
             raise ContractError('Legacy backup manifest identity changed',kind='MANIFEST_MISMATCH',code=-32010)
-        base=self.backup_root;base.mkdir(exist_ok=True,mode=0o700)
+        base = self.backup_root
+        if create:
+            self.data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+            base.mkdir(exist_ok=True, mode=0o700)
         if base.resolve()!=base:raise ContractError('Legacy backup directory redirects storage',kind='POLICY_DENIED',code=-32010)
         destination=base/plan['sha256']
         expected={entry['source_key']+'/'+item['relative_path']:item for entry in plan['entries'] for item in entry['files']}
@@ -132,17 +173,26 @@ class LegacyImporter:
         return destination.relative_to(base.parent).as_posix()
 
     def prepare(self,project,source):
-        if self.store.read_only:raise ContractError('Readonly Engine cannot prepare migration',kind='INCOMPATIBLE_PROTOCOL',code=-32010)
+        if self.store is not None and self.store.read_only:raise ContractError('Readonly Engine cannot prepare migration',kind='INCOMPATIBLE_PROTOCOL',code=-32010)
         plan=self.scan(project,source)
+        if self.data_dir.is_relative_to(Path(plan['source_directory'])):
+            raise ContractError('Keep history storage outside the original Journal directory', kind='POLICY_DENIED', code=-32010)
         return {**plan,'backup_key':self._backup(plan,create=True),'requires_confirmation':True}
 
     def import_confirmed(self,project,source,*,confirmation_sha256):
-        preview=self.prepare(project,source)
+        preview=self.scan(project,source)
         if confirmation_sha256!=preview['sha256']:
             raise ContractError('Legacy preview changed or was not confirmed; prepare and inspect again',kind='STALE_REVISION',code=-32010)
-        workspace=self.store.register_workspace(project)
+        preview['backup_key'] = self._backup(preview)
+        if self.store is not None:
+            return self._import_verified(project, preview)
+        with Store(self.data_dir, _history_import=True) as store:
+            return LegacyImporter(store, profile_id=self.profile_id)._import_verified(project, preview)
+
+    def _import_verified(self, project, preview):
         imported=[];reused=[]
         with self.store.transaction():
+            workspace = self.store._register_workspace(project)
             for entry in preview['entries']:
                 old=self.store.connection.execute('SELECT * FROM legacy_imports WHERE profile_id=? AND source_key=?',
                     (self.profile_id,entry['source_key'])).fetchone()
@@ -156,7 +206,7 @@ class LegacyImporter:
                      entry['source_sha256'],entry['native_session_id'],entry['native_schema'],entry['record_count'],
                      preview['backup_key'],entry['state'],timestamp))
                 path=self.backup_root.parent/preview['backup_key']/entry['source_key']/Path(entry['source_path']).name
-                reader=SessionStore(Path(project),data_root=self.store.data_dir)
+                reader=SessionStore(Path(project),data_root=self.data_dir)
                 producer=new_id('producer')
                 source_id='import:legacy:'+sha256((self.profile_id+':'+entry['source_key']).encode()).hexdigest()
                 self.store.connection.execute('INSERT OR IGNORE INTO producers VALUES(?,?)',(source_id,producer))
@@ -175,20 +225,32 @@ class LegacyImporter:
 
     def list(self, *, offset=0):
         if type(offset) is not int or offset<0:raise ContractError('Invalid history offset')
-        return [dict(row) for row in self.store.connection.execute('SELECT id,workspace_id,native_session_id,native_schema,'
-            'source_sha256,record_count,journal_state,imported_at_utc FROM legacy_imports WHERE profile_id=? ORDER BY rowid LIMIT 100 OFFSET ?',
-            (self.profile_id,offset)).fetchall()]
+        with self._reader() as db:
+            if db is None:
+                return []
+            return [dict(row) for row in db.execute(
+                'SELECT id,workspace_id,native_session_id,native_schema,source_sha256,record_count,'
+                'journal_state,imported_at_utc FROM legacy_imports WHERE profile_id=? ORDER BY rowid LIMIT 100 OFFSET ?',
+                (self.profile_id, offset))]
 
     def inspect(self,legacy_id):
-        row=self.store.connection.execute('SELECT * FROM legacy_imports WHERE id=? AND profile_id=?',(legacy_id,self.profile_id)).fetchone()
+        with self._reader() as db:
+            row = None if db is None else db.execute(
+                'SELECT * FROM legacy_imports WHERE id=? AND profile_id=?', (legacy_id, self.profile_id)).fetchone()
         if row is None:raise ContractError('Imported legacy history not found',kind='NOT_FOUND',code=-32010)
         try:
+            if not re.fullmatch(r'legacy-backups/[a-f0-9]{64}', row['backup_key']):
+                raise ValueError('Invalid backup reference')
             backup=self.backup_root.parent/row['backup_key']
             manifest=json.loads(read_bytes(backup/'manifest.json',backup))
             if 'legacy-backups/'+manifest['sha256']!=row['backup_key']:
                 raise ValueError('Mapping and manifest disagree')
             self._backup(manifest)
-        except (OSError,ValueError,KeyError):
+            entry, = [e for e in manifest['entries'] if e['legacy_id'] == row['id']]
+            if (entry['state'] != row['journal_state'] or any(entry[key] != row[key] for key in
+                    ('source_key', 'source_path', 'source_sha256', 'native_session_id', 'native_schema', 'record_count'))):
+                raise ValueError('History does not match the verified backup')
+        except (OSError, ValueError, KeyError, TypeError):
             raise ContractError('Legacy backup is unavailable or corrupted; originals were not used to repair it',kind='MANIFEST_MISMATCH',code=-32010) from None
         return {'legacy_id':row['id'],'readonly':True,'origin':'imported_unverified','native_schema':row['native_schema'],
             'source_sha256':row['source_sha256'],'record_count':row['record_count'],'journal_state':row['journal_state'],

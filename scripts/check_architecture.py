@@ -149,7 +149,7 @@ def violations(root=ROOT, *, check_layout=True):
                     relative.parts[0] not in {'engine', 'application'}
                     and module.split('.')[1] in {'engine', 'application'}
                     and not (name == 'compatibility_cli.py' and node not in eager
-                             and module in {'forge.application.legacy_import', 'forge.engine.persistence'}) or
+                             and module == 'forge.application.legacy_import') or
                     node in eager and optional_domain(module) or
                     relative.parts[0] in {'runtime', 'coding', 'context', 'tools', 'sandbox', 'sessions'}
                     and module.startswith(('forge.cli', 'forge.application.models')) or
