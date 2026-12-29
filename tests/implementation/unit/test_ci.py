@@ -66,6 +66,11 @@ def test_repository_workflows_have_no_pr_secret_paths():
     release = yaml.load((ROOT/'.github/workflows/release.yml').read_text(), Loader=yaml.BaseLoader)
     assert set(release['on']) == {'workflow_dispatch'}
     assert 'npm publish' not in json.dumps(release) and 'uv publish' not in json.dumps(release)
+    rehearsal = [step.get('run', '') for step in release['jobs']['rehearsal']['steps']]
+    stage, = [i for i, step in enumerate(rehearsal) if 'pip download' in step]
+    install, = [i for i, step in enumerate(rehearsal) if 'scripts/check_core_release.py' in step]
+    assert stage < install and '--require-hashes' in rehearsal[stage]
+    assert '--no-emit-package forge-core' in rehearsal[stage] and '--deps' in rehearsal[install]
     assert set(portable['jobs']['result']['needs']) == set(portable['jobs']) - {'result'}
     assert 'secrets.' not in (ROOT/'.github/workflows/portable.yml').read_text()
     assert any('impl.py verify --suite security' in s.get('run','') for s in portable['jobs']['dependency-security']['steps'])
