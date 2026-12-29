@@ -224,6 +224,16 @@ uv run --no-sync python scripts/check_core_release.py --manifest /path/to/manife
 
 修改时先运行相关行为测试，稳定后运行对应回归、质量和契约检查，提交推送并核对 CI。文档变更检查引用、示例和一致性。
 
+准备好开发环境后，可以在仓库根目录使用以下离线入口。
+
+| 场景 | 命令 |
+|---|---|
+| 检查配置、锁、类型、事件、权限、会话恢复和一次工具回合 | `uv run --no-sync python scripts/impl.py quick` |
+| 预览按变更路径选择的用例，不运行测试 | `uv run --no-sync python scripts/impl.py related --plan forge/runtime/retry.py` |
+| 按一个或多个变更路径运行关联回归 | `uv run --no-sync python scripts/impl.py related forge/runtime/retry.py` |
+
+`related` 对未知路径、共享执行内核以及权限、持久化等跨模块变更扩大到完整 Python 回归。可先用 `--plan` 预览范围。两种本地入口都保留测试 ID 清单和 JUnit，不签发 CI 凭证。清单中的分组用于估计开销，不参与跳过或裁剪测试。原生平台和真实外部评测仍单独验收。
+
 `scripts/impl.py verify` 在 `.local/implementation` 保留 JUnit、日志和证据索引。普通测试成功且源码未变化时，只清理本轮创建的临时工作区。失败、跳过或中断时保留现场。原生验收和历史目录单独管理。历史测试数量不能证明当前版本通过。
 
 常用维护入口如下；一次性复现和性能测量脚本放在忽略的 `.local/implementation`，有长期用途后再纳入仓库。

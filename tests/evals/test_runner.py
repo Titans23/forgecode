@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from evals.runner import EvalCase, PreparedFixture, load_case, run_case
+from tests.evals.git_fixtures import restore_project
 from forge.runtime.state import (
     ModelStreamEvent,
     ModelTextDelta,
@@ -22,6 +23,10 @@ from forge.runtime.state import (
 
 
 def initialize_project(root: Path) -> str:
+    return restore_project(root, _create_project)
+
+
+def _create_project(root: Path) -> str:
     fixture = root / 'fixtures' / 'demo'
     hidden = fixture / 'tests' / 'hidden'
     hidden.mkdir(parents=True)
@@ -150,6 +155,23 @@ def final_response() -> list[ModelStreamEvent]:
             },
         )
     )
+
+
+def test_cached_projects_do_not_share_git_state_or_hidden_files(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    first, second = tmp_path / 'first', tmp_path / 'second'
+    with ThreadPoolExecutor(2) as pool:
+        commits = list(pool.map(initialize_project, (first, second)))
+    assert commits[0] == commits[1]
+    (first / '.git/index').write_bytes(b'damaged')
+    (first / 'fixtures/demo/tests/hidden/test_secret.txt').write_text('changed')
+    for project in (second, tmp_path / 'later'):
+        if project != second:
+            assert initialize_project(project) == commits[0]
+        assert (project / 'fixtures/demo/tests/hidden/test_secret.txt').read_text() == 'secret\n'
+        assert subprocess.check_output(['git', 'status', '--porcelain'], cwd=project) == b''
+        assert subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=project).decode().strip() == commits[0]
+        assert not (project / '.git/objects/info/alternates').exists()
 
 
 def test_load_case_validates_real_yaml() -> None:

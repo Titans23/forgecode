@@ -212,7 +212,7 @@ def write_json(path: Path, value: dict) -> None:
     temporary.replace(path)
 
 
-def pytest_outcome(exit_code: int, report: Path) -> tuple[str, dict]:
+def pytest_outcome(exit_code: int, report: Path, *, inventory_path=None) -> tuple[str, dict]:
     if not report.is_file():
         return 'fail', {'reason': 'pytest did not produce a JUnit report'}
     cases = list(ET.parse(report).iter('testcase'))
@@ -225,6 +225,16 @@ def pytest_outcome(exit_code: int, report: Path) -> tuple[str, dict]:
         return 'fail', counts
     if counts['skipped']:
         return 'blocked', {**counts, 'reason': 'Required tests were skipped; inspect JUnit report'}
+    if inventory_path is not None:
+        from scripts.feedback import junit_id
+        if not inventory_path.is_file():
+            return 'fail', {**counts, 'reason': 'Missing test inventory'}
+        data = json.loads(inventory_path.read_bytes())
+        expected = {junit_id(nodeid) for nodeid in data['tests']}
+        actual = {(case.get('classname'), case.get('name')) for case in cases}
+        if (data['platform'] != sys.platform or expected != actual
+                or len(expected) != len(data['tests']) or len(actual) != len(cases)):
+            return 'fail', {**counts, 'reason': 'Test inventory differs from the JUnit report'}
     return 'pass', counts
 
 
@@ -250,16 +260,61 @@ def _remove_passed_workspace(output: Path, owner: os.stat_result) -> None:
     shutil.rmtree(path, onexc=retry_readonly)
 
 
-def verify(suite: str, task_id: str | None = None, *, prepared_source_hash: str | None = None) -> dict:
-    if prepared_source_hash is not None and prepared_source_hash != source_fingerprint(ROOT):
-        raise ValueError("Prepared validation batch has changed source; prepare it again")
+def _new_output() -> Path:
     evidence_id = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + uuid4().hex[:8]
     output = ROOT / '.local' / 'implementation' / evidence_id
     if output.resolve() != ROOT.resolve() / '.local' / 'implementation' / evidence_id:
         raise ValueError('Verification output must stay in the repository')
     output.mkdir(parents=True)
+    return output
+
+
+def _test_command(output, targets, temporary, *, inventory):
+    argv = [sys.executable, '-X', 'utf8', '-m', 'pytest']
+    if inventory:
+        argv += ['-p', 'scripts.feedback', '--forge-inventory', str(output / 'inventory.json')]
+    return [*argv, *targets, '-q', '--tb=short', '--basetemp', str(temporary),
+            '--junitxml', str(output / 'junit.xml')]
+
+
+def feedback(mode, paths, *, plan=False):
+    """Developer feedback never issues a gate evidence ID."""
+    from scripts.feedback import QUICK, related
+    from forge.core_artifact import verify_project_lock
+    from scripts.materialize_core import materialize
+    targets = list(QUICK) if mode == 'quick' else related(ROOT, paths)
+    report = {'mode': mode, 'targets': targets, 'ci_evidence': False}
+    if plan:
+        return {**report, 'status': 'planned'}
+    verify_project_lock(ROOT)
+    materialize(ROOT)
+    output = _new_output()
+    scratch = output / 'tmp'
+    scratch.mkdir()
+    owner = scratch.lstat()
+    command = _test_command(output, targets, scratch / 'work', inventory=True)
+    with (output / 'stdout.log').open('w', encoding='utf-8') as stdout, (output / 'stderr.log').open('w', encoding='utf-8') as stderr:
+        try:
+            code = subprocess.run(command, cwd=ROOT, stdout=stdout, stderr=stderr, timeout=1800).returncode
+        except subprocess.TimeoutExpired:
+            stderr.write('Local test selection exceeded 1800 seconds.\n')
+            code = 1
+    status, counts = pytest_outcome(code, output / 'junit.xml', inventory_path=output / 'inventory.json')
+    report.update(status=status, tests=counts, output=str(output))
+    write_json(output / 'feedback.json', report)
+    if status == 'pass':
+        _remove_passed_workspace(output, owner)
+    return report
+
+
+def verify(suite: str, task_id: str | None = None, *, prepared_source_hash: str | None = None) -> dict:
+    if prepared_source_hash is not None and prepared_source_hash != source_fingerprint(ROOT):
+        raise ValueError("Prepared validation batch has changed source; prepare it again")
     if suite not in SUITES:
         raise ValueError('Verification suite is not shipped by the terminal bundle')
+    output = _new_output()
+    evidence_id = output.name
+    inventory = prepared_source_hash is not None and suite in ('unit', 'portable')
     native = False
     owner = None
     grouped = suite in ('contracts', 'quality', 'security')
@@ -279,8 +334,7 @@ def verify(suite: str, task_id: str | None = None, *, prepared_source_hash: str 
             scratch.mkdir()
             owner = scratch.lstat()
             temporary = scratch / 'work'
-        argv = [sys.executable, '-X', 'utf8', '-m', 'pytest', *SUITES[suite], '-q', '--tb=short',
-                '--basetemp', str(temporary), '--junitxml', str(report_path)]
+        argv = _test_command(output, SUITES[suite], temporary, inventory=inventory)
     started = datetime.now(timezone.utc).isoformat()
     preparation_commands = [[sys.executable, str(ROOT/'scripts/build_bridge.py'), '--check', '--no-build']]
     head = command(['git', 'rev-parse', 'HEAD'])
@@ -331,7 +385,8 @@ def verify(suite: str, task_id: str | None = None, *, prepared_source_hash: str 
                 any(check.get('status') != 'pass' for check in result_report.get('checks', []))):
             status = 'fail'
     else:
-        status, counts = pytest_outcome(exit_code, report_path)
+        status, counts = pytest_outcome(exit_code, report_path,
+                                        inventory_path=output / 'inventory.json' if inventory else None)
     lock_hashes = {name: sha256((ROOT / name).read_bytes()).hexdigest()
                    for name in ('uv.lock', 'package-lock.json', 'release-lock.json') if (ROOT / name).is_file()}
     case_ids = [] if grouped else [case for case, refs in CASE_TESTS.items()
@@ -370,6 +425,11 @@ def main(argv: list[str] | None = None) -> int:
     doctor_parser.add_argument('--scope', choices=['development'], default='development')
     doctor_parser.add_argument('--check-network', action='store_true')
     subs.add_parser('status', help='Read task progress and dependency readiness')
+    for mode in ('quick', 'related'):
+        local = subs.add_parser(mode, help='Run local tests without issuing CI evidence')
+        local.add_argument('--plan', action='store_true', help='Only show the selected tests')
+        if mode == 'related':
+            local.add_argument('paths', nargs='+', help='Changed files relative to the project root')
     contract_parser = subs.add_parser('contracts', help='Generate shared contracts or check drift')
     contract_parser.add_argument('--check', action='store_true')
     gate_parser = subs.add_parser('gate', help='Check implementation or release evidence without running tasks')
@@ -381,7 +441,12 @@ def main(argv: list[str] | None = None) -> int:
     selection.add_argument('--task', choices=[task['id'] for task in json.loads((DOCS / 'backlog.json').read_text(encoding='utf-8'))['tasks']])
     args = parser.parse_args(argv)
     try:
-        if args.command == 'audit':
+        if args.command in ('quick', 'related'):
+            report = feedback(args.command, getattr(args, 'paths', []), plan=args.plan)
+            if args.plan:
+                print(json.dumps(report, ensure_ascii=False, indent=2))
+                return 0
+        elif args.command == 'audit':
             report = audit()
             if args.write:
                 write_json(ROOT / '.local/implementation/audit/repo-audit.json', report)

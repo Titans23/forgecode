@@ -108,6 +108,13 @@ def fresh_records(tmp_path,monkeypatch):
 def test_ci_requires_fresh_full_suite_ids_not_historical_checkout(tmp_path,monkeypatch):
     ids=fresh_records(tmp_path,monkeypatch)
     assert evaluate_gate(tmp_path,'ci',ids)['status']=='pass'
+    assert evaluate_gate(tmp_path,'ci',ids + ids[:1])['status']=='fail'
+    clone = tmp_path / '.local/implementation/evidence/duplicate.json'
+    item = json.loads((clone.parent / (ids[0] + '.json')).read_bytes())
+    write(clone, {**item, 'evidence_id': 'duplicate'})
+    assert evaluate_gate(tmp_path, 'ci', ids + ['duplicate'])['status'] == 'fail'
+    write(clone, {**item, 'evidence_id': 'duplicate', 'git_commit': '0' * 40})
+    assert evaluate_gate(tmp_path, 'ci', ['duplicate', *ids[1:]])['status'] == 'fail'
     assert evaluate_gate(tmp_path,'ci',ids[:-1])['status']=='fail'
     assert evaluate_gate(tmp_path,'ci')['status']=='fail'
 

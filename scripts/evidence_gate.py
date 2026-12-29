@@ -87,6 +87,8 @@ def evaluate_gate(root, name, evidence_ids=None):
     if name=='ci':
         if not evidence_ids:return {'status':'fail','gate':name,'errors':['Fresh CI evidence IDs are required']}
         ids=list(evidence_ids)
+        if len(ids) != len(set(ids)):
+            errors.append('Duplicate CI evidence ID')
     else:
         progress=json.loads((docs/'progress.json').read_bytes())
         incomplete=[t for t,s in progress['tasks'].items() if s['implementation_status']!='implemented']
@@ -116,7 +118,10 @@ def evaluate_gate(root, name, evidence_ids=None):
         except (OSError,ValueError,KeyError,TypeError,ET.ParseError) as error:
             errors.append(record['evidence_id']+': '+str(error));invalid_evidence.append(record['evidence_id'])
     if name=='ci':
-        missing={'quality','contracts','unit','portable'}-{r['suite'] for r in selected}
+        suites = [r['suite'] for r in selected]
+        if len(suites) != len(set(suites)):
+            errors.append('Duplicate CI suite')
+        missing={'quality','contracts','unit','portable'}-set(suites)
         errors.extend('Missing CI suite: '+s for s in sorted(missing))
         fingerprint=source_fingerprint(root)
         head=subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip()

@@ -2,6 +2,7 @@
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import stat
 
@@ -34,8 +35,15 @@ def file_bytes(path, *, limit=MAX_FILE_BYTES):
     if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
         raise ContractError('Collected artifact exceeds its bound', kind='ARTIFACT_LIMIT', code=-32010)
     with path.open('rb') as stream:
-        value = stream.read(limit + 1)
-    if len(value) > limit or path.stat().st_size != len(value):
+        opened = os.fstat(stream.fileno())
+        if not os.path.samestat(info, opened) or opened.st_size != info.st_size or opened.st_nlink > 1:
+            raise ContractError('Artifact changed before collection', kind='STALE_REVISION', code=-32010)
+        # Keep a growth sentinel without reserving the entire 100 MiB cap for tiny files.
+        value = stream.read(info.st_size + 1)
+    after = path.lstat()
+    if (not os.path.samestat(info, after) or after.st_nlink > 1
+            or len(value) != info.st_size or after.st_size != info.st_size
+            or after.st_mtime_ns != info.st_mtime_ns):
         raise ContractError('Artifact changed during collection', kind='STALE_REVISION', code=-32010)
     return value
 

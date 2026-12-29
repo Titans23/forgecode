@@ -81,5 +81,5 @@
     "Domain-specific Personal/Robot integrations and new-model/public benchmark scores need their own evidence.",
     "npm/PyPI registry publication is separate from the source release/tag; no registry publication is implied."
   ],
-  "verification_policy": "Separate deterministic checks, native platform acceptance, packaged installation and paid model experiments. Logs stay under ignored .local/implementation or CI artifacts; never replace missing evidence with inferred success."
+  "verification_policy": "Local quick and related checks produce test inventories without CI evidence IDs. Portable CI requires fresh, distinct contract, quality, unit and integration results per platform. Keep native acceptance, packaged installation and paid experiments separate. Preserve JUnit, logs and failed workspaces under ignored .local/implementation or in CI artifacts."
 }

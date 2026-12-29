@@ -117,3 +117,55 @@ def test_install_commands_verify_local_core_and_preserve_legacy():
     assert plain.count(PIN['filename']) >= 3
     assert frozen.index(PIN['sha256']) < frozen.index('sync --frozen')
     assert '.core-dist' not in agent._install_command(source)
+
+
+def test_capture_limits_each_read_to_observed_size_and_checks_twice(tmp_path, monkeypatch):
+    from benchmark.adapters.protocol import capture_tree
+    path = tmp_path / 'tiny'
+    path.write_bytes(b'hi')
+    real = Path.open
+    reads = []
+
+    def observe(self, *args, **kwargs):
+        stream = real(self, *args, **kwargs)
+        if self == path and args == ('rb',):
+            read = stream.read
+            def measured(size):
+                reads.append(size)
+                return read(size)
+            stream.read = measured
+        return stream
+
+    monkeypatch.setattr(Path, 'open', observe)
+    assert capture_tree(tmp_path) == {'tiny': b'hi'}
+    assert reads == [3, 3]
+
+
+@pytest.mark.parametrize('replacement', [b'', b'changed', b'xy'])
+def test_capture_rejects_replacement_before_open(tmp_path, monkeypatch, replacement):
+    from benchmark.adapters.protocol import file_bytes
+    from forge.protocol import ContractError
+    path = tmp_path / 'tiny'
+    path.write_bytes(b'hi')
+    changed = tmp_path / 'changed'
+    changed.write_bytes(replacement)
+    real = Path.open
+
+    def replace(self, *args, **kwargs):
+        if self == path:
+            changed.replace(path)
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'open', replace)
+    with pytest.raises(ContractError, match='changed'):
+        file_bytes(path)
+
+
+def test_capture_retains_per_file_limit(tmp_path):
+    from benchmark.adapters.protocol import file_bytes
+    from forge.protocol import ContractError
+    path = tmp_path / 'bounded'
+    path.write_bytes(b'ab')
+    assert file_bytes(path, limit=2) == b'ab'
+    with pytest.raises(ContractError, match='bound'):
+        file_bytes(path, limit=1)

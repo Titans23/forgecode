@@ -210,13 +210,44 @@ def test_foreign_job_control_cannot_enable_background_dispatch(tmp_path, name):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize('cutoff,reason', [(None, 'wait_timeout'), (12, 'caller_deadline')])
+def test_output_wait_expiry_does_not_kill_job(monkeypatch, cutoff, reason):
+    from forge.runtime import jobs
+    now = 10
+    monkeypatch.setattr(jobs, 'monotonic', lambda: now)
+
+    async def run():
+        manager = jobs.CommandJobs(caller_deadline=cutoff)
+        job = jobs.CommandJob('id', 'call', object(), 'fixture', state='running', started_at=now)
+        manager.jobs[job.id] = job
+
+        async def wake():
+            nonlocal now
+            now = cutoff or 15
+            job.feed('stdout', b'partial')
+
+        monkeypatch.setattr(job.changed, 'wait', wake)
+        result = await manager.output(job.id, wait_for='completion', wait_seconds=5)
+        assert result.metadata['wait_reason'] == reason
+        assert result.metadata['waited_seconds'] == now - 10
+        assert job.state == 'running' and 'partial' in result.content
+
+    asyncio.run(run())
+
+
 def test_background_command_streams_before_completion_and_preserves_one_tool_lifecycle(tmp_path):
     async def run():
         handle = await session(tmp_path)
         conversation = handle.conversation
         try:
+            # A real child cannot finish until the reader has checked cancellation.
+            root = tmp_path / 'project'
+            (root / 'emit.py').write_text(
+                "import pathlib, time\nprint('first', flush=True)\n"
+                "while not pathlib.Path('release').exists(): time.sleep(.02)\n"
+                "print('last', flush=True)\n", encoding='utf-8')
             outcome = await conversation.tool_executor.execute(ToolCall(0, 'start', 'run_command', {
-                'command': command("import time; print('first', flush=True); time.sleep(2); print('last', flush=True)"),
+                'command': f'"{sys.executable}" -u emit.py',
                 'run_in_background': True, 'timeout_seconds': 15}))
             assert outcome.result.success and outcome.result.metadata['background']
             identity = outcome.result.metadata['job_id']
@@ -234,6 +265,7 @@ def test_background_command_streams_before_completion_and_preserves_one_tool_lif
             waiting.cancel()
             with pytest.raises(asyncio.CancelledError): await waiting
             assert conversation.command_jobs.jobs[identity].state == 'running'
+            (root / 'release').touch()
             completed = await conversation.command_jobs.output(identity, wait_for='completion', wait_seconds=15)
             assert completed.metadata['state'] == 'completed' and completed.metadata['wait_reason'] == 'completed'
             final = await conversation.tool_executor.execute(ToolCall(1, 'read-output', 'job_output', {

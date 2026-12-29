@@ -11,6 +11,7 @@ import pytest
 
 import evals.native_swe as native
 import evals.runner as runner
+from tests.evals.git_fixtures import restore_project
 from forge.api import HarnessSession
 from forge.runtime.state import ModelToolCallCompleted, ModelUsageUpdate, TokenUsage, ToolCall
 
@@ -56,14 +57,17 @@ class FixtureAdapter(native.NativeTaskAdapter):
         return await super().grade(*args)
 
 
-def task(tmp_path):
-    cache = tmp_path / 'cache'
-    source = cache / 'sources/acme__sample.git'
+def _create_source(source):
     (source / 'src').mkdir(parents=True)
     (source / 'src/value.txt').write_text('old\n', encoding='utf-8')
     (source / 'pytest.ini').write_text('[pytest]\n', encoding='utf-8')
     runner.initialize_workspace_git(source)
-    commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=source, text=True).strip()
+    return subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=source, text=True).strip()
+
+
+def task(tmp_path):
+    cache = tmp_path / 'cache'
+    commit = restore_project(cache / 'sources/acme__sample.git', _create_source)
     suite = tmp_path / 'suite.json'
     node = 'tests/test_hidden.py::test_fixed'
     suite.write_text(json.dumps({'FAIL_TO_PASS': [node], 'PASS_TO_PASS': [], 'aliases': {},
