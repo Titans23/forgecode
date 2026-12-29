@@ -128,3 +128,54 @@ def test_benchmark_exit_status_matches_internal_terminal_result(monkeypatch, sta
     async def run(*a, **kw): return SimpleNamespace(status=status, stop_reason=reason)
     monkeypatch.setattr(run_forge, 'run_turn', run)
     assert run_forge.main(['--message','offline fixture']) == exit_code
+
+
+def test_evaluation_selects_only_explicit_aliases_and_credentials(monkeypatch, tmp_path):
+    from dataclasses import replace
+    from forge.agents import AgentDefinition
+    from forge.api import RunProfile
+    from forge.config import ConfigurationError
+    from forge.runtime.factory import initial_model
+
+    project = tmp_path / 'project'
+    project.mkdir()
+    (project / '.env').write_text('EVAL_TOKEN=workspace\nFORGE_MODEL=other\n')
+    monkeypatch.setenv('EVAL_TOKEN', 'process-fixture')
+    monkeypatch.setenv('FORGE_MODEL', 'daily')
+    monkeypatch.setenv('OTHER_KEY', 'unrelated')
+    monkeypatch.setattr('forge.compositions.read_settings',
+                        lambda: {'models': {'daily': {'provider': 'anthropic', 'model': 'other'}}})
+    monkeypatch.setattr('forge.config.read_user_config', lambda: pytest.fail('read user settings'))
+    profile = RunProfile.evaluation()
+    agent = AgentDefinition(role_models={'main': 'experiment', 'review': 'reviewer'})
+    models = {alias: {'provider': 'openai_chat', 'model': alias, 'api_key_env': 'EVAL_TOKEN'}
+              for alias in ('experiment', 'reviewer')}
+    opts = SessionOptions(project, profile=profile, data_root=tmp_path / 'state', agent=agent, models=models)
+    made = []
+
+    class Offline:
+        async def aclose(self):
+            pass
+
+    def client(config, **kwargs):
+        made.append((config.model_id, config.api_key))
+        return Offline()
+
+    async def run():
+        async with await HarnessSession.open(opts, model_client_factory=client) as handle:
+            chat = handle.conversation
+            assert chat.model_aliases == models
+            assert chat.model_environment == {'EVAL_TOKEN': 'process-fixture'}
+            await chat.create_role_client('review').aclose()
+            with pytest.raises(ConfigurationError, match='Unknown model alias'):
+                await handle.set_model('daily')
+
+    asyncio.run(run())
+    assert made == [('experiment', 'process-fixture'), ('reviewer', 'process-fixture')]
+    with pytest.raises(ConfigurationError, match='explicit model'):
+        initial_model(replace(opts, agent=AgentDefinition()))
+    with pytest.raises(ConfigurationError, match='Unknown model alias'):
+        initial_model(replace(opts, agent=AgentDefinition(role_models={'main': 'daily'})))
+    monkeypatch.delenv('EVAL_TOKEN')
+    with pytest.raises(ConfigurationError):
+        initial_model(opts)

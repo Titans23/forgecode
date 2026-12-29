@@ -11,7 +11,7 @@ from pathlib import Path
 
 from forge_core.api import HarnessSession as _CoreSession
 from forge_core.events import event_dict as event_dict, TurnCompleted as TurnCompleted
-from forge.config import ForgeConfig, ModelSelection as ModelSelection, model_catalog, model_environment
+from forge.config import ForgeConfig, ModelSelection as ModelSelection, model_catalog, model_environment, session_credentials
 from forge.agents import AgentDefinition
 from forge.messages import UserInput as UserInput
 from forge.permissions.policy import PermissionManager
@@ -154,7 +154,7 @@ async def _open_runtime(options, *, approval_handler=None, model_client_factory=
             intent_routing=options.profile.intent_routing,
             plugin_host=plugin_host, caller_deadline=options.caller_deadline,
             model_aliases=model_catalog(options),
-            model_environment=model_environment(root / '.env', normalize_aliases=False))
+            model_environment=session_credentials(options))
         from forge.runtime.profile import ExecutionProfile
         conversation, journal, state = runtime_factory(root, bindings=bindings,
             execution_profile=ExecutionProfile.sandbox() if writes or options.sandbox == 'full-access' else ExecutionProfile.host(),
@@ -205,7 +205,7 @@ async def _open_core_runtime(options, approval_handler, client_factory, runtime_
         permission_manager=permissions, trusted_extensions=False, intent_routing=False,
         plugin_host=plugin_host, caller_deadline=options.caller_deadline,
         model_aliases=model_catalog(options),
-        model_environment=model_environment(normalize_aliases=False))
+        model_environment=session_credentials(options))
     try:
         conversation, journal, state = runtime_factory(scope, bindings=bindings, agent=options.agent, **resume)
         permissions.bind_session(journal)

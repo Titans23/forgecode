@@ -13,7 +13,7 @@ from forge_core.models import ProviderError, ProviderRegistry as _CoreRegistry
 from forge_core.runtime.factory import create_runtime as assemble_runtime
 from forge.agents import AgentDefinition
 from forge.config import (
-    ConfigurationError, ForgeConfig, ModelSelection, config_for_alias, model_catalog, model_environment,
+    ConfigurationError, ForgeConfig, ModelSelection, config_for_alias, model_catalog, model_environment, session_credentials,
 )
 from forge.coding.agent import Conversation
 from forge.runtime.dependencies import RuntimeBindings
@@ -41,6 +41,8 @@ def initial_model(options):
     path = options.root / '.env' if options.root else None
     default = options.config
     if default is None and options.agent.role_models.get('main', 'default') in ('', 'default'):
+        if options.profile.name == 'evaluation':
+            raise ConfigurationError('Evaluation requires an explicit model configuration or main alias')
         default = ForgeConfig.from_env(model_environment(path))
     aliases = model_catalog(options) if options.agent.role_models.get('main') else {}
     plan = role_plan(options.agent, 'main', aliases, default)
@@ -48,7 +50,7 @@ def initial_model(options):
     if target.credential_ref == 'default':
         return default, plan
     return ModelSelection(**aliases[target.credential_ref]).resolve(
-        model_environment(path, normalize_aliases=False), default), plan
+        session_credentials(options), None if options.profile.name == 'evaluation' else default), plan
 
 
 def initial_config(options):

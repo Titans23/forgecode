@@ -263,9 +263,13 @@ class ModelSelection:
             if url.username or url.password or url.query or url.fragment:
                 raise ValueError('Model endpoint must not contain credentials, query or fragment')
 
-    def resolve(self, environment, base=None):
-        key = self.api_key_env or {'anthropic': 'ANTHROPIC_API_KEY', 'openai_chat': 'OPENAI_API_KEY',
+    @property
+    def credential_name(self):
+        return self.api_key_env or {'anthropic': 'ANTHROPIC_API_KEY', 'openai_chat': 'OPENAI_API_KEY',
             'openai_responses': 'OPENAI_API_KEY', 'deepseek': 'DEEPSEEK_API_KEY', 'gemini': 'GEMINI_API_KEY'}.get(self.provider, 'FORGE_API_KEY')
+
+    def resolve(self, environment, base=None):
+        key = self.credential_name
         inherit = self.api_key_env is None and base and base.provider == self.provider and (
             self.base_url is None or self.base_url.rstrip('/') == base.base_url)
         secret = base.api_key if inherit else environment.get(key, '')
@@ -276,9 +280,20 @@ class ModelSelection:
             input_modalities=self.input_modalities)
 
 
+def session_credentials(options):
+    """Evaluation accepts only credential references from the explicit alias table."""
+    if options.profile.name == 'evaluation':
+        names = {ModelSelection(**row).credential_name for row in options.models.values()}
+        return {name: os.environ[name] for name in names if name in os.environ}
+    path = options.root / '.env' if options.root else None
+    return model_environment(path, normalize_aliases=False)
+
+
 def model_catalog(options):
-    from forge.compositions import read_settings
-    configured = read_settings().get('models', {})
+    configured = {}
+    if options.profile.name != 'evaluation':
+        from forge.compositions import read_settings
+        configured = read_settings().get('models', {})
     if not isinstance(configured, dict) or not isinstance(options.models, dict):
         raise ConfigurationError('Model aliases must be an object')
     result = {**configured, **options.models}
@@ -310,4 +325,6 @@ def config_for_alias(conversation, alias):
     if alias not in conversation.model_aliases:
         raise ConfigurationError(f'Unknown model alias: {alias}')
     selection = ModelSelection(**conversation.model_aliases[alias])
-    return selection.resolve(conversation.model_environment, conversation.default_model_config), selection
+    options = getattr(conversation, 'session_options', None)
+    inherit = options is None or options.profile.name != 'evaluation'
+    return selection.resolve(conversation.model_environment, conversation.default_model_config if inherit else None), selection

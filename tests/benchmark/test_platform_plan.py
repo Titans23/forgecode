@@ -206,3 +206,48 @@ def test_frozen_legacy_limits_are_not_silently_discarded(tmp_path, legacy):
     path.write_text(json.dumps(plan))
     with pytest.raises(ValueError, match='budgets have been removed'):
         platform.run_plan(path, execute=True)
+
+
+def test_frozen_policy_and_roles_are_checked_before_launch(tmp_path, monkeypatch):
+    from benchmark.harbor import run_dataset
+    path = fixture_config(tmp_path)
+    plan_dir = tmp_path / 'plan'
+    plan = platform.make_plan(path, plan_dir)
+    assert plan['run_policy']['model_fallback'] is False
+    assert plan['run_policy']['grader'] == 'official-task-verifier'
+    args = run_dataset.build_parser().parse_args(['--dataset', plan['dataset'], '--task', 'task-a',
+        '--dataset-ref', plan['taskset']['version'], '--source-dir', str(plan_dir / plan['source']),
+        '--taskset-dir', str(plan_dir / 'tasks'), '--launch-plan', str(plan_dir / 'plan.json')])
+    monkeypatch.setattr(run_dataset, 'model_environment', lambda *a, **kw: {'FORGE_MODEL': 'daily'})
+    with pytest.raises(ValueError, match='not set'):
+        run_dataset.effective_configuration(args)
+    monkeypatch.setattr(run_dataset, 'model_environment', lambda *a, **kw: {'FIXTURE_KEY': 'local-fixture'})
+    args.agent = 'oracle'
+    with pytest.raises(ValueError, match='agent'):
+        run_dataset.effective_configuration(args)
+    args.agent = run_dataset.AGENT
+    args.task.append('task-a')
+    with pytest.raises(ValueError, match='task conditions'):
+        run_dataset.effective_configuration(args)
+    args.task.pop()
+    config, manifest = run_dataset.effective_configuration(args)
+    assert config.model_id == 'fixture'
+    assert manifest['run_policy'] == plan['run_policy']
+
+    def rewrite():
+        plan['plan_hash'] = platform.digest({k: v for k, v in plan.items() if k != 'plan_hash'})
+        (plan_dir / 'plan.json').write_text(json.dumps(plan))
+
+    plan['run_policy']['model_fallback'] = True
+    rewrite()
+    with pytest.raises(ValueError, match='protocol'):
+        platform.load_plan(plan_dir)
+    del plan['run_policy']
+    rewrite()
+    original = (plan_dir / 'plan.json').read_bytes()
+    assert platform.run_plan(plan_dir)['status'] == 'planned'
+    assert (plan_dir / 'plan.json').read_bytes() == original
+    plan['composition']['definition']['role_models'] = {'main': 'daily'}
+    rewrite()
+    with pytest.raises(ValueError, match='Unconfigured frozen role'):
+        platform.load_plan(plan_dir)

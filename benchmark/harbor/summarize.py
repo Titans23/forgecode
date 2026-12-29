@@ -685,6 +685,8 @@ def comparison_conditions(run_dir: Path) -> dict:
     definition = composition.get('definition') or {}
     protocol = {key: experiment.get(key) for key in
         ('harbor_version', 'attempts', 'task_retries', 'concurrency', 'timeout_multiplier', 'agent_setup_timeout_multiplier')}
+    if 'run_policy' in experiment:
+        protocol['run_policy'] = experiment['run_policy']
     # Older runs had only Harbor's shared trial cap, with no preparation cap.
     protocol['setup_concurrency'] = experiment.get('setup_concurrency', experiment.get('concurrency'))
     return {'dataset': {'name': experiment.get('dataset'), 'version': experiment.get('taskset', {}).get('version'), 'tasks': task_identities},

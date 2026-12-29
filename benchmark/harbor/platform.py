@@ -21,9 +21,17 @@ from forge.config import ModelSelection
 from forge.validation import digest
 
 
+PROTOCOL = {'feedback': 'none', 'attempts': 1, 'task_retries': 0, 'official_task_images': True}
+# v1 plans without this record retain the historical protocol.
+RUN_POLICY = {
+    'model_fallback': False, 'model_retries': 2, 'request_timeout_seconds': 120,
+    'usage': 'evaluation-only', 'accounting': 'request-attempts', 'grader': 'official-task-verifier',
+    'timeout_multiplier': 1, 'agent_setup_timeout_multiplier': 12,
+}
+
+
 def credential_name(selection):
-    return selection.get('api_key_env') or {'anthropic': 'ANTHROPIC_API_KEY', 'openai_responses': 'OPENAI_API_KEY',
-        'openai_chat': 'OPENAI_API_KEY', 'deepseek': 'DEEPSEEK_API_KEY', 'gemini': 'GEMINI_API_KEY'}.get(selection['provider'], 'FORGE_API_KEY')
+    return ModelSelection(**selection).credential_name
 
 
 def credential_references(value):
@@ -100,8 +108,8 @@ def make_plan(config_path, destination):
         'completion_policy': definition.completion, 'execution': dict(EVALUATION_EXECUTION),
         'composition': {'definition': delivered_definition, 'files': bundle_manifest['files'], 'dependencies': dependencies},
         'bundle': 'agent.zip', 'bundle_sha256': sha256(bundle.read_bytes()).hexdigest(),
-        'credential_references': sorted(references), 'protocol': {'feedback': 'none', 'attempts': 1, 'task_retries': 0,
-            'official_task_images': True}, 'model_api_calls': 0}
+        'credential_references': sorted(references), 'protocol': dict(PROTOCOL),
+        'run_policy': dict(RUN_POLICY), 'model_api_calls': 0}
     value['plan_hash'] = digest(value)
     (destination / 'plan.json').write_text(json.dumps(value, indent=2) + '\n', encoding='utf-8')
     return value
@@ -116,6 +124,16 @@ def load_plan(path):
         raise ValueError('Launch plan bytes changed')
     if value.get('harness_budgets') is not False or 'budget' in value:
         raise ValueError('Harness budgets have been removed; create a new launch plan instead of ignoring frozen limits')
+    if value.get('protocol') != PROTOCOL or value.get('run_policy', RUN_POLICY) != RUN_POLICY:
+        raise ValueError('Unsupported frozen evaluation protocol')
+    roles = value['composition']['definition'].get('role_models', {})
+    for alias in roles.values():
+        if alias and alias != 'default' and alias not in value['models']:
+            raise ValueError(f'Unconfigured frozen role model: {alias}')
+    if roles.get('main') not in (None, '', 'default'):
+        selected = asdict(ModelSelection(**value['models'][roles['main']]))
+        if selected != value['model']:
+            raise ValueError('Frozen main alias differs from the selected model')
     from forge.validation import relative_file
     for key in ('source', 'bundle'):
         relative_file(value[key])
@@ -175,4 +193,10 @@ async def prepare_runtime(composition, bindings, project):
     bundle.write_bytes(raw)
     import_agent(bundle, root / 'imported')
     agent = load_definition(root / 'imported/agent.json', trust=True)
-    return agent, replace(bindings, model_aliases=composition['models'], model_environment=dict(os.environ))
+    aliases = composition['models']
+    for alias in agent.role_models.values():
+        if alias and alias != 'default' and alias not in aliases:
+            raise ValueError(f'Unconfigured frozen role model: {alias}')
+    names = {credential_name(row) for row in aliases.values()}
+    return agent, replace(bindings, model_aliases=aliases,
+                          model_environment={key: os.environ[key] for key in names if key in os.environ})

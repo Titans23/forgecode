@@ -160,7 +160,7 @@ def effective_configuration(args) -> tuple[ForgeConfig | None, dict]:
         plan_path, launch_plan = load_plan(args.launch_plan)
         if launch_plan['composition']['definition']['plugins'] and not args.trust_plugins:
             raise ValueError('Frozen plugin composition requires --trust-plugins')
-        if args.prepare_only or args.prepared_images or args.force_build or args.agent == 'oracle':
+        if args.prepare_only or args.prepared_images or args.force_build:
             raise ValueError('Frozen plans use official task images directly')
         if (args.source_dir.resolve() != (plan_path.parent / launch_plan['source']).resolve()
                 or args.taskset_dir is None or args.taskset_dir.resolve() != plan_path.parent / 'tasks'
@@ -168,7 +168,13 @@ def effective_configuration(args) -> tuple[ForgeConfig | None, dict]:
                 or any(value is not None for value in (args.model, args.provider, args.base_url, args.max_output_tokens,
                                                        args.context_window, args.reasoning_effort))):
             raise ValueError('Frozen plan source, tasks and model settings cannot be overridden')
-        config = ModelSelection(**launch_plan['model']).resolve(model_environment(args.env_file, normalize_aliases=False))
+        if args.agent != AGENT or args.all or args.n_tasks is not None:
+            raise ValueError('Frozen plans require the selected ForgeCode agent and exact task list')
+        credentials = model_environment(args.env_file, normalize_aliases=False)
+        config = ModelSelection(**launch_plan['model']).resolve(credentials)
+        roles = launch_plan['composition']['definition'].get('role_models', {})
+        for alias in set(roles.values()) - {'default', ''}:
+            ModelSelection(**launch_plan['models'][alias]).resolve(credentials)
     else:
         config = None if args.agent == 'oracle' or args.prepare_only else ForgeConfig.from_env(model_environment(args.env_file, overrides))
     model = {key: value for key, value in asdict(config).items() if key != 'api_key'} if config else None
@@ -195,10 +201,16 @@ def effective_configuration(args) -> tuple[ForgeConfig | None, dict]:
         from benchmark.harbor.platform import runtime_bundle
         if launch_plan.get('execution', EVALUATION_EXECUTION) != EVALUATION_EXECUTION:
             raise ValueError('Frozen plan execution policy cannot be overridden')
-        if args.dataset != launch_plan['dataset'] or set(args.task) != set(launch_plan['taskset']['tasks']):
+        if args.dataset != launch_plan['dataset'] or args.task != list(launch_plan['taskset']['tasks']):
             raise ValueError('Launch arguments differ from frozen task conditions')
         if args.max_retries != 0 or args.concurrency != 1 or args.timeout_multiplier not in (None, 1) or args.agent_setup_timeout_multiplier != 12:
             raise ValueError('Launch protocol differs from frozen plan')
+        if 'run_policy' in launch_plan:
+            policy = launch_plan['run_policy']
+            if (config.request_timeout_seconds != policy['request_timeout_seconds']
+                    or manifest['grader']['protocol'] != policy['grader'] or manifest['usage'] != policy['usage']):
+                raise ValueError('Frozen model, accounting or grader policy differs from runtime')
+            manifest['run_policy'] = policy
         manifest['harness'].update(launch_plan['harness'])
         completion = launch_plan.get('completion_policy', 'strict')
         if args.completion_policy is not None and args.completion_policy != completion:
@@ -225,6 +237,8 @@ def frozen_job(args, manifest, taskset, source, output):
     from benchmark.adapters.materialize import resolve_task
     frozen = {key: manifest[key] for key in ('run_id', 'parameters', 'harness', 'source_manifest', 'model')}
     frozen['completion_policy'] = manifest.get('completion_policy', 'strict')
+    if 'run_policy' in manifest:
+        frozen['run_policy'] = manifest['run_policy']
     if manifest.get('composition'):
         frozen['composition'] = json.loads(json.dumps(manifest['composition']))
         for selection in frozen['composition']['models'].values():

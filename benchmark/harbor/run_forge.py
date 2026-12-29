@@ -99,6 +99,11 @@ async def run_turn(
     selected_policy = frozen_configuration.get('completion_policy', 'strict') if frozen_configuration else completion_policy
     if selected_policy not in {'normal', 'strict'}:
         raise ValueError('Completion policy must be normal or strict')
+    run_policy = (frozen_configuration or {}).get('run_policy')
+    if run_policy is not None:
+        from benchmark.harbor.platform import RUN_POLICY
+        if run_policy != RUN_POLICY:
+            raise ValueError('Unsupported frozen evaluation policy')
     policy = BENCHMARK_TASK_POLICY if selected_policy == 'strict' else None
     bound_plan=None
     if frozen_configuration:
@@ -178,6 +183,14 @@ async def run_turn(
             actual = {key: value for key, value in asdict(conversation.model_config).items() if key != 'api_key'}
             if actual != frozen_configuration['model']:
                 raise ValueError('Prepared model configuration differs from frozen experiment')
+        if run_policy is not None:
+            if conversation.model_config.request_timeout_seconds != run_policy['request_timeout_seconds']:
+                raise ValueError('Frozen request timeout differs from prepared model')
+            if runtime_bindings.model_client_factory is None:
+                route = conversation.client.plan
+                if (len(route.candidates) != 1 or route.fallback_on
+                        or route.max_retries != run_policy['model_retries']):
+                    raise ValueError('Frozen plan does not permit a different model route or retry policy')
         if bound_plan:
             identity=bound_plan['spec']['harness']
             if (sha256(conversation.system_prompt.encode('utf-8')).hexdigest()!=identity['prompt_sha256']
