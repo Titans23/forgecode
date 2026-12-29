@@ -222,7 +222,9 @@ uv run --no-sync python scripts/check_core_release.py --manifest /path/to/manife
 
 消费方 CI 从锁定版本的 Release 取得 `manifest.json` 和 wheel。两份附件均需就绪，不能由相邻源码目录代替。
 
-修改时运行相关行为测试；稳定后运行对应回归与质量/契约检查，提交推送并核对 CI。文档变更检查引用、示例和一致性。日志写入 `.local/implementation`，历史 test count 不证明当前版本通过。
+修改时先运行相关行为测试，稳定后运行对应回归、质量和契约检查，提交推送并核对 CI。文档变更检查引用、示例和一致性。
+
+`scripts/impl.py verify` 在 `.local/implementation` 保留 JUnit、日志和证据索引。普通测试成功且源码未变化时，只清理本轮创建的临时工作区。失败、跳过或中断时保留现场。原生验收和历史目录单独管理。历史测试数量不能证明当前版本通过。
 
 常用维护入口如下；一次性复现和性能测量脚本放在忽略的 `.local/implementation`，有长期用途后再纳入仓库。
 

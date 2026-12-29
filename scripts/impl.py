@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import platform
 import shutil
+import stat
 import subprocess
 import sys
 import tomllib
@@ -227,15 +228,40 @@ def pytest_outcome(exit_code: int, report: Path) -> tuple[str, dict]:
     return 'pass', counts
 
 
+def _remove_passed_workspace(output: Path, owner: os.stat_result) -> None:
+    """Only dispose of the scratch directory created by this verification."""
+    path = output / 'tmp'
+    if (path.resolve(strict=True) != ROOT.resolve() / '.local' / 'implementation' / output.name / 'tmp'
+            or path.is_symlink() or path.is_junction() or not path.is_dir()
+            or not os.path.samestat(owner, path.lstat())):
+        raise ValueError('Verification workspace was redirected or replaced')
+
+    def retry_readonly(function, name, error):
+        # Windows Git fixtures contain read-only objects. Never chmod shared files.
+        file = Path(name)
+        info = file.lstat()
+        if (os.name != 'nt' or function is not os.unlink or not isinstance(error, PermissionError)
+                or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_mode & stat.S_IWRITE
+                or not file.resolve(strict=True).is_relative_to(path)):
+            raise error
+        file.chmod(stat.S_IWRITE | stat.S_IREAD)
+        file.unlink()
+
+    shutil.rmtree(path, onexc=retry_readonly)
+
+
 def verify(suite: str, task_id: str | None = None, *, prepared_source_hash: str | None = None) -> dict:
     if prepared_source_hash is not None and prepared_source_hash != source_fingerprint(ROOT):
         raise ValueError("Prepared validation batch has changed source; prepare it again")
     evidence_id = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + uuid4().hex[:8]
     output = ROOT / '.local' / 'implementation' / evidence_id
+    if output.resolve() != ROOT.resolve() / '.local' / 'implementation' / evidence_id:
+        raise ValueError('Verification output must stay in the repository')
     output.mkdir(parents=True)
     if suite not in SUITES:
         raise ValueError('Verification suite is not shipped by the terminal bundle')
     native = False
+    owner = None
     grouped = suite in ('contracts', 'quality', 'security')
     report_path = output / ('packaging.json' if grouped else 'junit.xml')
     unavailable = False
@@ -245,7 +271,14 @@ def verify(suite: str, task_id: str | None = None, *, prepared_source_hash: str 
         if prepared_source_hash:
             argv += ['--prepared-source-hash', prepared_source_hash]
     else:
-        temporary = (ROOT.parent / ('native-' + evidence_id) if suite == 'terminal-native' else output/'tmp')
+        if suite == 'terminal-native':
+            temporary = ROOT.parent / ('native-' + evidence_id)
+        else:
+            # pytest clears --basetemp on startup, so own its parent independently.
+            scratch = output / 'tmp'
+            scratch.mkdir()
+            owner = scratch.lstat()
+            temporary = scratch / 'work'
         argv = [sys.executable, '-X', 'utf8', '-m', 'pytest', *SUITES[suite], '-q', '--tb=short',
                 '--basetemp', str(temporary), '--junitxml', str(report_path)]
     started = datetime.now(timezone.utc).isoformat()
@@ -319,6 +352,8 @@ def verify(suite: str, task_id: str | None = None, *, prepared_source_hash: str 
                 'report_hash': sha256(report_path.read_bytes()).hexdigest() if report_path.exists() else None,
                 'status': status, 'tests': counts}
     write_json(ROOT / '.local/implementation/evidence' / f'{evidence_id}.json', evidence)
+    if status == 'pass' and owner is not None:
+        _remove_passed_workspace(output, owner)
     return evidence
 
 

@@ -122,7 +122,8 @@ def test_verify_keeps_real_reports_local_and_gate_can_read_them(tmp_path, monkey
     monkeypatch.setattr(impl, 'DOCS', tmp_path / 'docs/implementation')
     monkeypatch.setitem(impl.SUITES, 'unit', ['tests/test_example.py'])
     (tmp_path / 'tests').mkdir()
-    (tmp_path / 'tests/test_example.py').write_text('def test_actual(): assert 2 + 2 == 4\n')
+    sample = tmp_path / 'tests/test_example.py'
+    sample.write_text("def test_actual(tmp_path): (tmp_path / 'trace.txt').write_text('fixture')\n")
     (tmp_path / 'scripts').mkdir()
     (tmp_path / 'scripts/build_bridge.py').write_text('# No bridge needed by this isolated report-storage fixture.\n')
     subprocess.run(['git', 'init', '-q', str(tmp_path)], check=True)
@@ -130,8 +131,22 @@ def test_verify_keeps_real_reports_local_and_gate_can_read_them(tmp_path, monkey
     subprocess.run(['git', '-c', 'user.name=Report test', '-c', 'user.email=report@example.invalid',
                     'commit', '-qm', 'fixture'], cwd=tmp_path, check=True)
 
-    record = impl.verify('unit')
-    assert record['status'] == 'pass'
+    neighbor = tmp_path / '.local/implementation/prior/tmp/note.txt'
+    neighbor.parent.mkdir(parents=True)
+    neighbor.write_text('unrelated')
+    for _ in range(2):
+        record = impl.verify('unit')
+        assert record['status'] == 'pass'
+        assert not (tmp_path / record['report_ref']).parent.joinpath('tmp').exists()
+        assert (tmp_path / record['stdout_ref']).is_file()
+        assert (tmp_path / record['stderr_ref']).is_file()
+    sample.write_text("def test_actual(tmp_path):\n    (tmp_path / 'trace.txt').write_text('failure')\n    assert False\n")
+    failure = impl.verify('unit')
+    assert failure['status'] == 'fail'
+    failed_dir = (tmp_path / failure['report_ref']).parent
+    assert any(p.read_text() == 'failure' for p in (failed_dir / 'tmp').rglob('trace.txt'))
+    assert check_evidence(tmp_path, failure)['status'] == 'fail'
+    assert neighbor.read_text() == 'unrelated'
     saved = load_evidence(tmp_path, record['evidence_id'])
     assert saved == record
     assert check_evidence(tmp_path, saved)['counts']['collected'] == 1
@@ -140,6 +155,27 @@ def test_verify_keeps_real_reports_local_and_gate_can_read_them(tmp_path, monkey
     import pytest
     with pytest.raises(ValueError, match='hash changed'):
         check_evidence(tmp_path, saved)
+
+
+def test_cleanup_refuses_replaced_or_unrelated_workspace(tmp_path, monkeypatch):
+    import pytest
+    impl = load_impl()
+    monkeypatch.setattr(impl, 'ROOT', tmp_path)
+    output = tmp_path / '.local/implementation/test-run'
+    owned = output / 'tmp'
+    owned.mkdir(parents=True)
+    original = owned.lstat()
+    owned.rename(output / 'original')
+    owned.mkdir()
+    (owned / 'note').write_text('preserve')
+    with pytest.raises(ValueError, match='redirected or replaced'):
+        impl._remove_passed_workspace(output, original)
+    assert (owned / 'note').read_text() == 'preserve'
+    outside = tmp_path / 'unrelated/tmp'
+    outside.mkdir(parents=True)
+    with pytest.raises(ValueError, match='redirected or replaced'):
+        impl._remove_passed_workspace(outside.parent, outside.lstat())
+    assert outside.is_dir()
 
 
 def test_explicit_audit_output_does_not_create_documentation(tmp_path, monkeypatch):
