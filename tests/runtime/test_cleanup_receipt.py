@@ -198,7 +198,7 @@ raise SystemExit(main())
 
 
 def test_helper_cleanup_deadline_is_reported_even_when_command_succeeds(tmp_path, monkeypatch):
-    from forge.sandbox.process_owner import LocalProcessOwner
+    from forge.release.process_owner import LocalProcessOwner
 
     wrap_worker(monkeypatch, """
 from forge.tools import linux_process_worker
@@ -333,7 +333,7 @@ raise SystemExit(main())
 
 
 def test_owner_cancelled_twice_before_ready(tmp_path, monkeypatch):
-    from forge.sandbox.process_owner import LocalProcessOwner
+    from forge.release.process_owner import LocalProcessOwner
 
     wrap_worker(monkeypatch, """
 import time
@@ -371,7 +371,7 @@ raise SystemExit(main())
 
 @pytest.mark.parametrize('stream', [1, 2])
 def test_full_output_and_blocked_stdin_do_not_block_cleanup(tmp_path, stream):
-    from forge.sandbox.process_owner import LocalProcessOwner
+    from forge.release.process_owner import LocalProcessOwner
 
     async def run():
         code = f"""import os, signal
@@ -399,7 +399,7 @@ while True:
 
 
 def test_repeated_calls_release_pipe_fds_and_tasks(tmp_path):
-    from forge.sandbox.process_owner import LocalProcessOwner
+    from forge.release.process_owner import LocalProcessOwner
 
     async def run():
         async def cycle():
@@ -438,7 +438,7 @@ raise SystemExit(main())
         # Only the nested command loses its receipt. The outer supervisor is real.
         helper = f"""
 from forge.release import processes
-from forge.sandbox.file_worker import main
+from forge.tools.file_worker import main
 original = processes.worker_argv
 def wrapped(*args, **kwargs):
     argv = original(*args, **kwargs)
@@ -447,7 +447,7 @@ def wrapped(*args, **kwargs):
 processes.worker_argv = wrapped
 raise SystemExit(main())
 """
-        monkeypatch.setattr('forge.sandbox.file_client.worker_argv',
+        monkeypatch.setattr('forge.tools.file_client.worker_argv',
                             lambda: [sys.executable, '-I', '-B', '-c', helper])
     else:
         wrap_worker(monkeypatch, lost)

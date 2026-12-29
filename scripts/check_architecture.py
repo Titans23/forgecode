@@ -14,7 +14,7 @@ CORE_FILES = {
 }
 OPTIONAL_DOMAINS = (
     'forge.application', 'forge.engine', 'forge.cli', 'forge.terminal',
-    'forge.sandbox', 'forge.tasks', 'forge.skills', 'forge.mcp', 'forge.channels', 'forge.subagents',
+    'forge.tools.file_backend', 'forge.tools.file_client', 'forge.tasks', 'forge.skills', 'forge.mcp', 'forge.channels', 'forge.subagents',
     'forge.context.repository', 'forge.context.working', 'forge.context.coding', 'forge.file_mutations',
     'forge.runtime.jobs', 'forge.runtime.completion', 'forge.runtime.workspace',
     'forge.coding.completion', 'forge.coding.workspace',
@@ -167,9 +167,9 @@ def violations(root=ROOT, *, check_layout=True):
                     and not (name == 'compatibility_cli.py' and node not in eager
                              and module == 'forge.application.legacy_import') or
                     node in eager and optional_domain(module) or
-                    relative.parts[0] in {'runtime', 'coding', 'context', 'tools', 'sandbox', 'sessions'}
+                    relative.parts[0] in {'runtime', 'coding', 'context', 'tools', 'sessions'}
                     and module.startswith(('forge.cli', 'forge.application.models')) or
-                    relative.parts[0] == 'sandbox' and module in {'forge.coding.agent', 'forge.runtime.agent_loop'} or
+                    name in {'tools/file_backend.py','tools/file_client.py','tools/file_worker.py'} and module in {'forge.coding.agent', 'forge.runtime.agent_loop'} or
                     relative.as_posix() == 'runtime/runner.py' and node in executable
                     and module in {'forge.coding.agent', 'forge.runtime.agent_loop'} or
                     relative.as_posix() == 'application/evaluations.py'
@@ -184,8 +184,7 @@ def violations(root=ROOT, *, check_layout=True):
                     and module == 'forge.runtime.model_client' or
                     relative.as_posix() == 'observability/projection.py'
                     and module == 'forge.engine.persistence' or
-                    relative.as_posix() == 'release/toolchains.py'
-                    and module == 'forge.sandbox.launcher' or
+                    module.startswith(('forge.sandbox.', 'forge.office.')) or module in {'forge.sandbox', 'forge.office', 'forge.channels.feishu'} or
                     relative.as_posix() in {'runtime/check_contracts.py', 'runtime/delivery.py',
                                                 'coding/check_contracts.py', 'coding/delivery.py'}
                     and module in {'forge.runtime.completion', 'forge.coding.completion'})

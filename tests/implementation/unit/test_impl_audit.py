@@ -125,7 +125,6 @@ def test_verify_keeps_real_reports_local_and_gate_can_read_them(tmp_path, monkey
     sample = tmp_path / 'tests/test_example.py'
     sample.write_text("def test_actual(tmp_path): (tmp_path / 'trace.txt').write_text('fixture')\n")
     (tmp_path / 'scripts').mkdir()
-    (tmp_path / 'scripts/build_bridge.py').write_text('# No bridge needed by this isolated report-storage fixture.\n')
     subprocess.run(['git', 'init', '-q', str(tmp_path)], check=True)
     subprocess.run(['git', 'add', '.'], cwd=tmp_path, check=True)
     subprocess.run(['git', '-c', 'user.name=Report test', '-c', 'user.email=report@example.invalid',

@@ -10,7 +10,7 @@ import pytest
 @pytest.mark.parametrize('arguments',[
     ['-m','forge','--help'],['-m','forge','--version'],['-m','forge.engine','--help'],
     ['-m','forge','--show-profile'],['-m','forge','--profile','evaluation','list','--json'],
-    ['scripts/build_bridge.py','--help'],['scripts/materialize_experiment.py','--help'],['scripts/delivery_experiment.py','--help'],
+    ['scripts/materialize_experiment.py','--help'],['scripts/delivery_experiment.py','--help'],
     ['scripts/prefetch_dataset_images.py','--help'],
     ['-m','benchmark.core.results','--help']])
 def test_documented_source_entry_points_are_real(arguments):

@@ -5,7 +5,7 @@ import sys
 from urllib.request import urlopen
 
 from forge.engine.lifecycle import PhaseLifecycle
-from forge.sandbox.process_owner import LocalProcessOwner
+from forge.release.process_owner import LocalProcessOwner
 
 
 async def server(root):

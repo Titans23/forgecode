@@ -1,4 +1,4 @@
-"""Verify delivered wheel bytes, sandbox inventory and excluded client assets."""
+"""Verify delivered wheel bytes, excluded client assets."""
 import argparse
 from hashlib import sha256
 import json
@@ -7,8 +7,6 @@ import sys
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from forge.sandbox.assets import (MANIFEST, TAGS, VERSION, host_target, native_filename,
-                                  packaged_inventory, validate_inventory)
 
 
 def check_control_plane(archive, names):
@@ -39,7 +37,7 @@ def check_base(archive):
     if any(name.startswith(('forge_core/', 'forge_core-')) for name in names):
         raise ValueError('ForgeCore must be installed from its own pinned wheel')
     retired = {'training', 'training.py', 'distillation', 'distillation.py', 'qwen_tool_distillation.py'}
-    if any(name.startswith(('extensions/', 'benchmark/analysis/'))
+    if any(name.startswith(('extensions/', 'benchmark/analysis/', 'forge/sandbox/', 'forge/office/', 'forge/channels/feishu.'))
            or retired.intersection(PurePosixPath(name).parts) or name in {
             'forge/runtime/model_budget.py', 'forge/engine/http_adapter.py',
             'forge/sandbox/windows_python_compat.py'} for name in names):
@@ -51,47 +49,13 @@ def check_base(archive):
     check_control_plane(archive, names)
 
 
-def check_native(archive, filename):
-    if filename != native_filename():
-        raise ValueError('Unexpected native wheel version or platform')
-    prefix = 'forge_code_native/'
-    dist = f'forge_code_native-{VERSION}.dist-info/'
-    names = set(archive.namelist())
-    manifest = packaged_inventory(archive.read(prefix + MANIFEST))
-    files = {entry['path']: entry['sha256'] for entry in manifest['files']}
-    files['package-lock.json'] = manifest['package_lock_sha256']
-    expected = {prefix + path for path in files} | {prefix + MANIFEST} | {
-        dist + path for path in ('WHEEL', 'METADATA', 'RECORD', 'licenses/LICENSE',
-                               'licenses/THIRD_PARTY_NOTICES.md', 'licenses/licenses/pi.txt',
-                               'licenses/licenses/deepseek-harness.txt')}
-    if len(names) != len(archive.namelist()) or names != expected:
-        raise ValueError('Native wheel differs from its verified inventory')
-    if (f'Version: {VERSION}' not in archive.read(dist + 'METADATA').decode().splitlines()
-            or f'Tag: py3-none-{TAGS[host_target()]}' not in archive.read(dist + 'WHEEL').decode().splitlines()):
-        raise ValueError('Native wheel metadata mismatch')
-    def read(name):
-        return archive.read(prefix + name)
-    for path, expected_hash in files.items():
-        if sha256(read(path)).hexdigest() != expected_hash:
-            raise ValueError('Sandbox asset hash differs: ' + path)
-        if path.endswith('/landlock-run') and not archive.getinfo(prefix + path).external_attr >> 16 & 0o111:
-            raise ValueError('Linux sandbox launcher must be executable')
-    validate_inventory(manifest, read)
-    return len(manifest['files'])
-
-
 def check(path):
-    count = 0
     with zipfile.ZipFile(path) as archive:
-        if path.name.startswith('forge_code_native-'):
-            count = check_native(archive, path.name)
-        else:
-            check_base(archive)
-            if path.stat().st_size > 2 * 1024 * 1024:
-                raise ValueError('Python wheel exceeds 2 MiB')
+        check_base(archive)
+        if path.stat().st_size > 2 * 1024 * 1024:
+            raise ValueError('Python wheel exceeds 2 MiB')
     return {'status': 'pass', 'scope': 'wheel-contents', 'wheel': path.name,
-            'sha256': sha256(path.read_bytes()).hexdigest(), 'bytes': path.stat().st_size,
-            'sandbox_files': count}
+            'sha256': sha256(path.read_bytes()).hexdigest(), 'bytes': path.stat().st_size}
 
 
 def main():

@@ -8,9 +8,9 @@ import pytest
 
 from forge.application.models import ContractError, canonical_hash
 from forge.engine.persistence import new_id
-from forge.sandbox.capabilities import CapabilityReport, unavailable_report
-from forge.sandbox.path_policy import PathPolicy, validate_path_syntax
-from forge.sandbox.policy import compile_policy
+from forge.permissions.workspace import require_workspace_policy
+from forge.permissions.paths import PathPolicy, validate_path_syntax
+from forge.permissions.workspace import compile_policy
 
 
 def policy_input(tmp_path):
@@ -29,20 +29,9 @@ def policy_input(tmp_path):
     return root, workspace, policy
 
 
-def declared_capabilities():
-    # Pure compiler input, not a native capability measurement or FakeSandbox.
-    value = unavailable_report(platform='linux-native', backend_version='0.0.78').value
-    value.update(read_isolation='protected_paths', write_isolation=True, direct_network_isolation=True,
-        socket_isolation=True, process_cleanup=True, readiness='ready')
-    for name in ('read_isolation', 'write_isolation', 'direct_network_isolation', 'socket_isolation', 'process_cleanup'):
-        value['verification'][name] = {'status': 'verified', 'evidence_refs': ['unit-policy-input-only']}
-    return CapabilityReport(value)
-
-
 def test_write_limit_does_not_become_read_allowlist_and_hash_is_frozen(tmp_path):
     root, workspace, policy = policy_input(tmp_path)
     snapshot = compile_policy(policy, workspace)
-    declared_capabilities().require(snapshot.value)
     assert snapshot.value['filesystem']['write_roots'] == [str(root)]
     assert snapshot.value['filesystem']['read_mode'] == 'backend_default_with_protected_paths'
     assert snapshot.sha256 == canonical_hash(snapshot.value)
@@ -64,38 +53,18 @@ def test_stronger_requirements_fail_before_backend_start(tmp_path, requirement):
         policy['limits'][key] = {'value': 1024, 'enforcement': 'hard_required'}
     snapshot = compile_policy(policy, workspace)
     with pytest.raises(ContractError) as error:
-        declared_capabilities().require(snapshot.value)
+        require_workspace_policy(snapshot.value)
     assert error.value.kind == 'CAPABILITY_UNSATISFIED'
 
 
 def test_workspace_backend_refuses_strict_read(tmp_path):
-    from forge.sandbox.workspace_backend import require_workspace_policy
     _, _, policy = policy_input(tmp_path)
     policy['filesystem']['read_mode'] = 'strict_allowlist_required'
     with pytest.raises(ContractError, match='read/network/hard-resource'):
         require_workspace_policy(policy)
 
 
-def test_unverified_capability_booleans_cannot_authorize_execution(tmp_path):
-    _, workspace, policy = policy_input(tmp_path)
-    caps = declared_capabilities().value
-    caps.pop('verification')
-    with pytest.raises(ContractError, match='verified'):
-        CapabilityReport(caps).require(compile_policy(policy, workspace).value)
-    caps = declared_capabilities().value
-    caps['verification']['write_isolation'] = {'status': 'partial', 'evidence_refs': ['partial-input']}
-    with pytest.raises(ContractError):
-        CapabilityReport(caps).require(compile_policy(policy, workspace).value)
-
-
-def test_unavailable_report_truthfully_keeps_all_native_features_unsupported():
-    report = unavailable_report()
-    assert report.value['readiness'] == 'unavailable'
-    assert all(item['status'] == 'unsupported' and item['evidence_refs'] == [] for item in report.value['verification'].values())
-
-
 def test_workspace_backend_cannot_discard_a_hard_resource_requirement(tmp_path):
-    from forge.sandbox.workspace_backend import require_workspace_policy
     _, _, policy = policy_input(tmp_path)
     policy['filesystem']['read_mode'] = 'host_default'
     policy['network']['mode'] = 'inherit'
@@ -107,7 +76,11 @@ def test_workspace_backend_cannot_discard_a_hard_resource_requirement(tmp_path):
 def test_best_effort_does_not_claim_hard_resource_enforcement(tmp_path):
     _, workspace, policy = policy_input(tmp_path)
     policy['limits']['memory_bytes'] = {'value': 1024, 'enforcement': 'best_effort'}
-    assert declared_capabilities().require(compile_policy(policy, workspace).value)['memory'] == 'unavailable'
+    policy['filesystem']['read_mode'] = 'host_default'
+    policy['network']['mode'] = 'inherit'
+    snapshot = compile_policy(policy, workspace)
+    require_workspace_policy(snapshot.value)
+    assert snapshot.value['limits']['memory_bytes']['enforcement'] == 'best_effort'
 
 
 @pytest.mark.parametrize('name', ['NODE_OPTIONS', 'PYTHONPATH', 'LD_PRELOAD', 'ANTHROPIC_API_KEY', 'MY_SECRET', 'ELECTRON_RUN_AS_NODE'])

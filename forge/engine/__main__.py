@@ -77,7 +77,7 @@ def main(argv=None):
                     source_root=args.evaluation_source)
             with Store(args.data_dir) as store:
                 service = create_application(store, profile=args.profile, mode=args.execution_mode,
-                    profile_id=args.profile_id, native_execution=True, scripted=scripted,
+                    profile_id=args.profile_id, scripted=scripted,
                     interactive_approvals=args.interactive_approvals, observation_options=observations,
                     evaluation_adapter=adapter)
                 return asyncio.run(RpcServer(EngineMethods(service, profile=args.profile, interactive_approvals=args.interactive_approvals), principal=args.principal,parent_lease=parent_lease).run(input_descriptor, output_descriptor))

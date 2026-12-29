@@ -10,7 +10,7 @@ import time
 from typing import Any
 
 from forge.hooks.models import HookEvent, HookSpec
-from forge.sandbox.process_owner import LocalProcessOwner
+from forge.release.process_owner import LocalProcessOwner
 from forge.tools.shell import sanitized_process_environment
 
 

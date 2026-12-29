@@ -67,7 +67,7 @@ def supervise(argv, *, preserve_on_success=False, timeout_seconds=None, service_
         preserve = preserve_on_success and service_receipts is None and not interrupted and exit_code == 0
         transferred = {}
         if service_receipts is not None and process is not None and not interrupted and (timed_out or process.returncode is not None):
-            from forge.sandbox.process_owner import linux_process_identity
+            from forge.release.process_owner import linux_process_identity
             for path in Path(service_receipts).glob('exec-*.json'):
                 try:
                     receipt = json.loads(path.read_text())

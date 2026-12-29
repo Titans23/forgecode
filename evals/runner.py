@@ -29,7 +29,7 @@ from forge_core.models import ModelClient
 from forge_core.events.model import ToolCall
 from forge_core.events.conversation import TurnResult
 from forge.coding.verification import verification_kind
-from forge.sandbox.path_policy import inspect_path
+from forge.permissions.paths import inspect_path
 from forge.tools.shell import ProcessResult
 from forge.sessions.store import SessionStore
 from uuid import uuid4
@@ -173,9 +173,6 @@ class PreparedFixture(AbstractContextManager['PreparedFixture']):
         self._temporary = TemporaryDirectory(prefix=f'forge-{case.id}-', delete=False)
         self.root = Path(self._temporary.name)
         self.retain = False
-        if sys.platform == 'win32':
-            from forge.sandbox.windows_worker import grant_controller_access
-            grant_controller_access(self.root)
         self.source_root = self.root / 'source'
         self.workspace = self.source_root / PurePosixPath(case.repo)
         self.hidden_files: tuple[HiddenFile, ...] = ()

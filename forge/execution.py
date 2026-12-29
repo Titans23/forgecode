@@ -1,4 +1,4 @@
-"""Optional execution providers; no native backend is imported until selected."""
+"""Host execution and scoped file permissions for the coding Harness."""
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Awaitable, Callable
@@ -27,11 +27,12 @@ SandboxProvider = Callable[[ExecutionRequest], Awaitable[ExecutionSetup]]
 async def open_execution(request: ExecutionRequest, provider: str | None, *, plugins=None) -> ExecutionSetup:
     """Select once before model construction; a failed provider never falls back."""
     if request.mode == 'full-access':
-        from forge.sandbox.provider import open_host_execution
+        from forge.tools.file_backend import open_host_execution
         factory = open_host_execution
-    elif provider == 'native':
-        from forge.sandbox.provider import open_native_execution
-        factory = open_native_execution
+    elif provider in ('file-policy', 'native'):
+        # Old agent definitions name the removed provider. Never upgrade their grants.
+        from forge.tools.file_backend import open_file_execution
+        factory = open_file_execution
     elif plugins is not None and provider in plugins.sandbox_providers:
         factory = plugins.sandbox_providers[provider]
     else:

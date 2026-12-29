@@ -10,10 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_product_versions_and_local_workspace_dependency_match():
     assert __version__ == tomllib.loads((ROOT / 'pyproject.toml').read_text())['project']['version']
-    for name in ('package.json', 'packaging/npm/package.json', 'packages/contracts/package.json', 'sandbox_bridge/package.json'):
+    for name in ('package.json', 'packaging/npm/package.json', 'packages/contracts/package.json'):
         assert json.loads((ROOT / name).read_text())['version'] == __version__
-    bridge = json.loads((ROOT / 'sandbox_bridge/package.json').read_text())
-    assert bridge['dependencies']['@forgecode/contracts'] == __version__
     lock = json.loads((ROOT / 'package-lock.json').read_text())
     assert lock['version'] == lock['packages']['']['version'] == __version__
     package = next(item for item in tomllib.loads((ROOT / 'uv.lock').read_text())['package'] if item['name'] == 'forge-code')

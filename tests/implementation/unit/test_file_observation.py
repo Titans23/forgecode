@@ -7,8 +7,8 @@ import subprocess
 
 import pytest
 
-from forge.sandbox.file_worker import FileAccess
-from forge.sandbox.path_policy import PathPolicy, inspect_path
+from forge.tools.file_worker import FileAccess
+from forge.permissions.paths import PathPolicy, inspect_path
 from forge.tools.shell import ProcessResult
 
 
@@ -32,7 +32,6 @@ def access(tmp_path, monkeypatch):
     value.policy = PathPolicy(inspect_path(tmp_path, absolute=True), 'strict_allowlist_required',
         (tmp_path,), (tmp_path,), ())
     value.limits = {'wall_time_seconds': 10, 'command_output_bytes': 1048576}
-    value.windows_acl = False
     return value
 
 
@@ -102,7 +101,7 @@ def test_git_does_not_discover_parent_repository(access):
 def test_scan_deadline_interrupts_one_large_file_without_a_partial_fingerprint(access, monkeypatch, git_scan):
     from hashlib import sha256
     from dataclasses import replace
-    import forge.sandbox.file_worker as worker
+    import forge.tools.file_worker as worker
     if not git_scan:
         child = access.root / 'plain'
         child.mkdir()

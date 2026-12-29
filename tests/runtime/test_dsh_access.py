@@ -1,4 +1,4 @@
-"""DSH file access and one-call grants through the real helper; no ACL mutation."""
+"""File access and one-call grants through the real helper; no ACL mutation."""
 import asyncio
 import json
 from pathlib import Path
@@ -10,7 +10,7 @@ from forge.execution import ExecutionRequest
 from forge.permissions.policy import ApprovalResponse, PermissionManager, PermissionRule
 from forge.runtime.executor import ToolExecutor
 from forge.runtime.state import ToolCall
-from forge.sandbox.provider import open_host_execution, open_native_execution, platform_temp_roots
+from forge.tools.file_backend import open_host_execution, open_file_execution, platform_temp_roots
 from forge.sessions.checkpoint import CheckpointStore
 from forge.tools import create_default_registry
 from forge.tools.base import SandboxInput
@@ -18,7 +18,7 @@ from forge.tools.base import SandboxInput
 
 async def runtime_at(root, data, *, mode='workspace-write', approval='ask', accept=True, write_roots=None):
     root.mkdir(exist_ok=True)
-    setup = await open_native_execution(ExecutionRequest(root, data, mode, (), write_roots))
+    setup = await open_file_execution(ExecutionRequest(root, data, mode, (), write_roots))
     prompts = []
     async def approve(request):
         prompts.append(request)
@@ -46,7 +46,7 @@ def test_file_access_has_no_implicit_sensitive_name_deny(tmp_path, name):
             assert result.result.success, result.result
             read = await runtime.execute(call('read_file', path=name))
             assert read.result.success and content in read.result.content
-            assert not prompts and runtime.backend._opening is None
+            assert not prompts and runtime.backend._closing is None
         finally:
             assert (await runtime.backend.close())['state'] == 'clean'
     asyncio.run(run())
@@ -78,7 +78,7 @@ def test_file_grant_covers_checkpoint_and_write_but_not_following_call(tmp_path,
             assert runtime.backend.mode == runtime.permission_manager.execution_mode == mode
             again = await runtime.execute(call('write_file', path=str(destination), content='not granted'))
             assert not again.result.success and destination.read_text() == 'after'
-            assert runtime.backend._opening is None
+            assert runtime.backend._closing is None
         finally:
             assert (await runtime.backend.close())['state'] == 'clean'
     asyncio.run(run())

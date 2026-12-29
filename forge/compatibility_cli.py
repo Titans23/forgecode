@@ -56,7 +56,7 @@ def delegate(target,ctx):
 def register(app):
     app.add_typer(history,name='history')
     settings={'allow_extra_args':True,'ignore_unknown_options':True}
-    modules={'engine':'forge.engine.__main__','sandbox':'forge.sandbox.doctor','eval':'benchmark.cli'}
+    modules={'engine':'forge.engine.__main__','eval':'benchmark.cli'}
     def command_factory(target):
         def command(ctx:typer.Context):return delegate(target,ctx)
         return command

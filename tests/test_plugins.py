@@ -210,7 +210,7 @@ def test_cli_enable_is_explicit_and_preserves_unrelated_settings(tmp_path, monke
 def test_closed_scope_refuses_late_registration_and_native_label(tmp_path):
     from forge.plugins import PluginContext
     from forge.tools.base import ToolRegistry
-    from forge.sandbox.tool_backend import FileToolBackend
+    from forge.tools.file_backend import FileToolBackend
     async def run():
         host = await PluginHost(data_root=tmp_path).load([plugin(tmp_path)])
         registry = ToolRegistry()
@@ -230,13 +230,13 @@ def test_closed_scope_refuses_late_registration_and_native_label(tmp_path):
 
 
 def test_sandbox_provider_selection_is_explicit_and_serializable(tmp_path):
-    assert AgentDefinition().sandbox_provider == 'native'
+    assert AgentDefinition().sandbox_provider == 'file-policy'
     assert AgentDefinition.core().sandbox_provider is None
     host = AgentDefinition(name='host', sandbox_provider=None)
     assert AgentDefinition.from_dict(host.as_dict()) == host
     assert SessionOptions(tmp_path, agent=host).sandbox == 'full-access'
     assert SessionOptions(tmp_path).sandbox == 'full-access'
-    with pytest.raises(ValueError, match='requires a sandbox provider'):
+    with pytest.raises(ValueError, match='requires a file permission provider'):
         SessionOptions(tmp_path, agent=host, sandbox='read-only')
 
 
@@ -254,7 +254,7 @@ def activate(ctx, config):
             raise RuntimeError("provider failed")
         if config["failure"] == "cancel":
             raise asyncio.CancelledError()
-        from forge.sandbox.provider import open_host_execution
+        from forge.tools.file_backend import open_host_execution
         return await open_host_execution(replace(request, mode="full-access"))
     ctx.register_sandbox_provider("custom", open_execution)
 '''
@@ -285,7 +285,7 @@ def test_sandbox_registration_cannot_replace_defaults_or_outlive_scope(tmp_path)
     async def run():
         first, second = PluginHost(data_root=tmp_path), PluginHost(data_root=tmp_path)
         ctx = PluginContext(first, 'fixture')
-        for name in ('native', 'auto'):
+        for name in ('native', 'auto', 'file-policy'):
             with pytest.raises(PluginError, match='reserved'):
                 ctx.register_sandbox_provider(name, factory)
         ctx.register_sandbox_provider('custom', factory)

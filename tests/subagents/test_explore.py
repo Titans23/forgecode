@@ -255,7 +255,7 @@ def test_raw_exploration_stays_out_of_parent_result(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize('mode', ['workspace-write', 'read-only', 'local-trusted'])
 def test_explore_borrows_parent_backend_and_parent_can_continue(tmp_path, mode):
-    from forge.sandbox.tool_backend import FileToolBackend
+    from forge.tools.file_backend import FileToolBackend
     from forge.tools.base import ToolRegistry, ToolResult
 
     class Observer:
@@ -285,7 +285,7 @@ def test_explore_borrows_parent_backend_and_parent_can_continue(tmp_path, mode):
 
 
 def test_restricted_backend_rejects_explore_with_another_execution_boundary(tmp_path):
-    from forge.sandbox.tool_backend import FileToolBackend
+    from forge.tools.file_backend import FileToolBackend
     from forge.tools.base import ToolRegistry
     backend = FileToolBackend(SimpleNamespace(native=SimpleNamespace(mode='workspace-write')))
     client = FakeExploreClient(valid_report())

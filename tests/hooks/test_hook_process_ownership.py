@@ -113,7 +113,7 @@ def test_hook_preserves_protocol_environment_without_loaders_or_credentials(tmp_
 ])
 def test_hook_preserves_primary_failure_when_cleanup_is_unconfirmed(tmp_path, monkeypatch,
         code, timeout, primary_failure):
-    from forge.sandbox.process_owner import LocalProcessOwner
+    from forge.release.process_owner import LocalProcessOwner
 
     close = LocalProcessOwner.close
 
@@ -132,7 +132,7 @@ def test_hook_preserves_primary_failure_when_cleanup_is_unconfirmed(tmp_path, mo
 
 @pytest.mark.parametrize('mode', ['cancel', 'timeout'])
 def test_hook_closes_pipes_when_stdin_backpressure_prevents_output_reads(tmp_path, monkeypatch, mode):
-    from forge.sandbox.process_owner import LocalProcessOwner
+    from forge.release.process_owner import LocalProcessOwner
 
     owners = []
     start = LocalProcessOwner.start

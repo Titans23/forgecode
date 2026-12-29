@@ -61,15 +61,13 @@ def test_switch_updates_backend_observer_scope_and_model_context(tmp_path):
             assert session.conversation.permission_manager.authorized_write_roots == (settings.root.resolve(),)
             assert not (await write(session, outside, 'not allowed')).result.success
             assert outside.read_text() == 'fixture'
-            assert initial._opening is None and initial._closing is not None
-            assert session.backend._opening is None
+            assert initial._closing is not None
+            assert session.backend._closing is None
         assert session.cleanup['state'] == 'clean'
     asyncio.run(run())
 
 
 def test_missing_component_preserves_file_policy_and_resumed_restrictions(tmp_path, monkeypatch):
-    from forge.sandbox import launcher
-    monkeypatch.setattr(launcher, 'ROOT', tmp_path / 'absent')
     async def run():
         settings = options(tmp_path, sandbox='full-access')
         (settings.root / 'source.txt').write_text('local')
@@ -77,7 +75,7 @@ def test_missing_component_preserves_file_policy_and_resumed_restrictions(tmp_pa
         async with await HarnessSession.open(settings, model_client_factory=factory) as session:
             remember_user(session)
             await session.set_permissions('read-only')
-            assert session.backend._opening is None
+            assert session.backend._closing is None
             identity = session.session_id
         async with await HarnessSession.open(settings, resume_identifier=identity, model_client_factory=factory) as restored:
             registry = restored.conversation.registry
@@ -87,7 +85,7 @@ def test_missing_component_preserves_file_policy_and_resumed_restrictions(tmp_pa
                 command = ToolCall(0, 'run', 'run_command', {'command': 'echo unexpected > started'})
                 denied = await restored.backend.execute(command, registry)
                 assert not denied.success and denied.error.code == 'SANDBOX_UNAVAILABLE', denied
-                assert 'forge-code-native' in denied.content and denied.error.details['command_started'] is False
+                assert denied.error.details['command_started'] is False
                 assert not (settings.root / 'started').exists()
                 read = await restored.backend.execute(ToolCall(0, 'read', 'read_file', {'path': 'source.txt'}), registry)
                 assert read.success and 'local' in read.content

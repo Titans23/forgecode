@@ -39,12 +39,10 @@ test('cached launch keeps task Python selectable instead of inserting the Harnes
   mkdirSync(join(packageRoot, 'lib'));
   const app = 'forge_code-1.0.0-py3-none-any.whl';
   const core = 'forge_core-0.1.0.dev1-py3-none-any.whl';
-  const native = `forge_code_native-0.1.0.dev1-py3-none-${process.platform === 'win32' ? 'win_amd64' : 'linux_x86_64'}.whl`;
-  const files = { ['assets/' + native]: 'native', ['assets/' + app]: 'wheel', ['assets/' + core]: 'core', 'assets/constraints.txt': 'pins', 'lib/tools.json': '{}' };
+  const files = { ['assets/' + app]: 'wheel', ['assets/' + core]: 'core', 'assets/constraints.txt': 'pins', 'lib/tools.json': '{}' };
   const digest = text => createHash('sha256').update(text).digest('hex');
   for (const [name, content] of Object.entries(files)) writeFileSync(join(packageRoot, name), content);
   const manifest = { python_version: 'fixture', wheel: { file: app, sha256: digest('wheel') },
-    native: { file: native, version: '0.1.0.dev1', target: platformKey(), sha256: digest('native') },
     core: { file: core, sha256: digest('core') },
     constraints_sha256: digest('pins'), tools_sha256: digest('{}') };
   writeFileSync(join(packageRoot, 'assets/runtime.json'), JSON.stringify(manifest));
@@ -74,7 +72,7 @@ test('cached launch keeps task Python selectable instead of inserting the Harnes
       { env: runtime.environment, stdio: 'pipe', encoding: 'utf8' });
     assert.equal(result.stdout.trim(), 'task-python');
     assert.equal((await prepareRuntime(packageRoot)).python, interpreter);
-    for (const file of [core, app, native]) {
+    for (const file of [core, app]) {
       const path = join(packageRoot, 'assets', file);
       writeFileSync(path, 'replacement');
       await assert.rejects(prepareRuntime(packageRoot), /SHA256/);
@@ -82,10 +80,8 @@ test('cached launch keeps task Python selectable instead of inserting the Harnes
       await assert.rejects(prepareRuntime(packageRoot), /ENOENT/);
       writeFileSync(path, files['assets/' + file]);
     }
-    for (const wrong of [{ target: 'darwin-x64' }, { version: '0.2.0' }]) {
-      writeFileSync(join(packageRoot, 'assets/runtime.json'), JSON.stringify({ ...manifest, native: { ...manifest.native, ...wrong } }));
-      await assert.rejects(prepareRuntime(packageRoot), /version or platform/);
-    }
+    writeFileSync(join(packageRoot, 'assets/runtime.json'), JSON.stringify({ ...manifest, native: {} }));
+    await assert.rejects(prepareRuntime(packageRoot), /Incompatible runtime/);
     delete manifest.core;
     writeFileSync(join(packageRoot, 'assets/runtime.json'), JSON.stringify(manifest));
     await assert.rejects(prepareRuntime(packageRoot), /Core/);
@@ -102,13 +98,8 @@ test('a failed prerequisite command cannot report successful installation', () =
 
 test('changing dependency pins or tool versions does not overwrite an active older runtime', () => {
   const manifest = { wheel: { sha256: 'wheel' }, core: { sha256: 'core' },
-    native: { file: 'sandbox', version: '1', target: platformKey(), sha256: 'native' }, constraints_sha256: 'deps', tools_sha256: 'tools', python_version: '3.12.13' };
+    constraints_sha256: 'deps', tools_sha256: 'tools', python_version: '3.12.13' };
   const before = runtimeIdentity(manifest);
-  for (const key of ['file', 'version', 'target', 'sha256']) {
-    const changed = { ...manifest, native: { ...manifest.native, [key]: 'changed' } };
-    assert.notEqual(runtimeIdentity(changed), before);
-    assert.equal(runtimeIdentity(manifest), before);
-  }
   assert.notEqual(runtimeIdentity({ ...manifest, core: { sha256: 'changed' } }), before);
   assert.notEqual(runtimeIdentity({ ...manifest, wheel: { sha256: 'changed' } }), before);
   assert.notEqual(runtimeIdentity({ ...manifest, constraints_sha256: 'new-deps' }), before);

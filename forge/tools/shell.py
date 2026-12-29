@@ -100,7 +100,6 @@ async def _run_process(
     started = perf_counter()
     cancelled = False
     from forge.release.cleanup_receipt import settle, unknown
-    windows_acl = getattr(file_access_guard.get(), 'windows_acl', False)
     stdin = asyncio.subprocess.PIPE if input_text is not None else None
     process_options: dict[str, object] = {
         'cwd': cwd,
@@ -114,7 +113,7 @@ async def _run_process(
         from forge.release.processes import worker_argv
         if (shell and not isinstance(command, str)) or (not shell and isinstance(command, str)):
             raise TypeError('Shell commands must be strings; executable commands must be lists.')
-        process_options['creationflags'] = subprocess.CREATE_NEW_PROCESS_GROUP | 0x4 | (0 if windows_acl else subprocess.CREATE_NO_WINDOW)  # CREATE_SUSPENDED
+        process_options['creationflags'] = subprocess.CREATE_NEW_PROCESS_GROUP | 0x4 | subprocess.CREATE_NO_WINDOW  # CREATE_SUSPENDED
         process_options['stdin'] = asyncio.subprocess.PIPE
         command = worker_argv(command,shell=shell)
         shell = False
@@ -134,12 +133,7 @@ async def _run_process(
     else:
         if isinstance(command, str):
             raise TypeError('Executable commands must be argument lists.')
-        if windows_acl:
-            # DSH's Low token cannot reopen Python's overlapped named pipes.
-            # Anonymous pipes inherit the same token and remain in the owned Job.
-            from forge.tools.windows_job import AnonymousPipeProcess
-            process = await AnonymousPipeProcess.start(command, **process_options)
-        elif receipt is not None:
+        if receipt is not None or process_job is not None:
             launch = asyncio.create_task(asyncio.create_subprocess_exec(*command, **process_options))
             try:
                 process = await asyncio.shield(launch)
@@ -147,7 +141,8 @@ async def _run_process(
                 cancelled = True
                 process = await settle(launch)
             finally:
-                receipt.close_writer()
+                if receipt is not None:
+                    receipt.close_writer()
         else:
             process = await asyncio.create_subprocess_exec(*command, **process_options)
     if process_job is not None:

@@ -48,9 +48,10 @@ def test_every_method_has_positive_and_negative_request_and_result_fixtures():
                 validate(case['schema'], case['value'])
 
 
-def test_bridge_event_and_snapshot_contracts_have_shared_positive_and_negative_fixtures():
+def test_event_and_snapshot_contracts_have_shared_positive_and_negative_fixtures():
     fixtures = json.loads((CONTRACTS / 'additional-fixtures.json').read_text())['cases']
-    assert len(fixtures) == len(BRIDGE_METHODS) * 4 + len(EVENTS) * 2 + 12
+    assert not BRIDGE_METHODS
+    assert len(fixtures) == len(EVENTS) * 2 + 12
     for case in fixtures:
         if case['expected'] == 'valid':
             validate(case['schema'], case['value'])

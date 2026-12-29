@@ -13,7 +13,7 @@ npm run setup
 forge --version
 ```
 
-`setup` 构建 Python wheel、Node 启动器和原生执行资产，再安装全局 `forge`。npm 包从 `uv.lock` 导出包含 `terminal` extra 的依赖约束，安装时使用与 CI 相同的锁定版本。已有用户配置和会话保留。构建日志在 `dist/package-build.log`；Windows 日常运行不需要 Docker/WSL。Linux 受限命令还取决于可用的 DSH runner；macOS 尚未接入 Forge 的原生控制进程所有权层。
+`setup` 构建 Python wheel 和 Node 启动器，再安装全局 `forge`。npm 包从 `uv.lock` 导出包含 `terminal` extra 的依赖约束，安装时使用与 CI 相同的锁定版本。已有用户配置和会话保留。构建日志在 `dist/package-build.log`；Windows 日常运行不需要 Docker/WSL。
 
 升级标签：`git fetch --tags`、`git checkout <新标签>`、`npm run setup`。跟踪开发版可在 `main` 使用 `git pull --ff-only`。已构建的本平台安装包可直接安装：
 
@@ -34,15 +34,15 @@ uv run --no-sync forge --version
 
 仅安装基础 SDK 时去掉 `--extra terminal`。要从 wheel 安装独立的宿主 CLI，可运行 `uv build --wheel`，再执行 `uv tool install --with .core-dist/forge_core-0.1.2-py3-none-any.whl 'dist/forge_code-1.0.0-py3-none-any.whl[terminal]'`。基础 wheel 不含 Node 资源。
 
-受限文件工具仍检查路径和写入范围。内置提供方运行受限命令、Git 和 `verify` 时需要 Node 22.13+ 和匹配的 `forge-code-native`。缺少组件或校验失败时命令不会启动。可用 `forge sandbox --system` 查看 `runtime`，该诊断不会授予目录权限。
+宿主执行和普通文件工具由 Python 提供。安装包包含 ForgeCode 和固定版本的 ForgeCore。旧版平台专用执行组件与独立诊断命令已移除，无法通过安装旧组件恢复受限命令。
 
-维护者可运行 `uv run --no-sync python scripts/package_cli.py --output-dir dist` 生成完整 npm 包及独立原生 wheel。对照可信构建的 `npm-package-report.json` 核验 `native.sha256`，在安装了基础 wheel 的同一虚拟环境执行 `uv pip install <本平台原生wheel路径>`。源码开发环境按[开发与验证](#开发与验证)编译桥。保留上一版完整 npm 包以便回退，勿混装不同版本的组件。调试符号保存在构建输出的 `private/`，不随安装包分发。
+维护者通过 `uv run --no-sync python scripts/package_cli.py --output-dir dist` 生成 npm 包。用 `npm-package-report.json` 核验归档、应用和 Core 的摘要。回退时使用原始整包。
 
 | Extra | 用途 |
 |---|---|
 | `anthropic` / `openai` / `gemini` | 所选模型协议 |
-| `cli` / `coding` | 终端界面 / Skills YAML 和平台依赖 |
-| `mcp` / `channels` | MCP / 可选消息渠道 |
+| `cli` / `coding` | 终端界面 / Skills YAML 依赖 |
+| `mcp` | 显式配置的 MCP 工具服务 |
 | `validation` / `observability` | 插件验收 / 可选观测导出 |
 | `evaluation` | Harbor 公共基准适配 |
 | `terminal` | 默认 coding CLI 的组合依赖 |
@@ -54,7 +54,7 @@ uv run --no-sync forge --version
 ## 回退安装组合
 
 1. 升级前保留对应提交、原始安装包、摘要和依赖锁。先退出运行中的终端和 Engine。同名应用 wheel 可能来自不同构建，按摘要确认身份。
-2. npm 安装可重新执行 `npm install -g ./原平台安装包.tgz`。源码安装切回原提交后，按上面的步骤核验该版本的 Core，再按原选项同步。需要受限命令时一并恢复匹配的原生组件。
+2. npm 安装可重新执行 `npm install -g ./原平台安装包.tgz`。源码安装切回原提交后，按上面的步骤核验该版本的 Core，再按原选项同步。
 3. 交付的 Agent 使用原归档导入到新目录。在导入目录执行 `uv venv --python 3.12` 和 `uv pip install -r requirements.lock`，再运行 `uv pip check`。保留锁中引用的两份原始 wheel。先审查插件源码，确认信任后重新执行下文的 `agent check`。
 4. 用原入口检查 `forge --version` 和 `forge config`。切换软件时保留会话、Journal 和数据库。数据库版本不兼容时停止，恢复能读取该版本的软件。历史查询使用 `forge history list --data-dir <数据目录>`，无需重新导入或重放工具。
 
@@ -104,7 +104,7 @@ forge config
 | `/rename NAME`、`/branch NAME` | 命名 / 分支 |
 | `/clear` | 保留旧会话，新会话在首条消息后保存 |
 | `/context`、`/compact` | 查看上下文 / 显式压缩 |
-| `/permission` | 选择沙盒与审批组合 |
+| `/permission` | 选择文件权限与审批组合 |
 | `/jobs` | 查看、读取或停止本会话后台命令 |
 
 启动参数 `--continue` 恢复当前项目最近会话，`--resume SESSION_ID` 指定会话，`--fork-session` 创建分支。恢复沿用保存的权限；未确认完成的工具不会重放。
@@ -117,25 +117,25 @@ forge config
 
 ## 权限与执行
 
-| 预设 | 沙盒 / 审批 | 作用 |
+| 预设 | 执行模式 / 审批 | 作用 |
 |---|---|---|
 | `danger-full-access`（默认） | full-access / never | 当前用户宿主权限 |
 | `workspace-write` | workspace-write / ask | 限定写范围，扩大权限逐次确认 |
 | `read-only` | read-only / ask | 默认不修改文件 |
 
 ```sh
-forge --sandbox workspace-write --write-root ./src --write-root ./tests
-forge --sandbox read-only
-forge --sandbox danger-full-access --approval supervised
+forge --access workspace-write --write-root ./src --write-root ./tests
+forge --access read-only
+forge --access danger-full-access --approval supervised
 ```
 
-普通 coding 不初始化原生沙盒，不运行独立意图路由、强制全盘扫描、自动检查点或完成验收。已有文件编辑须先读取并保持版本一致；这是防止覆盖并发修改的检查。任务显式限制、拒绝规则和插件自身策略继续有效。
+普通 coding 不运行独立意图路由、强制全盘扫描、自动检查点或完成验收。已有文件编辑须先读取并保持版本一致；这是防止覆盖并发修改的检查。任务显式限制、拒绝规则和插件自身策略继续有效。
 
-内置 `workspace-write` 文件策略默认允许写入工作区和平台临时目录（包括存在的 `/tmp`）。只允许写入项目时显式传入 `--write-root .`，也可重复指定子目录。SDK 对应 `SessionOptions(root, write_roots=(root,))`。显式列表替代默认可写根，已有拒绝规则继续生效。
+内置 `workspace-write` 文件策略默认允许写入工作区和平台临时目录（包括存在的 `/tmp`）。只允许写入项目时显式传入 `--access workspace-write --write-root .`，也可重复指定子目录。SDK 对应 `SessionOptions(root, write_roots=(root,))`。显式列表替代默认可写根，已有拒绝规则继续生效。
 
-内置执行提供方采用 DSH 文件/进程分离机制。文件 helper 执行路径策略，不能称为 OS 隔离；命令、Git 和 verify 在受限模式下由 DSH runner 执行。符号链接/Junction 不导致整个工作区拒绝启动，实际写目标仍按已选范围检查。
+`read-only` 和 `workspace-write` 由文件助手按实际路径检查访问范围，不提供系统级隔离。命令、Git 和 `verify` 需要进程能力。旧会话恢复时保留原权限，无法执行的请求在启动前返回 `SANDBOX_UNAVAILABLE` 和 `command_started=false`。不会因为旧提供方不可用而切换到宿主。
 
-`SANDBOX_UNAVAILABLE` 表示该命令未启动。Windows 的 `WRITE_OWNER` 错误表示 DSH 无法设置所需 ACL/完整性标签；可编辑文件不等于有权设置沙盒。默认宿主模式不修改项目 ACL；显式原生 workspace-write 在执行时会按 DSH 机制申请授权。
+旧版 `--sandbox` 与会话中的 `/sandbox` 保留为权限选择别名。内置办公服务、聊天机器人配对及其网关入口已移除，项目环境变量不会再自动注册服务。通用 MCP 只加载显式配置的服务器。清理旧配置前请自行备份，不必修改会话数据。
 
 有审批通道时，工具可为同一操作提供 `sandbox_permissions` 与 `justification` 申请单次扩大权限。仅本次有效，不保存“记住规则”，不改变会话默认值。拒绝、无审批通道或清理不确定时不会自动重试宿主执行。
 
@@ -157,7 +157,7 @@ forge --sandbox danger-full-access --approval supervised
 
 coding 的 `features` 可选 `tasks`、`repository`（规则与记忆）、`skills`、`hooks`、`mcp`、`checkpoints`；空数组全部关闭。`tools` 选择具体工具，`max_parallel_tools` 默认为 10，可设 1。只允许显式声明安全的调用重叠，同文件编辑通过目标身份锁协调。
 
-`completion="strict"` 需要 tasks/repository 能力；普通 `completed` 仅表示回合完成，不是独立验收通过。插件可用 `register_completion_check` 追加完成条件。`sandbox_provider` 可选内置或可信插件提供方；core 不依赖沙盒，受管子 Agent 不得扩大父权限。
+`completion="strict"` 需要 tasks/repository 能力；普通 `completed` 仅表示回合完成，不是独立验收通过。插件可用 `register_completion_check` 追加完成条件。受信任的执行提供方可通过 SDK 注册。受管子 Agent 不得扩大父权限。
 
 ## 插件开发与交付
 
@@ -183,10 +183,10 @@ forge plugin disable hello
 
 ```sh
 forge plugin develop "开发一个问候工具" --directory ./greeter --cases ./acceptance.json
-forge plugin develop "开发一个问候工具" --directory ./greeter --cases ./acceptance.json --execute
+forge plugin develop "开发一个问候工具" --directory ./greeter --cases ./acceptance.json --execute --allow-host
 ```
 
-不带 `--execute` 只生成计划/骨架。执行默认使用严格 coding 与 workspace-write，创建候选文件和调用模型前会检查原生组件。验收预期由控制器持有，完成后不自动启用。接口检查、独立业务结果与模型表现分别记录，不能把插件检查当作恶意代码隔离认证。
+不带 `--execute` 只生成计划或骨架。仅在信任请求、目标目录和待执行代码时才同时使用 `--execute --allow-host`。该组合授权本次开发使用当前用户的宿主权限，可能调用模型。仅传 `--execute` 时在写入候选目录和模型调用前拒绝。验收条件由控制器持有，插件不会自动启用。
 
 交付 Agent 时，`--sdk-wheel` 指向与验收源码匹配的 ForgeCode wheel。将锁定的 Core wheel 放在它旁边，
 或在源码环境使用已核验的 `.core-dist/`。导出清单记录两份源码摘要和两份制品摘要。
@@ -218,7 +218,7 @@ forge eval export ./evaluation-run --format openai
 
 `forge eval list --json`、本地报告和 OpenAI 轨迹导出不需要 Harbor。官方任务校验和 ATIF 导出需安装 `evaluation`，保留终端可执行 `uv sync --locked --extra terminal --extra evaluation`。各入口的依赖见[评测指南](../../benchmark/README.md#按需安装与入口)。
 
-运行实际模型或公共基准会产生费用；范围和环境准备须由调用方授权。`evals.runner` 的本地夹具默认原生 workspace-write，与普通 coding 的默认宿主模式不同。
+实际模型和公共基准需要单独授权。`evals.runner` 的本地夹具默认要求受限执行，缺少进程能力时预检失败。只在已明确授权、可独立信任的本地夹具上使用宿主模式。
 
 Journal 保存私有完整事实。导出 ATIF / OpenAI messages JSONL 会脱敏，并保留失败、取消、未完成请求和未知用量；SDK 对应 `journal_to_atif(path)`、`journal_to_openai(path)`，ATIF 格式校验需要 `evaluation` extra。ATIF 的 `reasoning_content` 保存模型实际输出的思考，system 步骤保留回合终态及结束原因，各步骤通过 `extra.turn_id` 关联回合。例如请求被取消、回合因调用方截止而结束，这两个事实分别保留。新建和恢复事件保留写入方版本。ATIF 区分 ForgeCode、ForgeCore 和混合来源，旧记录缺少版本时保持 unknown。导出器版本单独记录。
 
@@ -237,7 +237,7 @@ Journal 保存私有完整事实。导出 ATIF / OpenAI messages JSONL 会脱敏
 python -I -B -S scripts/materialize_core.py --verify
 uv sync --locked --all-extras --group dev
 npm ci --ignore-scripts
-uv run --no-sync python scripts/build_bridge.py
+npm run build --workspace @forgecode/contracts
 uv run --no-sync python scripts/impl.py audit
 ```
 
@@ -262,7 +262,7 @@ uv run --no-sync python scripts/check_core_release.py --manifest /path/to/manife
 | 预览按变更路径选择的用例，不运行测试 | `uv run --no-sync python scripts/impl.py related --plan forge/runtime/providers.py` |
 | 按一个或多个变更路径运行关联回归 | `uv run --no-sync python scripts/impl.py related forge/runtime/providers.py` |
 
-`related` 对未知路径、共享执行内核以及权限、持久化等跨模块变更扩大到完整 Python 回归。可先用 `--plan` 预览范围。两种本地入口都保留测试 ID 清单和 JUnit，不签发 CI 凭证。本地清单记录实际收集的测试。原生平台和真实外部评测仍单独验收。
+`related` 对未知路径、共享执行内核以及权限、持久化等跨模块变更扩大到完整 Python 回归。可先用 `--plan` 预览范围。两种本地入口都保留测试 ID 清单和 JUnit，不签发 CI 凭证。本地清单记录实际收集的测试。安装交付和真实外部评测仍单独验收。
 
 ### GitHub Actions 检查范围
 
@@ -278,15 +278,15 @@ uv run --no-sync python scripts/check_core_release.py --manifest /path/to/manife
 
 按同一平台整理 JUnit 耗时可用 `python scripts/test_partition.py --run unit.xml portable.xml`，多次运行可重复传入 `--run`。每组传入该次全部分片，分片时间之和代表测试工作量。端到端延迟从工作流开始和结束时间计算。
 
-`Verify terminal distribution` 仅在主分支手动演练打包和安装，不发布。真实原生验收仍从受保护的 `native-manual.yml` 启动。
+`Verify terminal distribution` 和 `package-manual.yml` 在受保护的主分支手动验证交付，不会发布制品。
 
-`scripts/impl.py verify` 在 `.local/implementation` 保留 JUnit、日志和证据索引。普通测试成功且源码未变化时，只清理本轮创建的临时工作区。失败、跳过或中断时保留现场。原生验收和历史目录单独管理。历史测试数量不能证明当前版本通过。
+`scripts/impl.py verify` 在 `.local/implementation` 保留 JUnit、日志和证据索引。普通测试成功且源码未变化时，只清理本轮创建的临时工作区。失败、跳过或中断时保留现场。安装演练和历史目录单独管理。历史测试数量不能证明当前版本通过。
 
 常用维护入口如下；一次性复现和性能测量脚本放在忽略的 `.local/implementation`，有长期用途后再纳入仓库。
 
 | 工作 | 维护入口 |
 |---|---|
-| 准备桥、打包本机 CLI | `scripts/build_bridge.py`、`scripts/package_cli.py` |
+| 构建契约、打包 CLI | `npm run build --workspace @forgecode/contracts`、`scripts/package_cli.py` |
 | 检查当前仓库和任务依赖 | `scripts/impl.py audit`、`scripts/quality.py` |
 | 同步并核对公共 schema | `scripts/check_contracts.py` |
 | 检查内核依赖边界 | `scripts/check_architecture.py` |
@@ -297,7 +297,7 @@ uv run --no-sync python scripts/check_core_release.py --manifest /path/to/manife
 
 `forge history list --data-dir DATA` 和 `forge history inspect LEGACY_ID --data-dir DATA` 只查询已有映射，不启动 Engine、不执行数据库迁移。使用自定义 `--profile-id` 时，四个命令须选同一身份。
 
-`tests/implementation` 的 RPC 演示及冻结实验检查用于兼容性回归；`tests/native` 与相应原生探针需要专门的平台条件。保留这些入口不代表日常使用必须执行它们。旧实验范围、结果和原始输入见 [Harbor 历史记录](../../benchmark/harbor/README.md#t01-历史实验与冻结输入)。
+`tests/implementation` 的 RPC 演示及冻结实验检查用于兼容性回归；独立安装探针需要本机打包环境。保留这些入口不代表日常使用必须执行它们。旧实验范围、结果和原始输入见 [Harbor 历史记录](../../benchmark/harbor/README.md#t01-历史实验与冻结输入)。
 
 ```sh
 uv run --no-sync python scripts/ci_checks.py --suite quality --output .local/implementation/quality.json
@@ -307,6 +307,6 @@ uv run --no-sync python scripts/check_sdk_install.py --output .local/implementat
 
 ### 5 分钟 Harness 演示
 
-`uv run --no-sync python examples/harness_demo.py --output <新目录>` 使用脚本模型、真实工具和已选原生机制演示修复、证据失效与 Journal 重建；它不调用付费模型。运行前需要相应原生条件，缺失时保持未验证，不临时修改项目 ACL。旧真实实验、冻结输入和贡献边界见 [T01](../implementation/tasks/T01.md)。
+`uv run --no-sync python examples/harness_demo.py --output <新目录> --allow-host` 在新建的临时项目内执行固定宿主命令，演示修复、证据失效与 Journal 重建。只在允许本机执行时运行。演示不调用付费模型。历史实验及冻结输入见 [T01](../implementation/tasks/T01.md)。
 
 发布采用 `v1.0.0` 注释标签；Python、npm 启动器和本仓库 Node workspace 包保持产品版本一致。插件 API v1、Journal v2、ATIF v1.7 与共享契约 v1 是独立格式版本，不能机械替换为产品版本。

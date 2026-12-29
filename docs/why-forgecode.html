@@ -302,7 +302,7 @@ footer div div{display:flex;gap:22px;flex-wrap:wrap}
    <h3 class="subhead">从一次对话开始</h3>
    <p>调用方给出消息和模型。内核管理历史、按需压缩上下文，流式送出回答。即使只用对话，也能取消、恢复会话和查看用量。</p>
    <dl>
-    <div><dt>工作区</dt><dd>无需项目目录，按 Agent 名称划分会话存储范围，不启动原生命令执行后端。</dd></div>
+    <div><dt>工作区</dt><dd>无需项目目录，按 Agent 名称划分会话存储范围，不启动工作区进程。</dd></div>
     <div><dt>工具</dt><dd>保留注册表和执行器，初始工具数为 0。</dd></div>
     <div><dt>按需依赖</dt><dd>基础 SDK 不要求 Node、CLI 或模型厂商 SDK。实际调用模型需接入客户端。</dd></div>
    </dl>
@@ -414,7 +414,7 @@ options = SessionOptions(agent=agent)</code></pre>
    <a href="https://github.com/Titans23/forgecode/blob/main/docs/implementation/architecture.md" class="more">ForgeCode 架构 <svg class="icon"><use href="#out"/></svg></a>
   </article>
  </div>
- <p class="takeaway"><b>最接近的方案是 DSH。</b> ForgeCode 复用了 DSH 的部分沙盒和子进程组件，保留了一条明确的 Python 主循环。能直接用插件替换的内部组件更少，但做对照实验时，可以沿同一条调用链跟踪每次改动。</p>
+ <p class="takeaway"><b>ForgeCode 的执行边界</b> Python 主循环管理工具、审批和会话。文件模式限制实际读写范围，宿主命令按当前用户权限运行。可以沿同一条调用链跟踪每次改动。</p>
  <p class="takeaway"><b>什么时候值得自己做？</b> 只想自动改代码，优先试用现成的编程助手。需要反复研究运行策略、交付专用 Agent，并在多个环境复验时，维护这套 Python 内核才有充分理由。</p>
 </div></section>
 
@@ -478,7 +478,7 @@ options = SessionOptions(agent=agent)</code></pre>
   <h3 class="subhead">衡量 ForgeCode 的价值，可以看第二次交付。</h3>
   <p>换一位同事、一台机器或一个模型，上次做好的 Agent 能否继续用？如果表现变差，能否查出原因、修好它，再用相同的标准证明改进？</p>
  </div>
- <p class="takeaway"><b>当前证据能说明什么？</b> 仓库已有可运行的 Python 内核、插件验收、跨环境交付和评测流程。四款工具尚缺同条件的直接对照，编程成功率、速度和成本优势仍待验证。ForgeCode 的原生系统隔离也尚未完整实现。</p>
+ <p class="takeaway"><b>当前证据能说明什么？</b> 仓库已有可运行的 Python 内核、插件验收、跨环境交付和评测流程。四款工具尚缺同条件的直接对照，编程成功率、速度和成本优势仍待验证。ForgeCode 不提供操作系统级隔离。</p>
 </div></section>
 </main>
 <footer><div class="wrap row">

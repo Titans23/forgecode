@@ -21,7 +21,7 @@ coding 的 `features` 可选择 tasks、repository、skills、hooks、mcp、chec
 普通 CLI/SDK 会话的 `verify` 只接收命令、工作目录、stdin、超时和单次授权参数，记录退出码、输出、耗时及执行时的工作区状态，不要求 JSON 报告、检查 ID 或需求绑定，也不分析检查程序是否足以证明任务完成。`AgentDefinition(completion="strict")` 或显式 TaskPolicy 才装配完整验收接口；两种模式复用同一命令执行与授权路径。既有低层 `VerifyTool` / `create_default_registry` 的默认接口为兼容调用方保持不变，可用 `strict=False` / `strict_verification=False` 选择简化接口。
 
 开发版通过 `core-artifact.lock` 固定独立仓库 ForgeCore 的提交、版本和 wheel 摘要，uv 使用已核验的相对路径制品。
-消费方对照构建清单、项目依赖和 uv 锁。应用 wheel 内只声明 Core 精确版本并附带受审锁。Python 基础 wheel 通过独立临时目录构建，排除旧 `forge/_sandbox`。npm 完整归档另带平台专用的 `forge-code-native` wheel，缓存身份绑定三个制品、平台、Python、工具和约束，每次命中前复核归档内的制品。Harbor 冻结和上传阶段仅复制锁指定的单份 Core，锁和制品均计入快照指纹。旧单包快照沿用原安装逻辑。
+消费方对照构建清单、项目依赖和 uv 锁。应用 wheel 附带受审锁，依赖精确版本的 ForgeCore。npm 包只携带这两份 wheel，缓存键还绑定启动工具、平台、Python 和依赖约束，命中前复核制品。Harbor 冻结和上传阶段只复制指定的 Core，锁及制品均计入快照指纹。旧快照按原版本恢复。
 `forge_core` 定义消息、工具与流事件类型、观测上下文、严格 JSON、事件校验、用量计价和脱敏。旧模块显式重导出同一对象。
 事件目录与其引用的 schema 由 Core 维护，`scripts/check_contracts.py` 从安装包投影到应用及 TypeScript 契约。
 ForgeCore 负责 Journal v2 的读写、分支、追加锁、故障恢复和输入队列。共享组件还包括工具目录、授权规则、可信插件生命周期、模型流观察、上下文压缩、只读轨迹导出及唯一的回合循环。ForgeCode 负责宿主配置、编程任务、文件检查点、模型别名与凭据解析、权限审批、仓库证据、调试采集、RPC、数据库和网络发送。插件回调在宿主进程内执行，工具的验证资格由受信任的注册信息决定。模型、CLI、coding、MCP、观测、渠道、验收和 benchmark 依赖按 extra 安装。Docker 不参与日常 SDK/CLI 安装和运行。
@@ -41,13 +41,13 @@ ForgeCore 负责 Journal v2 的读写、分支、追加锁、故障恢复和输�
 | `context`、`sessions` | 请求窗口、压缩、Journal、队列与恢复 |
 | `tools`、`tasks`、`skills` | 可组合的 coding 能力 |
 | `plugins.py`、`development.py`、`validation.py`、`delivery.py` | 可信扩展、自然语言开发、独立检查与交付 |
-| `permissions`、`execution.py`、`sandbox` | 审批和可选执行提供方 |
-| `workers.py`、`release/processes.py` | 文件/进程 worker 与真实进程所有权 |
+| `permissions/`、`execution.py`、`tools/file_backend.py` | 路径策略、审批和执行提供方 |
+| `workers.py`、`tools/file_worker.py`、`release/process_owner.py` | 文件助手、受管命令、进程树所有权及清理回执 |
 | `cli.py`、`terminal.py`、`terminal_input.py` | 终端消费事件、输入与屏幕管理 |
 | `benchmark`、`evals` | 官方基准与本地夹具的独立判分 |
 | `application`、`engine` | 旧 RPC、SQLite 和历史读取兼容 |
 
-独立 SDK 从 `forge_core.api` 打开，要求私有 `data_root` 和注入的模型工厂，默认 Agent 为 core。旧 `forge.api` 保留默认 coding、工作区检查和模型、沙箱、权限切换。两者共享 `HarnessSession` 的流、队列、取消和关闭，以及 `runtime.factory` 的新建、恢复、分支和工具选择。中性会话的逻辑作用域沿用 `data_root/agents/<name>`。前台子会话继承父回合已授权工具、插件配置与绝对期限，用量归入父回合，借用的客户端和执行后端仍由父会话关闭。
+独立 SDK 从 `forge_core.api` 打开，要求私有 `data_root` 和注入的模型工厂，默认 Agent 为 core。旧 `forge.api` 保留默认 coding、工作区检查和模型及权限切换。两者共享 `HarnessSession` 的流、队列、取消和关闭，以及 `runtime.factory` 的新建、恢复、分支和工具选择。中性会话的逻辑作用域沿用 `data_root/agents/<name>`。前台子会话继承父回合已授权工具、插件配置与绝对期限，用量归入父回合，借用的客户端和执行后端仍由父会话关闭。
 
 CLI/API 使用 `open_runtime → create_runtime → Conversation.stream → TurnRunner → ToolExecutor`。模型提供方由 Core 按需导入。ModelStartup 持有构造中的客户端；失败时关闭，成功后把资源交给 Conversation。旧 Engine 不参与普通 CLI/SDK/benchmark 运行；旧 worker 子命令委托 `forge.workers`。共享 ID、JSON 编码和外部操作期限也不依赖旧控制面。
 
@@ -77,7 +77,7 @@ CLI/API 使用 `open_runtime → create_runtime → Conversation.stream → Turn
 
 ### 旧入口与可选组件
 
-ForgeCode 在同一份 Python wheel 内隔离历史查询和在线 RPC。基础 SDK 保留旧导入路径、共享契约和 15 个数据库迁移。安装 `[cli]` 或 `[terminal]` 可使用 `forge history` 和 `forge engine`。验包时逐项核对 `application`、`engine` 和迁移文件的内容。ForgeCore 和平台原生资源仍各自交付。
+ForgeCode 在同一份 Python wheel 内隔离历史查询和在线 RPC。基础 SDK 保留旧导入路径、共享契约和 15 个数据库迁移。安装 `[cli]` 或 `[terminal]` 可使用 `forge history` 和 `forge engine`。验包时逐项核对 `application`、`engine` 和迁移文件的内容。ForgeCore 独立交付。
 
 | 入口与调用方 | 保留范围与替代边界 |
 |---|---|
@@ -87,12 +87,12 @@ ForgeCode 在同一份 Python wheel 内隔离历史查询和在线 RPC。基础 
 | `runtime/agent_loop.py`、`model_registry.py`、旧编程模块 | 公开兼容导入。内部使用 `coding`、`config`、`sessions/controls.py`、`runtime/factory.py`。旧类型和可补丁模块仍需同一对象 |
 | `forge.validation`、文件与进程工具 | `_check_worker.py` 按路径启动，`forge.workers` 按角色启动，旧 Engine 子命令委托同一入口 |
 | Harbor 适配器、`scripts/prepare_native_swe.py` | deadline 插件通过字符串注册，监督器以 `-m` 启动。Native SWE 准备脚本是独立的缓存构建入口，保留历史复现能力 |
-| Channels、Office、MCP、插件示例 | 可选。CLI 按需导入。渠道入口为 `integrations`、`feishu` 和 `gateway`，Office 通过 `office-mcp` 子进程启动。插件示例供开发、交付复验及比较实验使用 |
-| 契约生成、旧训练与蒸馏代码 | 退役。仓库不再保存第二份 TypeScript schema JSON，由构建从已校验的合并文件生成独立产物。wheel 排除旧训练、蒸馏和内嵌原生资产 |
+| 通用渠道接口、MCP、插件示例 | 通过 SDK 注入渠道适配器。MCP 只读取显式配置，不按渠道凭据自动创建工具服务。 |
+| 契约生成、旧训练与蒸馏代码 | 退役。仓库不再保存第二份 TypeScript schema JSON，由构建从已校验的合并文件生成独立产物。wheel 排除旧训练、蒸馏和退役的执行组件 |
 
 本地拆包试验中，移出 21 个模块仍需保留旧入口。基础 wheel 缩小约 63 KiB，依赖数不变，装回 RPC 后两个 wheel 合计增加约 10 KiB，还需协调版本和卸载顺序。因此保留单包。回退时使用上一套已核验的应用和匹配的 Core 制品，保留数据库与 Journal，遇到不兼容的数据库版本时停止。
 
-基础 SDK 不安装 MCP 或消息渠道 SDK。终端组合保留 MCP 以兼容启用服务的项目，配置和客户端按所选能力装配。Office 复用 MCP。终端另选 `channels` 时，当前跨平台锁增加 7 个包名。渠道凭据、实际连接和桌面扩展不参与普通启动。
+基础 SDK 不安装 MCP 或消息平台 SDK。终端组合保留通用 MCP，配置和客户端按需加载。历史平台配置不参与普通启动，宿主不改写用户的本地配置。
 
 共享消息、工具类型、标识、文件锁、存储路径、审批上下文及观测事件在实现中直接引用 `forge_core`。旧导出仍服务公开调用者和类型检查。模型工厂保留宿主配置与异常翻译，`agent_loop` 保留旧辅助函数，`verification` 等七个别名按需指向同一编程模块。六个废弃循环选项只发出警告，不恢复旧行为。拆除这些外部入口需要单独的兼容版本评审。
 
@@ -144,25 +144,25 @@ ATIF v1.7 与 OpenAI messages JSONL 均为离线脱敏投影，包含失败、�
 
 ### 插件、工具与交付
 
-PluginHost 只加载明确受信任的 Python 插件，按依赖顺序启动，失败撤销，逆序关闭资源。PluginContext 支持工具、服务、模型/执行提供方、Hooks、子任务和完成检查。ToolContract 不要求根路径；文件修改元数据是具体工具的可选能力。插件工具仍走 Executor，可信宿主 Python 不属于原生沙盒覆盖范围。
+PluginHost 只加载明确受信任的 Python 插件，按依赖顺序启动，失败撤销，逆序关闭资源。PluginContext 支持工具、服务、模型/执行提供方、Hooks、子任务和完成检查。ToolContract 不要求根路径；文件修改元数据是具体工具的可选能力。插件工具仍走 Executor，可信插件以宿主权限运行。
 
 Hooks 保留匹配规则、JSON 协议和有界输出，外部进程由 LocalProcessOwner 管理。MCP 管理自己的连接与进程；取消、输出超限和清理失败不能返回虚假的 allow。Skills 逐步加载资源，YAML 依赖仅属于 coding extra。消息渠道作为可选受管服务接入同一会话。
 
 自然语言开发复用严格 coding 回合。固定验收由控制器持有；候选代码、配置、自测和独立业务检查分别判断，不能通过修改验收预期自证成功。完成后不自动启用。回执绑定两个包的源码。v2 交付包携带 SDK 时必须同时携带锁定的 Core wheel，源码模式要求预装匹配版本。v1 归档仍可读。导入不安装、不执行、不信任旧回执，新环境需重新 check。
 
-### 权限与可选沙盒
+### 权限与宿主执行
 
-权限预设同时描述执行模式和审批。普通 coding 默认宿主执行；受限模式使用所选提供方，失败不回退。切换只在空闲时准备新资源，确认旧资源清理并持久化一条组合事件后发布状态。受管子任务继承父权限，不能换更宽的提供方。
+权限预设同时描述执行模式和审批。普通 coding 默认宿主执行；受限文件模式使用路径策略，缺少进程能力时拒绝。切换只在空闲时准备新资源，确认旧资源清理并持久化一条组合事件后发布状态。受管子任务继承父权限，不能换更宽的提供方。
 
-内置提供方复用 DSH sandbox-local/subprocess-local 0.2.1-alpha.1。文件 helper 做可信路径策略，命令/Git/verify 按需启动原生 runner；不在 CLI 启动时遍历所有目录或修改 ACL。Windows 原生 workspace-write 仍需要 WRITE_OWNER 和 DSH 的 ACL/完整性标签授权；Linux runner 由 DSH 选择。完整读取、网络和硬资源隔离仍未完成，strict 强隔离准入保持拒绝。
+`tools/file_backend.py` 将宿主操作与只允许文件的会话分开。`read-only` 禁止写入，`workspace-write` 使用显式可写根或默认的工作区及平台临时目录。`permissions/paths.py` 校验实际文件身份与链接，文件助手在每次请求时复核策略摘要和工作区。
 
-宿主进程和受限文件操作共享 Python 文件客户端。内置受限提供方仅在进程工具、Git 或显式预检时加载原生启动器。安装版从同一环境的 `forge_code_native/` 读取资源，按应用固定的版本、协议和清单摘要校验，不搜索工作区。源码开发版使用编译后的本地桥。更新原生版本时须分别核验两个平台的清单并更新 `forge/sandbox/assets.py` 的摘要。
+进程、Git 和 `verify` 在受限文件模式下返回 `SANDBOX_UNAVAILABLE`。恢复旧会话时读取既有 `sandbox_mode`，保留审批和外部协议字段。旧策略未声明宿主权限时，助手也会拒绝启动进程。文件策略和进程清理都不提供操作系统隔离。
 
-桥清单 v2 限定 x64 宿主、依赖锁和逐文件摘要。构建只选当前平台的原生文件，保留动态加载入口、协议、许可、声明及源映射。`node-pty` 的 PDB 独立存入构建输出的 `private/`，按二进制摘要和调试标识查找，不进入 npm 包。
+普通宿主命令由 `release/process_owner.py` 管理。私有执行桥及其命令目录已移除，兼容契约中的桥方法表为空。旧 Engine 仅在显式 `local-trusted` 下运行宿主工具，要求系统隔离的执行仍被拒绝。
 
 文件实际目标按模式检查，链接/Junction 不触发全工作区启动拒绝。单次扩大权限需明确理由和 allow_once，快照、执行与观察共用临时后端；完成后关闭，不改变会话模式。既有 deny、显式任务范围、环境凭据过滤与工具自带策略继续生效。清理未知返回 indeterminate 并保留现场，不主动重放。
 
-宿主命令保留任务原有的 PATH、HOME 与临时目录，通过现有凭据/加载器过滤后传递。辅助进程用绝对解释器路径启动，不把 Harness 的 Python 环境插到任务 PATH 前面。npm 启动器用进程内的 `FORGE_TASK_PATH` 交接原始搜索路径；共享子进程过滤恢复任务路径优先级、把管理工具目录留作后备，并移除交接变量。受限提供方仍使用自己的执行环境。
+宿主命令保留任务原有的 PATH、HOME 与临时目录，通过现有凭据/加载器过滤后传递。辅助进程用绝对解释器路径启动，不把 Harness 的 Python 环境插到任务 PATH 前面。npm 启动器用进程内的 `FORGE_TASK_PATH` 交接原始搜索路径；共享子进程过滤恢复任务路径优先级、把管理工具目录留作后备，并移除交接变量。
 
 宿主有限命令在进程所有权就绪后开始等待响应，显式策略限时仍约束整个操作。Linux 的启动通知和清理回执走独立管道。Worker 在最后一次唤醒后仍用 `waitpid` 回收子进程，确认没有子进程才发送 `clean`。命令退出码、超时和输出完整性分别记录。回执缺失、损坏或无法确认回收时报告 `unknown`，内外两层任一清理未知的已派发操作按 `INDETERMINATE` 处理。响应超时且已确认回收时保留 `helper_response_timeout`。日志区分提交、等待响应和等待 Worker 退出，命令只派发一次。
 
@@ -188,7 +188,7 @@ Harbor 任务并发与环境准备并发分别冻结；准备默认最多 4 道�
 
 新运行默认 normal，严格完成检查必须显式选择；旧冻结配置缺少字段时保留原 strict 语义。RunSpec 旧预算字段只供归档读取，新计划拒绝它们；有预算的历史实验应使用其原源码，不能在当前版本忽略预算后冒充同条件复测。
 
-`evals.runner` 使用 HarnessSession 和共享模型配置。它的 Agent 与独立 verifier 默认 workspace-write，运行前显式预检原生进程边界；这不同于普通 CLI 的默认宿主执行。setup、公开/隐藏测试和 diff check 属于独立判分，受各自命令期限约束。最终成功以独立结果为准，Agent 的完成声明不等于测试通过。
+`evals.runner` 使用 HarnessSession 和共享模型配置。它的 Agent 与独立 verifier 默认 workspace-write，缺少所需进程能力即停止。setup、公开/隐藏测试和 diff check 属于独立判分，受各自命令期限约束。最终成功以独立结果为准，Agent 的完成声明不等于测试通过。
 
 结果保留全部尝试、基础设施错误、未判分项、真实时间和已知用量小计；缺少用量不填零。明确声明的 partial 和对应非零退出不自动归为 Harness 故障：已有独立判分时按判分归类，无判分时保持未完成，原始退出码和 partial 原因仍保留。真实工具异常、超时、取消、安装或判分错误优先，不被完成声明覆盖。旧 normalized 契约以 failed 表示 partial，并在 termination_reason 保留精确原因；报告保留原始 partial 状态。清理仅针对拥有记录的资源，未知清理不删除可能仍有活进程的工作区。公开测试轨迹标记 evaluation-only，历史成绩不能归为 1.0.0 成绩。
 
@@ -196,9 +196,9 @@ Harbor 任务并发与环境准备并发分别冻结；准备默认最多 4 道�
 
 开发验证按变更范围执行，稳定后运行相关回归一次；CI 覆盖 Windows、Ubuntu 22.04/24.04、最小 SDK/第二环境插件交付与依赖检查。架构检查阻止内核依赖 CLI/旧控制面及提前加载可选领域模块；公共消息、工具、模型事件、Agent 配置和运行时绑定进入类型检查。
 
-确定性实现验证、原生平台验收、安装包验证和真实模型实验分开报告。完整 OS 隔离、macOS 原生接入、真实领域适配和新模型评测不因发布版本号而获得通过结论。
+确定性实现验证、安装验证和真实模型实验分开报告。当前产品不提供操作系统级隔离。历史平台结果只对应原版本。
 
-完整回归在核对提交、锁、平台和分片覆盖后，按平台汇总 JUnit 用例耗时最高的五个模块。累计用例耗时与并行分片的实际运行时间分开统计。SDK 验包核对 Core 锁、应用内容和体积，原生清单随 Bridge 构建核验。组合回退使用[原始制品与依赖锁](../install/terminal-quickstart.md#回退安装组合)，保留用户数据。
+完整回归在核对提交、锁、平台和分片覆盖后，按平台汇总 JUnit 用例耗时最高的五个模块。累计用例耗时与并行分片的实际运行时间分开统计。SDK 验包核对 Core 锁、应用内容和体积，打包时拒绝夹带已退役的模块。组合回退使用[原始制品与依赖锁](../install/terminal-quickstart.md#回退安装组合)，保留用户数据。
 
 ## 4. 核心调用链与证明边界
 
@@ -216,7 +216,7 @@ flowchart LR
     C --> R
 ```
 
-执行事实来自 Journal，模型摘要不改变它；调用方验收来自独立检查，不能由最终文案替代。DSH/pi 的复用边界与许可见 [THIRD_PARTY_NOTICES](../../THIRD_PARTY_NOTICES.md)。工程实现和历史贡献以实际 Git 提交为依据。
+执行事实来自 Journal，模型摘要不改变它；调用方验收来自独立检查，不能由最终文案替代。deepseek-harness 与 pi 的复用边界与许可见 [THIRD_PARTY_NOTICES](../../THIRD_PARTY_NOTICES.md)。工程实现和历史贡献以实际 Git 提交为依据。
 
 开发期快检和本地定向回归不签发 CI 凭证。远程入口用提交差异选择文档检查、单一已知范围的定向测试或完整回归。手动、定时和高风险变更执行完整回归。定向结果不能替代完整验收。
 

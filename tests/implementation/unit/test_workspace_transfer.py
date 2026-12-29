@@ -5,8 +5,8 @@ import os
 import pytest
 
 from forge.protocol import ContractError
-from forge.sandbox.path_policy import PathPolicy, inspect_path
-from forge.sandbox.workspace_transfer import TransferLimits, WorkspaceSnapshot
+from forge.permissions.paths import PathPolicy, inspect_path
+from forge.tools.workspace_transfer import TransferLimits, WorkspaceSnapshot
 
 
 def snapshot(root, *, writes=None, limits=None):

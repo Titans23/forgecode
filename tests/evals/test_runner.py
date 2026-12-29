@@ -412,21 +412,14 @@ def test_provider_configuration_uses_shared_resolver_and_factory(tmp_path, monke
 
 
 
-def test_default_native_failure_never_falls_back_or_requests_model(tmp_path, monkeypatch):
-    from forge.sandbox.application_backend import NativeBackendFactory
-    from forge.protocol import ContractError
+def test_restricted_evaluation_never_falls_back_or_requests_model(tmp_path):
     from forge.config import ForgeConfig
     case = make_case(initialize_project(tmp_path))
-    async def unavailable(*args, **kwargs):
-        error = ContractError('native unavailable', kind='SANDBOX_UNAVAILABLE')
-        error.cleanup_report = {'state': 'clean'}
-        raise error
-    monkeypatch.setattr(NativeBackendFactory, 'open', unavailable)
     client = FakeModelClient([ModelTextDelta('must not request')])
     result = asyncio.run(run_case(case, project_root=tmp_path, output_dir=tmp_path / 'out',
         config=ForgeConfig(api_key='offline', model_id='fixture'),
         model_client_factory=lambda *a, **k: client))
-    assert not result.passed and 'native unavailable' in result.error
+    assert not result.passed and 'Restricted process execution' in result.error
     assert len(client.responses) == 1 and client.closed
     assert result.cleanup['state'] == 'clean'
 

@@ -1,4 +1,4 @@
-"""Scripted model, real native tools: stale evidence, bounded repair, readonly reload.
+"""Scripted model, real host tools: stale evidence, bounded repair, readonly reload.
 
 No provider is contacted. This demonstrates Harness behavior, not model ability
 or cross-process Agent continuation. Run from an installed source checkout.
@@ -18,8 +18,8 @@ from tempfile import mkdtemp
 from forge.api import HarnessSession, RunProfile, SessionOptions, event_dict
 from forge.config import ForgeConfig
 from forge.coding.completion import TaskPolicy
-from forge_core.events.model import ModelToolCallCompleted, ModelUsageUpdate, TokenUsage, ToolCall
-from forge.sandbox.path_policy import inspect_path
+from forge_core.events.model import ModelResponseCompleted, ModelToolCallCompleted, ModelUsageUpdate, TokenUsage, ToolCall
+from forge.permissions.paths import inspect_path
 from forge.sessions.store import SessionStore
 
 
@@ -28,7 +28,7 @@ def command(arguments):
 
 
 class ScriptedClient:
-    model = 'offline-native-demo'
+    model = 'offline-host-demo'
 
     def __init__(self):
         self.calls, self.closed = 0, False
@@ -56,30 +56,28 @@ class ScriptedClient:
         # Protocol fixture values only, never measured provider token costs.
         yield ModelUsageUpdate(usage=TokenUsage(10, 2))
         yield ModelToolCallCompleted(ToolCall(0, f'demo-{self.calls}', name, arguments))
+        yield ModelResponseCompleted('tool_use')
 
 
-async def run(output):
+async def run(output, *, allow_host=False):
+    if not allow_host:
+        raise ValueError('The scripted demo runs local commands. Explicit --allow-host is required.')
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     client = ScriptedClient()
     parent = Path(mkdtemp(prefix='forge-api-demo-')).resolve()
     session = None
     cleanup = {'state': 'unknown'}
-    summary = {'scope': 'scripted model / actual native tools; no real-model success claim',
+    summary = {'scope': 'scripted model / actual host tools; no real-model success claim',
         'provider_api_calls': 0, 'scripted_usage': 'synthetic protocol values, not provider costs',
         'original_request_limit': 8, 'status': 'failed', 'fixture': str(parent),
         'events': str(output / 'events.jsonl')}
     try:
         fixture_anchor = inspect_path(parent, absolute=True)
-        if os.name == 'nt':
-            from forge.sandbox.windows_worker import grant_controller_access
-            grant_controller_access(parent)  # Fresh empty owned fixture only.
         project = parent / 'project'
         project.mkdir()
-        if os.name == 'nt':
-            grant_controller_access(project)
         (project / 'value.txt').write_text('old', encoding='utf-8')
-        options = SessionOptions(project, data_root=output / 'sessions', sandbox='workspace-write', approval='auto',
+        options = SessionOptions(project, data_root=output / 'sessions', sandbox='full-access', approval='auto',
             config=ForgeConfig(api_key='unused-scripted-demo', model_id=client.model),
             profile=RunProfile(name='api-demo',
                                 intent_routing=False))
@@ -133,4 +131,6 @@ async def run(output):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True, help='A new artifact directory.')
-    asyncio.run(run(parser.parse_args().output))
+    parser.add_argument('--allow-host', action='store_true', required=True, help='Run demo commands on the host.')
+    args = parser.parse_args()
+    asyncio.run(run(args.output, allow_host=args.allow_host))

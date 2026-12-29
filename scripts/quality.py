@@ -90,12 +90,8 @@ def check_project(root):
         if package[field]!=lock['packages'][''][field]:raise ValueError('npm manifest differs from lock: '+field)
         for name,version in package[field].items():
             if lock['packages']['node_modules/'+name]['version']!=version:raise ValueError('npm dependency is not exactly locked: '+name)
-    inventory=root/'sandbox_bridge/runtime-manifest.json'
-    if inventory.is_file():
-        from forge.sandbox.launcher import verify_code_inventory
-        verify_code_inventory(root)
-    else:
-        raise ValueError('Build the native sandbox dependency inventory before validation')
+    if any('node_modules/@deepseek-ai/dsh-' in name or 'sandbox_bridge' in name for name in lock['packages']):
+        raise ValueError('Removed native runtime must not return through the npm lock')
     tomllib.loads((root/'pyproject.toml').read_text(encoding='utf-8'));tomllib.loads((root/'uv.lock').read_text(encoding='utf-8'))
     names=subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard'],cwd=root,text=True,encoding='utf-8').splitlines()
     findings=[];syntax=0

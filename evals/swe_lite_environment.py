@@ -7,7 +7,7 @@ from pathlib import Path
 import shutil
 from time import monotonic
 
-from forge.sandbox.process_owner import LocalProcessOwner
+from forge.release.process_owner import LocalProcessOwner
 
 
 def task_environment(python=None, version=None):

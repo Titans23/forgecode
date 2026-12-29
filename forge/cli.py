@@ -146,7 +146,7 @@ def main(
     provider: Annotated[str | None, typer.Option('--provider', help='anthropic, openai_responses, openai_chat, deepseek, or gemini')] = None,
     model: Annotated[str | None, typer.Option('--model', help='Model identifier for the configured provider')] = None,
     base_url: Annotated[str | None, typer.Option('--base-url', help='Native provider or explicit gateway URL')] = None,
-    sandbox: Annotated[str | None, typer.Option('--sandbox', help='read-only, workspace-write or danger-full-access (alias: full-access); default: danger-full-access')] = None,
+    sandbox: Annotated[str | None, typer.Option('--access', '--sandbox', help='File modes read-only and workspace-write deny processes. Default danger-full-access uses the host.')] = None,
     approval: Annotated[str | None, typer.Option('--approval', help='ask or never; default: never for full access, ask for confined modes (legacy: plan, supervised, auto)')] = None,
     read_root: Annotated[list[Path] | None, typer.Option('--read-root', help='Additional reference directory; host-default reads are not an allowlist')] = None,
     write_root: Annotated[list[Path] | None, typer.Option('--write-root', help='Writable subdirectory; repeat for multiple scopes')] = None,

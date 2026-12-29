@@ -57,7 +57,6 @@ SUITES = {
         and (path.is_dir() or path.name.startswith('test_') and path.suffix == '.py'))],
     'portable': ['tests/implementation/portable', 'tests/implementation/integration'],
     'regression': ['tests'],
-    'terminal-native': ['tests/native/verify_terminal_native.py'],
     'contracts': [], 'quality': [], 'security': [],
 }
 TASK_SUITES = {'F00': ['audit'], 'T01': ['audit', 'contracts', 'quality', 'unit', 'portable'],
@@ -65,7 +64,7 @@ TASK_SUITES = {'F00': ['audit'], 'T01': ['audit', 'contracts', 'quality', 'unit'
                'T02': ['audit', 'contracts', 'quality', 'regression']}
 CASE_TESTS = {
     'T-API': ['tests/test_api.py'], 'T-CLI': ['tests/test_cli.py'],
-    'T-SANDBOX': ['tests/native/verify_terminal_native.py'],
+    'T-FILE-POLICY': ['tests/sessions/test_sandbox_modes.py', 'tests/runtime/test_dsh_access.py'],
     'T-EVAL': ['tests/evals/test_runner.py', 'tests/benchmark/test_catalog.py'],
     'T-TRACE': ['tests/sessions/test_exports.py'],
 }
@@ -333,7 +332,6 @@ def verify(suite: str, task_id: str | None = None, *, prepared_source_hash: str 
     inventory = prepared_source_hash is not None and suite in ('unit', 'portable')
     if shard and not inventory:
         raise ValueError('Only inventoried regression suites can be partitioned')
-    native = False
     owner = None
     grouped = suite in ('contracts', 'quality', 'security')
     report_path = output / ('packaging.json' if grouped else 'junit.xml')
@@ -344,24 +342,20 @@ def verify(suite: str, task_id: str | None = None, *, prepared_source_hash: str 
         if prepared_source_hash:
             argv += ['--prepared-source-hash', prepared_source_hash]
     else:
-        if suite == 'terminal-native':
-            temporary = ROOT.parent / ('native-' + evidence_id)
-        else:
-            # pytest clears --basetemp on startup, so own its parent independently.
-            scratch = output / 'tmp'
-            scratch.mkdir()
-            owner = scratch.lstat()
-            temporary = scratch / 'work'
+        # pytest clears --basetemp on startup, so own its parent independently.
+        scratch = output / 'tmp'
+        scratch.mkdir()
+        owner = scratch.lstat()
+        temporary = scratch / 'work'
         argv = _test_command(output, SUITES[suite], temporary, inventory=inventory)
         if shard:
             argv.extend(['--forge-shard', f'{shard[0]}/{shard[1]}'])
     started = datetime.now(timezone.utc).isoformat()
     start_clock = perf_counter()
     execution_start = None
-    # ci_run built and inventoried the bridge for this batch. The quality
-    # verifier checks it again. Standalone verification still checks before use.
-    preparation_commands = [] if prepared_source_hash is not None or suite == 'security' else [
-        [sys.executable, str(ROOT/'scripts/build_bridge.py'), '--check', '--no-build']]
+    preparation_commands = []
+    if prepared_source_hash is None and suite in ('contracts', 'regression', 'portable'):
+        preparation_commands.append([shutil.which('npm') or 'npm', 'run', 'build', '--workspace', '@forgecode/contracts'])
     head = command(['git', 'rev-parse', 'HEAD'])
     dirty = command(['git', 'diff', '--binary', 'HEAD'])
     dirty_hash = sha256(json.dumps([dirty, source_inventory_hash]).encode()).hexdigest()
@@ -388,7 +382,7 @@ def verify(suite: str, task_id: str | None = None, *, prepared_source_hash: str 
     execution_end = perf_counter()
     if unavailable:
         status, counts = 'fail', {'collected': 0, 'reason': 'Suite verifier has not been implemented'}
-    elif (suite in ('packaged', 'desktop', 'desktop-packaged','benchmark-harbor') or native or grouped) and report_path.is_file():
+    elif (suite in ('packaged', 'desktop', 'desktop-packaged','benchmark-harbor') or grouped) and report_path.is_file():
         result_report = json.loads(report_path.read_text(encoding='utf-8'))
         status = result_report['status']
         counts = {key: result_report[key] for key in ('development_smoke', 'reason', 'security_status', 'scope', 'eligible_for_native_pass') if key in result_report}
@@ -396,9 +390,6 @@ def verify(suite: str, task_id: str | None = None, *, prepared_source_hash: str 
         if status == 'pass' and (exit_code != 0 or not counts['checks']):
             status = 'fail'
         if (suite in ('desktop', 'desktop-packaged') or grouped) and status == 'pass' and any(check.get('status') != 'pass' for check in result_report.get('checks', [])):
-            status = 'fail'
-        if native and status == 'pass' and (result_report.get('eligible_for_native_pass') is not True or
-                any(check.get('status') != 'pass' for check in result_report.get('checks', []))):
             status = 'fail'
     else:
         status, counts = pytest_outcome(exit_code, report_path,

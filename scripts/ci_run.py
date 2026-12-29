@@ -1,9 +1,10 @@
-"""Run fresh offline CI evidence or explicitly protected native/packaged jobs."""
+"""Run fresh offline CI evidence or explicitly protected packaging jobs."""
 import argparse
 import json
 import os
 from pathlib import Path
 import subprocess
+import shutil
 import sys
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
@@ -11,7 +12,7 @@ from scripts.impl import verify, gate
 from scripts.evidence_gate import source_fingerprint
 
 
-def trusted_native_dispatch(environment):
+def trusted_package_dispatch(environment):
     return environment.get('GITHUB_EVENT_NAME')=='workflow_dispatch' and environment.get('GITHUB_REPOSITORY')=='Titans23/forgecode' and environment.get('GITHUB_REF')=='refs/heads/main'
 
 
@@ -103,7 +104,7 @@ def timing_summary(folder, result, output):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('--layer', choices=('portable', 'fast', 'conclude', 'native', 'packaged'), default='portable')
+    p.add_argument('--layer', choices=('portable', 'fast', 'conclude', 'packaged'), default='portable')
     p.add_argument('--shard', type=int, nargs=2, metavar=('INDEX', 'COUNT'))
     p.add_argument('--aggregate', type=int, choices=(2, 3))
     a = p.parse_args()
@@ -124,8 +125,8 @@ def main():
     if a.layer == 'conclude':
         print(json.dumps(conclude(json.loads(os.environ['FORGE_RESULTS']))))
         return 0
-    if a.layer!='portable' and not trusted_native_dispatch(os.environ):
-        print(json.dumps({'status':'blocked','reason':'Native/packaged CI requires trusted main manual dispatch; no privileged operations started'}));return 2
+    if a.layer!='portable' and not trusted_package_dispatch(os.environ):
+        print(json.dumps({'status':'blocked','reason':'Packaging CI requires trusted main manual dispatch; no privileged operations started'}));return 2
     if a.layer=='packaged':
         from scripts.package_cli import build
         result = build(ROOT / '.local/terminal')
@@ -133,8 +134,9 @@ def main():
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
         return 0
-    subprocess.run([sys.executable,str(ROOT/'scripts/build_bridge.py')],cwd=ROOT,check=True)
-    suites=['contracts','quality','unit','portable'] if a.layer=='portable' else ['terminal-native']
+    subprocess.run([shutil.which('npm') or 'npm', 'run', 'build', '--workspace', '@forgecode/contracts'],
+                   cwd=ROOT, check=True)
+    suites=['contracts','quality','unit','portable']
     if a.shard and a.shard[0] != 1:
         suites = ['unit', 'portable']
     records=[];output=ROOT/'.local/ci'/('run-'+a.layer+'.json');output.parent.mkdir(parents=True,exist_ok=True)
@@ -145,8 +147,6 @@ def main():
         records.append(record)
         output.write_text(json.dumps({'layer':a.layer,'evidence':records},indent=2)+'\n',encoding='utf-8')
         if record['status']!='pass':print(json.dumps({'status':record['status'],'suite':suite,'evidence_id':record['evidence_id']}));return 2 if record['status']=='blocked' else 1
-    # Generated JS and node_modules are outside Git's source fingerprint.
-    subprocess.run([sys.executable,str(ROOT/'scripts/build_bridge.py'),'--check','--no-build'],cwd=ROOT,check=True)
     if a.shard:
         if source_fingerprint(ROOT) != prepared_source_hash:
             raise ValueError('Source changed before shard completion')

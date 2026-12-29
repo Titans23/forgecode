@@ -57,7 +57,7 @@ class SessionOptions:
             if isinstance(self.caller_deadline, bool) or not math.isfinite(self.caller_deadline):
                 raise ValueError('caller_deadline must be a finite monotonic timestamp')
         if self.sandbox is None:
-            scoped = self.write_roots is not None or self.agent.sandbox_provider not in (None, 'native')
+            scoped = self.write_roots is not None or self.agent.sandbox_provider not in (None, 'file-policy')
             object.__setattr__(self, 'sandbox', 'workspace-write' if scoped else 'full-access')
         if self.sandbox == 'danger-full-access':
             object.__setattr__(self, 'sandbox', 'full-access')
@@ -70,7 +70,7 @@ class SessionOptions:
         if self.agent.base == 'coding' and self.root is None:
             raise ValueError('The coding agent requires a workspace')
         if self.agent.base == 'coding' and self.sandbox != 'full-access' and self.agent.sandbox_provider is None:
-            raise ValueError('A confined mode requires a sandbox provider; select full-access for host execution')
+            raise ValueError('A restricted mode requires a file permission provider')
         if self.agent.base == 'core' and (self.read_roots or self.write_roots):
             raise ValueError('Core agents do not grant filesystem roots; select coding for file tools')
         if self.service_handoff_dir is not None and (self.profile.name != 'evaluation' or self.sandbox != 'full-access'):

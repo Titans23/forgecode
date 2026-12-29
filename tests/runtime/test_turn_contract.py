@@ -198,7 +198,7 @@ def test_ordinary_failures_do_not_skip_independent_later_tools(tmp_path, failure
 @pytest.mark.parametrize('cleanup_confirmed', [True, False])
 def test_lost_command_receipt_requires_clean_reaping_to_continue(tmp_path, monkeypatch, cleanup_confirmed):
     from forge.execution import ExecutionRequest, open_execution
-    from forge.sandbox.process_owner import LocalProcessOwner
+    from forge.release.process_owner import LocalProcessOwner
 
     # Execute the real helper, then withhold the result of just the first command.
     program = """import subprocess, sys, time
@@ -212,7 +212,7 @@ if b'slow-receipt.txt' in request:
 sys.stdout.buffer.write(result.stdout)
 raise SystemExit(result.returncode)
 """
-    monkeypatch.setattr('forge.sandbox.file_client.worker_argv',
+    monkeypatch.setattr('forge.tools.file_client.worker_argv',
                         lambda: [sys.executable, '-I', '-B', '-c', program, str(tmp_path / 'withheld')])
     if not cleanup_confirmed:
         original_close = LocalProcessOwner.close

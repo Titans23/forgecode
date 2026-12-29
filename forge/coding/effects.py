@@ -37,10 +37,10 @@ class CodingEffects(RegistryEffects):
         if request is None:
             request = classify_tool_call(effective_call, effect)
             if self.permission_manager.execution_mode is not None:
-                # Legacy command/name heuristics are not a DSH sandbox policy.
+                # Explicit access rules take precedence over command-name heuristics.
                 # Explicit tool requests and configured deny rules remain authoritative.
                 request = replace(request, hard_deny=False,
-                    reason='Access is governed by the selected sandbox mode.')
+                    reason='Access is governed by the selected file policy.')
         execution_call = effective_call
         wider_mode = None
         from forge.tools.base import SandboxInput
@@ -72,7 +72,7 @@ class CodingEffects(RegistryEffects):
                     return ToolResult.fail('permission_denied',
                         'This execution provider cannot widen the current sandbox to the requested mode.')
                 wider_mode = target
-                consequence = ('本次操作将使用宿主权限执行，不受工作区沙盒限制。' if target == 'full-access'
+                consequence = ('本次操作将使用宿主权限执行，不受工作区文件策略限制。' if target == 'full-access'
                                else '本次操作将允许写入已授权的工作区范围。')
                 request = replace(request, sandbox_mode=target, risk=request.risk if request.hard_deny else 'high',
                     reason=(request.reason if request.hard_deny else

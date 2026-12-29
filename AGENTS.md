@@ -28,7 +28,7 @@ fresh checkout or lock change, use --ensure to fetch the reviewed release or
 --wheel with a trusted local wheel matching core-artifact.lock. Never derive
 the trusted lock from a supplied file.
 Prepare development dependencies with uv sync --locked --all-extras --group dev,
-npm ci --ignore-scripts, and uv run --no-sync python scripts/build_bridge.py.
+npm ci --ignore-scripts, and npm run build --workspace @forgecode/contracts.
 Run checks appropriate to the change. Add behavior tests for code changes;
 document-only edits need reference and consistency checks, not new tests.
 During development run changed behavior, failures and related modules. Once
@@ -44,7 +44,7 @@ stage boundary dispatch the complete portable workflow on the same main SHA
 if it has no current full run. Shared runtime, dependency, packaging, CI,
 unknown and destructive changes require the full path. Retry a failed
 partitioned matrix as a whole so evidence never crosses run attempts.
-Native acceptance and distribution rehearsal remain separate manual checks.
+Distribution rehearsal remains a separate manual check.
 
 For every independently verified checkpoint, commit the scoped changes and push
 to GitHub before starting the next checkpoint. Report the commit SHA/link,

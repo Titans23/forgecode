@@ -1,4 +1,4 @@
-"""Demo failure receipts only; actual native execution is verified separately."""
+"""Scripted host demo authorization and failure receipts."""
 import asyncio
 import importlib.util
 import json
@@ -34,7 +34,7 @@ def test_failed_demo_preserves_unknown_fixture_and_always_writes_receipt(tmp_pat
         monkeypatch.setattr(demo.shutil, 'rmtree', fail_delete)
     output = tmp_path / 'output'
     with pytest.raises(RuntimeError, match='Injected startup failure'):
-        asyncio.run(demo.run(output))
+        asyncio.run(demo.run(output, allow_host=True))
     receipt = json.loads((output / 'summary.json').read_text())
     assert receipt['status'] == 'failed' and receipt['error_type'] == 'RuntimeError'
     assert receipt['cleanup']['state'] == state and receipt['provider_api_calls'] == 0
@@ -48,7 +48,8 @@ def test_scripted_model_emits_explicit_synthetic_usage():
     demo = load_demo()
     async def collect():
         return [event async for event in demo.ScriptedClient().stream([])]
-    usage, call = asyncio.run(collect())
+    usage, call, terminal = asyncio.run(collect())
+    assert isinstance(terminal, demo.ModelResponseCompleted)
     assert isinstance(usage, demo.ModelUsageUpdate)
     assert usage.usage == demo.TokenUsage(10, 2)
     assert call.tool_call.name == 'replace_text'
@@ -90,7 +91,14 @@ def test_successful_demo_with_failed_fixture_deletion_exits_with_error(tmp_path,
     monkeypatch.setattr(demo.shutil, 'rmtree', fail_delete)
     output = tmp_path / 'output'
     with pytest.raises(RuntimeError, match='Owned fixture cleanup failed'):
-        asyncio.run(demo.run(output))
+        asyncio.run(demo.run(output, allow_host=True))
     receipt = json.loads((output / 'summary.json').read_text())
     assert receipt['status'] == 'failed' and receipt['fixture_cleanup_error'] == 'OSError'
     assert receipt['fixture_retained'] and fixture.exists()
+
+
+def test_scripted_demo_requires_host_permission_before_creating_files(tmp_path):
+    output = tmp_path / 'blocked'
+    with pytest.raises(ValueError, match='--allow-host'):
+        asyncio.run(load_demo().run(output))
+    assert not output.exists()

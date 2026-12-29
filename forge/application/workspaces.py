@@ -15,7 +15,7 @@ import time
 
 from forge.protocol import ContractError
 from forge_core.identifiers import encoded
-from forge.sandbox.path_policy import PathPolicy, inspect_path, _stat_identity
+from forge.permissions.paths import PathPolicy, inspect_path, _stat_identity
 
 
 MAX_FILES = 20000

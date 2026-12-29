@@ -21,8 +21,8 @@ from evals.swe_lite_grader import assessment
 from forge.api import HarnessSession, RunProfile, SessionOptions
 from forge.config import ForgeConfig
 from forge.runtime.factory import create_model_client
-from forge.sandbox.path_policy import PathPolicy, inspect_path
-from forge.sandbox.workspace_transfer import TransferLimits, WorkspaceSnapshot, decode_tree
+from forge.permissions.paths import PathPolicy, inspect_path
+from forge.tools.workspace_transfer import TransferLimits, WorkspaceSnapshot, decode_tree
 from forge.sessions.store import SessionStore
 
 
@@ -167,23 +167,11 @@ class NativeTaskAdapter:
             'cpython-' + self.dependency['python'] + '-windows-x86_64-none') / 'python.exe'
         if not interpreter.is_file():
             raise ValueError('Run native preflight to prepare the pinned task interpreter first')
-        # Dependency files are outside source tracking and outside the native
-        # write grant. Each phase owns a separate copy, with no evaluator data.
+        # Each phase owns a separate environment outside the candidate sources.
         directory = prepared.root / 'environment'
         directory.mkdir(mode=0o700)
-        if os.name == 'nt':
-            from forge.sandbox.windows_worker import grant_controller_access
-            grant_controller_access(directory)
         python = await install_task_environment(prepared.workspace, interpreter, requirements,
             self.logs / phase, version=self.row['version'], environment_root=directory)
-        if os.name == 'nt':
-            # Reuse the product's scratch-only ACL compatibility hook in this
-            # pinned interpreter too; no controller libraries enter its imports.
-            site = directory / 'Lib/site-packages'
-            (site / 'forge_sandbox_compat.py').write_bytes(
-                (ROOT / 'forge/sandbox/windows_python_compat.py').read_bytes())
-            (site / 'forge_sandbox_compat.pth').write_text(
-                'import forge_sandbox_compat; forge_sandbox_compat.install()\n', encoding='utf-8')
         return python
 
     async def setup(self, prepared):

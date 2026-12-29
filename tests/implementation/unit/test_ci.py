@@ -7,7 +7,7 @@ import sys
 import pytest
 import yaml
 from scripts.quality import check_dependency_graph, check_workflow, scan_secrets
-from scripts.ci_run import trusted_native_dispatch
+from scripts.ci_run import trusted_package_dispatch
 from scripts.evidence_gate import source_fingerprint, evaluate_gate
 from tests.implementation.unit.test_gates import gate_repo, write
 
@@ -93,11 +93,11 @@ def test_repository_workflows_have_no_pr_secret_paths():
                     assert any(fnmatch('.local/implementation/run/junit.xml',pattern) for pattern in patterns)
 
 
-def test_ci_native_runtime_guard_rejects_fork_pr_even_with_valid_labels():
+def test_ci_packaging_guard_rejects_fork_pr_even_with_valid_labels():
     trusted={'GITHUB_EVENT_NAME':'workflow_dispatch','GITHUB_REPOSITORY':'Titans23/forgecode','GITHUB_REF':'refs/heads/main'}
-    assert trusted_native_dispatch(trusted)
+    assert trusted_package_dispatch(trusted)
     for field,value in [('GITHUB_EVENT_NAME','pull_request'),('GITHUB_REPOSITORY','fork/forgecode'),('GITHUB_REF','refs/pull/1/merge')]:
-        assert not trusted_native_dispatch({**trusted,field:value})
+        assert not trusted_package_dispatch({**trusted,field:value})
 
 
 def test_secret_scanner_returns_only_location_without_secret_bytes(tmp_path):
@@ -149,7 +149,7 @@ def test_ci_rejects_changed_source_and_another_platform(tmp_path,monkeypatch):
     record=json.loads(path.read_bytes());record['platform']='darwin';write(path,record)
     assert evaluate_gate(tmp_path,'ci',ids)['status']=='fail'
 
-def test_prepared_batch_compiles_once_and_rechecks_after_tests(monkeypatch, tmp_path):
+def test_prepared_batch_builds_contracts_once_for_all_suites(monkeypatch, tmp_path):
     from scripts import ci_run
     seen = []
     monkeypatch.setattr(ci_run, 'ROOT', tmp_path)
@@ -160,8 +160,8 @@ def test_prepared_batch_compiles_once_and_rechecks_after_tests(monkeypatch, tmp_
     monkeypatch.setattr(ci_run.subprocess, 'run', lambda argv, **kw: seen.append(argv[2:]))
     monkeypatch.setattr(sys, 'argv', ['ci_run.py'])
     assert ci_run.main() == 0
-    assert seen == [[], ('contracts', 'source'), ('quality', 'source'), ('unit', 'source'),
-                    ('portable', 'source'), ['--check', '--no-build']]
+    assert seen == [['build', '--workspace', '@forgecode/contracts'], ('contracts', 'source'), ('quality', 'source'), ('unit', 'source'),
+                    ('portable', 'source')]
 
 
 def test_prepared_batch_refuses_source_changed_after_build(tmp_path,monkeypatch):

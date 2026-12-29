@@ -175,7 +175,7 @@ def match_result(actual, expected):
 
 async def owned_command(argv, *, cwd, environment, payload=b'', timeout=60):
     from forge.hooks.runner import _communicate_bounded, HookOutputLimitError
-    from forge.sandbox.process_owner import LocalProcessOwner
+    from forge.release.process_owner import LocalProcessOwner
     owner = await LocalProcessOwner.start(argv, cwd=cwd, environment=environment, output=True, capture_stderr=True)
     process = owner.process
     failure = None

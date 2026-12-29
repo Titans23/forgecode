@@ -18,8 +18,15 @@ def test_python_and_typescript_validate_the_same_real_fixtures_and_hash():
     cases += [{'schema': item['schema'], 'raw': json.dumps(item['value'])}
               for item in json.loads((directory / 'additional-fixtures.json').read_text())['cases']]
     from copy import deepcopy
-    from forge.sandbox.capabilities import unavailable_report
-    capability = unavailable_report().value
+    # The historical wire format remains readable. No execution capability is advertised.
+    features = ('read_isolation', 'write_isolation', 'direct_network_isolation', 'dns_isolation',
+                'socket_isolation', 'process_cleanup', 'memory', 'disk', 'pids')
+    capability = {'platform': 'unsupported', 'backend': 'strict-unavailable', 'backend_version': 'unavailable',
+        'read_isolation': 'unavailable', 'write_isolation': False, 'direct_network_isolation': False,
+        'dns_isolation': False, 'socket_isolation': False, 'process_cleanup': False,
+        'resource_enforcement': {k: 'unavailable' for k in ('memory', 'disk', 'pids')},
+        'readiness': 'unavailable', 'issues': ['Unsupported'], 'measured_at_utc': '2026-01-01T00:00:00Z',
+        'verification': {k: {'status': 'unsupported', 'evidence_refs': []} for k in features}}
     cases.append({'schema': 'capability-report', 'raw': json.dumps(capability)})
     for invalid in ({'status': 'verified', 'evidence_refs': []}, {'status': 'invented', 'evidence_refs': ['x']},
                     {'status': 'unsupported', 'evidence_refs': [], 'permission': True}):
@@ -31,14 +38,6 @@ def test_python_and_typescript_validate_the_same_real_fixtures_and_hash():
         '[' * 33 + '0' + ']' * 33, '{"n":9007199254740992}',
         '"' + 'x' * 1048576 + '"', '{"n":1.0}',
     ]]
-    from forge.engine.persistence import new_id
-    owner = {'engine_epoch': new_id('epoch'), 'sandbox_session_id': new_id('sandbox'), 'execution_id': new_id('exec')}
-    output = {'execution_id': owner['execution_id'], 'owner': owner, 'stream': 'stdout', 'sequence': '1',
-              'raw_base64': '5Lit', 'text': '中', 'encoding': 'utf-8', 'final': False}
-    cases.append({'schema': 'bridge-output', 'raw': json.dumps(output)})
-    for field, bad in [('raw_base64', 'not base64!'), ('sequence', '0'), ('stream', 'approval'), ('encoding', 'invented')]:
-        cases.append({'schema': 'bridge-output', 'raw': json.dumps({**output, field: bad})})
-    cases.append({'schema': 'bridge-output', 'raw': json.dumps({**output, 'grade': 1})})
     command = {'mode': 'argv', 'argv': ['program', ''], 'cwd': str(ROOT), 'environment': {},
                'deadline_utc': '2026-10-07T00:00:00Z', 'output_limit_bytes': 1024}
     cases += [{'schema': 'command-spec', 'raw': json.dumps(command)},
@@ -85,7 +84,7 @@ def test_lightweight_policy_uses_shared_contract_without_srt():
     policy = json.loads((ROOT/'contracts/v1/examples/sandbox-policy.valid.json').read_text(encoding='utf-8'))
     policy['filesystem']['read_mode'] = 'host_default'
     policy['network'].update(mode='inherit', allowed_domains=[], dns_isolation_required=False)
-    from forge.sandbox.workspace_backend import require_workspace_policy
+    from forge.permissions.workspace import require_workspace_policy
     require_workspace_policy(policy)
     program = """import fs from 'node:fs';
 import {validate} from './packages/contracts/dist/index.js';

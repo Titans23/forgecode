@@ -28,11 +28,11 @@ uv sync --locked --no-dev
 uv run --no-sync python -c "from forge.api import HarnessSession"
 ```
 
-按用途在同步命令中增加 `--extra coding`、[模型协议](docs/install/terminal-quickstart.md#模型配置)或 `--extra terminal`。例如 `uv sync --locked --no-dev --extra coding --extra openai` 支持宿主编程和 OpenAI 兼容协议。终端装好后运行 `uv run --no-sync forge --version`。宿主命令和按权限检查的文件操作无需 Node。受限命令需要原生组件，缺失时拒绝执行。升级前保留原组合，见[回退步骤](docs/install/terminal-quickstart.md#回退安装组合)。
+按用途在同步命令中增加 `--extra coding`、[模型协议](docs/install/terminal-quickstart.md#模型配置)或 `--extra terminal`。例如 `uv sync --locked --no-dev --extra coding --extra openai` 支持宿主编程和 OpenAI 兼容协议。终端装好后运行 `uv run --no-sync forge --version`。宿主命令和按权限检查的文件操作无需 Node。需要执行命令时须有宿主授权。升级前保留原组合，见[回退步骤](docs/install/terminal-quickstart.md#回退安装组合)。
 
-开发版 npm 完整包携带应用、Core 和当前平台的原生组件。启动器复用缓存前核验三份 wheel、工具清单及依赖约束。维护者可按[交付演练](docs/install/terminal-quickstart.md#开发与验证)验证安装、插件导出和离线评测装配。
+开发版 npm 包携带 ForgeCode 和锁定的 ForgeCore。启动器复用缓存前校验两份 wheel、工具清单和依赖约束。维护者可按[交付演练](docs/install/terminal-quickstart.md#开发与验证)验证安装、插件导出和离线评测装配。
 
-基础 SDK 不要求工作区、Node、CLI、YAML 或模型 SDK。可选依赖：`anthropic`、`openai`、`gemini`、`cli`、`coding`、`mcp`、`validation`、`observability`、`channels`、`evaluation`；`terminal` 包含默认 coding CLI 所需依赖。
+基础 SDK 不要求工作区、Node、CLI、YAML 或模型 SDK。可选依赖：`anthropic`、`openai`、`gemini`、`cli`、`coding`、`mcp`、`validation`、`observability`、`evaluation`；`terminal` 包含默认 coding CLI 所需依赖。
 
 ## 使用
 
@@ -49,14 +49,14 @@ forge --resume SESSION_ID
 
 终端实时显示等待、模型可读思考和工具状态。`Ctrl+O` 展开详情，`/resume` 按最近活动排序并标记当前会话，`/jobs` 查看后台命令，`Ctrl+C` 取消当前回合。
 
-普通 coding 默认 `danger-full-access` + `never`，使用当前用户宿主权限；不初始化原生沙盒、独立意图路由、全盘扫描或强制完成验收。需要限制执行时选择：
+普通 coding 默认 `danger-full-access` + `never`，使用当前用户的宿主权限。只需文件工具时可以指定文件策略。以下模式不提供操作系统隔离。
 
 ```sh
-forge --sandbox workspace-write
-forge --sandbox read-only
+forge --access workspace-write --write-root .
+forge --access read-only
 ```
 
-会话内 `/permission` 同时切换沙盒和审批策略。扩大权限须逐次授权，不自动回退宿主。Windows 原生 workspace-write 按 DSH 机制设置 ACL/完整性标签，需要相应目录权限；普通启动和默认宿主执行不做这项设置。原生能力仍为 partial，不能宣称完整读取、网络和资源隔离。
+会话内用 `/permission` 选择权限和审批组合。文件模式下的命令、Git 和 `verify` 默认被拒绝。单次宿主操作必须有明确申请与授权，不会自动放宽会话权限。旧版 `--sandbox` 参数仍读取原有模式。内置办公工具和聊天平台接入已移除，外部服务可通过显式 MCP 配置接入。
 
 ## Python API 与 Agent 组合
 
@@ -108,6 +108,6 @@ Journal 是默认执行事实源，记录实际模型请求、思考、工具结
 | 维护内核与接口 | [当前架构](docs/implementation/architecture.md)、[开发约定](AGENTS.md) |
 | 查找维护文档与已验证范围 | [文档导航](docs/README.md)、[当前进展](docs/implementation/progress.json) |
 
-开发时可用 `uv run --no-sync python scripts/impl.py quick` 快检。提交后，CI 按改动范围检查文档、运行定向测试或执行完整回归。阶段验收要求同一提交的完整回归通过。详见[开发与验证](docs/install/terminal-quickstart.md#开发与验证)。原生隔离验收和真实模型实验单独进行。
+开发时可用 `uv run --no-sync python scripts/impl.py quick` 快检。提交后，CI 按改动范围检查文档、运行定向测试或执行完整回归。阶段验收要求同一提交的完整回归通过。详见[开发与验证](docs/install/terminal-quickstart.md#开发与验证)。真实模型实验单独授权。
 
-ForgeCode 自有代码采用 [MIT](LICENSE)；[第三方声明](THIRD_PARTY_NOTICES.md)保留 DSH、pi、依赖和基准的原有权利。
+ForgeCode 自有代码采用 [MIT](LICENSE)；[第三方声明](THIRD_PARTY_NOTICES.md)保留 deepseek-harness、pi、依赖和基准的原有权利。

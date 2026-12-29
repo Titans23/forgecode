@@ -70,7 +70,7 @@ def test_entire_shared_catalogue_matches_application_projection():
     assert app._BUNDLE['events'] == shared['events']
     assert {key: app._SCHEMAS[key] for key in shared['schemas']} == shared['schemas']
     assert not hasattr(core, 'validate_request')
-    assert app.METHODS and app.BRIDGE_METHODS
+    assert app.METHODS and not app.BRIDGE_METHODS
     assert app.validate_event is core.validate_event
     assert app.ContractError is core.ContractError
 

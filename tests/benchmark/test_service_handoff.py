@@ -9,7 +9,7 @@ import sys
 
 import pytest
 
-from forge.sandbox.process_owner import LocalProcessOwner
+from forge.release.process_owner import LocalProcessOwner
 
 
 def test_patch_timeout_reaps_git_children_and_retains_separate_diagnostic(tmp_path, monkeypatch):

@@ -143,10 +143,8 @@ def activate(ctx, config):
     asyncio.run(run())
 
 
-def test_development_requires_native_before_writing_or_requesting_a_model(tmp_path, monkeypatch):
+def test_restricted_development_stops_before_writing_or_requesting_a_model(tmp_path):
     from forge.plugin_cli import app
-    from forge.sandbox import launcher
-    monkeypatch.setattr(launcher, 'ROOT', tmp_path / 'absent')
     _, _, cases = fixture(tmp_path)
     path = tmp_path / 'cases.json'
     path.write_text(json.dumps(cases))
@@ -156,7 +154,7 @@ def test_development_requires_native_before_writing_or_requesting_a_model(tmp_pa
     assert result.exit_code == 1, result.output
     report = json.loads(result.stdout)
     assert report['status'] == 'blocked' and report['sandbox'] == 'workspace-write'
-    assert report['model_api_calls'] == 0 and 'forge-code-native' in report['reason']
+    assert report['model_api_calls'] == 0 and 'host execution' in report['reason']
     assert not candidate.exists()
 
 
@@ -197,3 +195,22 @@ def test_development_repairs_real_plugin_in_original_budget(tmp_path):
     assert result['status'] == 'passed', result
     assert model.calls == result['turn']['model_calls'] == 6
     assert result['plugin_enabled'] is False and result['validation']['business']['status'] == 'passed'
+
+
+def test_development_requires_separate_host_opt_in(tmp_path, monkeypatch):
+    from forge.plugin_cli import app
+    from forge import development
+    seen = []
+
+    async def record(request, directory, cases, **options):
+        seen.append(options)
+        return {'status': 'passed'}
+
+    monkeypatch.setattr(development, 'develop_plugin', record)
+    path = tmp_path / 'cases.json'
+    path.write_text('{}')
+    args = ['develop', 'greet', '--directory', str(tmp_path / 'agent'), '--cases', str(path)]
+    assert CliRunner().invoke(app, [*args, '--allow-host']).exit_code != 0
+    assert not seen
+    assert CliRunner().invoke(app, [*args, '--execute', '--allow-host']).exit_code == 0
+    assert seen == [{'execute': True, 'sandbox': 'full-access'}]

@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 
 from forge.protocol import ContractError, canonical_hash, validate
-from forge.sandbox.path_policy import PathPolicy, audit_workspace_links, denied, git_metadata_paths, inspect_path
+from forge.permissions.paths import PathPolicy, audit_workspace_links, denied, git_metadata_paths, inspect_path
 
 
 DOMAIN = re.compile(r'^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$')

@@ -16,14 +16,10 @@ async def develop_plugin(request, directory, acceptance, *, execute=False,
     if not acceptance['cases']:
         raise ValueError('Development requires frozen independent acceptance cases')
     if execute and sandbox != 'full-access':
-        # Development must run verify. Check before scaffolding or connecting to a model.
-        from forge.protocol import ContractError
-        from forge.sandbox.launcher import verify_runtime
-        try:
-            verify_runtime()
-        except ContractError as error:
-            return {'status': 'blocked', 'reason': str(error), 'code': error.kind, 'sandbox': sandbox,
-                    'model_api_calls': 0, 'plugin_enabled': False, 'directory': str(directory)}
+        # Verification needs a process. Reject before any scaffolding or model request.
+        return {'status': 'blocked', 'reason': 'Plugin development requires explicitly authorized host execution (--execute --allow-host).',
+                'code': 'SANDBOX_UNAVAILABLE', 'sandbox': sandbox, 'model_api_calls': 0,
+                'plugin_enabled': False, 'directory': str(directory)}
     if not directory.exists():
         from forge.plugin_cli import initialize
         initialize(directory, name=directory.name)
@@ -34,7 +30,7 @@ async def develop_plugin(request, directory, acceptance, *, execute=False,
             'plugins': [{'source': '.', 'trusted': False}]}, indent=2), encoding='utf-8')
     if not execute:
         return {'status': 'planned', 'directory': str(directory), 'model_api_calls': 0,
-                'case_ids': [c['id'] for c in acceptance['cases']], 'next': 'Repeat with --execute to use the configured model'}
+                'case_ids': [c['id'] for c in acceptance['cases']], 'next': 'Review the proposed files and the host permissions required for execution.'}
     latest = None
     async def independent_check():
         nonlocal latest, candidate

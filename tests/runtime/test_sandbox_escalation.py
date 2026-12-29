@@ -16,7 +16,7 @@ from forge.protocol import ContractError
 from forge.runtime.executor import ToolExecutor
 from forge.runtime.state import ToolCall
 from forge.runtime.workspace import WorkspaceTracker
-from forge.sandbox.provider import open_native_execution
+from forge.tools.file_backend import open_file_execution
 from forge.tools.base import ToolRegistry, ToolResult
 from forge.tools.shell import RunCommandInput, RunCommandTool
 from forge.tools.verify import VerifyInput, VerifyTool
@@ -171,7 +171,7 @@ def test_git_host_retry_denial_never_executes(tmp_path, tool):
 
 
 @pytest.mark.parametrize('tool', ['run_command', 'verify', 'git_status', 'git_diff', 'git_log'])
-def test_real_host_command_after_native_failure_without_changing_session(tool):
+def test_only_explicit_one_call_approval_allows_host_commands(tool):
     async def run(tmp_path):
         root, data = tmp_path / 'project', tmp_path / 'data'
         root.mkdir()
@@ -180,15 +180,8 @@ def test_real_host_command_after_native_failure_without_changing_session(tool):
             subprocess.run(['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test',
                             'commit', '--allow-empty', '-qm', 'fixture'], cwd=root, check=True)
             (root / 'note.txt').write_text('fixture')
-        setup = await open_native_execution(ExecutionRequest(root, data, 'workspace-write', (), None))
+        setup = await open_file_execution(ExecutionRequest(root, data, 'workspace-write', (), None))
         frozen = deepcopy(setup.policy)
-        native_attempts = []
-        async def unavailable():
-            native_attempts.append(True)
-            error = ContractError('injected missing WRITE_OWNER', kind='SANDBOX_UNAVAILABLE')
-            error.cleanup_report = {'state': 'clean'}
-            raise error
-        setup.backend._process_factory = unavailable
         runtime, prompts = executor(root)
         runtime.backend = setup.backend
         arguments = {'command': f'"{sys.executable}" -', 'stdin': 'import os\nprint("executed", os.getcwd())',
@@ -200,7 +193,7 @@ def test_real_host_command_after_native_failure_without_changing_session(tool):
             assert first.result.error.code == 'SANDBOX_UNAVAILABLE'
             assert first.result.error.details['command_started'] is False
             assert first.record.status == 'rejected'
-            assert 'sandbox_permissions="danger-full-access"' in first.result.content
+            assert first.result.error.details['retry_with_unchanged_permissions'] is False
             second = await runtime.execute(ToolCall(1, 'approved', tool, {**arguments, **OVERRIDE}))
             assert second.result.success, second.result
             if not tool.startswith('git_'):
@@ -213,43 +206,14 @@ def test_real_host_command_after_native_failure_without_changing_session(tool):
                 assert 'sandbox_permissions' not in second.result.metadata['check_spec']
             third = await runtime.execute(ToolCall(2, 'native-again', tool, arguments))
             assert third.result.error.code == 'SANDBOX_UNAVAILABLE'
-            assert native_attempts == [True] and len(prompts) == 1
+            assert len(prompts) == 1
             assert setup.policy == frozen and setup.backend.mode == 'workspace-write'
         finally:
             assert (await setup.backend.close())['state'] == 'clean'
-    # CI puts pytest's basetemp under the source installation, which the native
-    # provider deliberately protects. Real command fixtures must live outside it.
     with TemporaryDirectory(prefix='forge-host-command-') as directory:
         root = Path(directory).resolve()
         assert root.parent == Path(gettempdir()).resolve()
         asyncio.run(run(root))
-
-
-def test_actual_runner_failure_supplies_recovery_without_invalidating_environment(tmp_path):
-    from types import SimpleNamespace
-    from forge.sandbox.tool_backend import FileToolBackend
-    class Client:
-        native = SimpleNamespace(mode='workspace-write')
-        workspace = {'canonical_path': str(tmp_path)}
-        policy = {'execution_mode': 'workspace-write'}
-        async def request(self, *args, **kwargs):
-            raise ContractError('DSH sandbox unavailable; command not started. grantWrite: WRITE_OWNER',
-                                kind='SANDBOX_UNAVAILABLE')
-    async def run():
-        runtime, prompts = executor(tmp_path)
-        tracker = WorkspaceTracker(tmp_path)
-        async def unexpected_refresh(*args):
-            pytest.fail('A command that never started must not trigger a workspace refresh')
-        tracker.refresh = unexpected_refresh
-        runtime.workspace_tracker = tracker
-        runtime.backend = FileToolBackend(Client())
-        result = await runtime.execute(ToolCall(0, 'blocked', 'run_command', {'command': 'node --version'}))
-        assert result.record.status == 'rejected' and tracker.environment_epoch == 0
-        assert not prompts
-        assert result.result.error.details['retry_with_unchanged_permissions'] is False
-        assert 'not a command syntax failure' in result.result.content
-        assert 'justification' in result.result.content and 'WRITE_OWNER' in result.result.error.message
-    asyncio.run(run())
 
 
 @pytest.mark.parametrize('confirmed', [True, False])
@@ -258,7 +222,7 @@ def test_cancellation_closes_the_temporary_command_backend(tmp_path, confirmed):
     async def run():
         root = tmp_path / 'project'
         root.mkdir()
-        setup = await open_native_execution(ExecutionRequest(root, tmp_path / 'data', 'workspace-write', (), None))
+        setup = await open_file_execution(ExecutionRequest(root, tmp_path / 'data', 'workspace-write', (), None))
         started, closed = asyncio.Event(), []
         class Running:
             async def execute(self, call, registry):
@@ -284,7 +248,7 @@ def test_cancellation_closes_the_temporary_command_backend(tmp_path, confirmed):
         assert outcome.record.status == ('cancelled' if confirmed else 'indeterminate')
         assert outcome.result.metadata['cleanup']['state'] == ('clean' if confirmed else 'unknown')
         assert closed == [True] and not setup.backend._temporary
-        assert setup.backend._opening is None
+        assert setup.backend._closing is None
         assert (await setup.backend.close())['state'] == 'clean'
     asyncio.run(run())
 
@@ -293,7 +257,7 @@ def test_unknown_temporary_cleanup_is_indeterminate_and_retained_on_close(tmp_pa
     async def run():
         root = tmp_path / 'project'
         root.mkdir()
-        setup = await open_native_execution(ExecutionRequest(root, tmp_path / 'data', 'workspace-write', (), None))
+        setup = await open_file_execution(ExecutionRequest(root, tmp_path / 'data', 'workspace-write', (), None))
         class Unclean:
             async def execute(self, call, registry):
                 return ToolResult.ok('ran', content='observed output')

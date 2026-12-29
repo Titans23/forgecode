@@ -10,7 +10,6 @@ from forge.application.connections import ConnectionService
 from forge_core.identifiers import new_id, utc_now
 from forge.application.sessions import session_view, accepted_view, create_default_session, submit, snapshot
 from forge.engine.event_stream import EventStream, workspace_view
-from forge.sandbox.capabilities import windows_supported
 
 
 class EngineMethods:
@@ -98,15 +97,14 @@ class EngineMethods:
         if self.store.cleanup_blocked():
             return {'status': 'blocked', 'reasons': ['previous_cleanup_unconfirmed']}
         if self.service.mode == 'workspace-write':
-            return {'status': 'degraded', 'reasons': ['workspace-write offers partial native write restrictions; each turn requires a real boundary probe']}
+            return {'status': 'blocked', 'reasons': ['restricted_process_execution_unavailable']}
         if self.service.mode == 'local-trusted':
             return {'status': 'degraded', 'reasons': ['local-trusted has no OS sandbox isolation',
                 *(['scripted model test profile; no benchmark grades'] if self.profile == 'test' else [])]}
         return {'status': 'blocked', 'reasons': ['strict_sandbox_backend_not_ready']}
 
     def capabilities(self, params):
-        platform = 'windows-native' if windows_supported() else (
-            'linux-native' if sys.platform.startswith('linux') else 'unsupported')
+        platform = 'unsupported'
         return {'platform': platform, 'sandbox': 'unavailable', 'supported_methods': sorted(self.handlers),
             'features': ['durable-actions', 'acked-event-replay', 'snapshot-high-watermark', 'batch-limit-32',
                          'scripted-model' if self.profile == 'test' and self.service.model_client_factory else 'provider-model'],

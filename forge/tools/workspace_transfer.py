@@ -7,7 +7,7 @@ import stat
 import tempfile
 
 from forge.protocol import ContractError
-from forge.sandbox.path_policy import SENSITIVE, validate_path_syntax
+from forge.permissions.paths import SENSITIVE, validate_path_syntax
 
 
 PRIVATE_NAMES = SENSITIVE | {'.ssh', '.aws', '.azure', '.gcloud', '.kube', '.gnupg', '.npmrc', '.pypirc', '.netrc'}
@@ -148,7 +148,7 @@ class WorkspaceSnapshot:
 
     def assert_unchanged(self):
         if self._capture() != (self.files, self.directories, self.identities):
-            raise rejected('Workspace changed while the sandbox was running; output was not applied', 'STALE_REVISION')
+            raise rejected('Workspace changed during workspace transfer; output was not applied', 'STALE_REVISION')
 
     @staticmethod
     def _file_identity(info):

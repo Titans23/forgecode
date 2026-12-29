@@ -7,9 +7,10 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from forge.runtime.profile import ExecutionProfile
+    from forge.tools.base import ToolRegistry
 
-from forge.tools.base import ToolRegistry
 _EXPORT_MODULES = {
+    'ToolRegistry': 'forge.tools.base',
     **dict.fromkeys(('CreateDirectoryTool', 'ListDirectoryTool', 'ReadFileTool', 'RemoveDirectoryTool',
                     'ReplaceTextTool', 'WriteFileChunkTool', 'WriteFileTool'), 'forge.tools.filesystem'),
     **dict.fromkeys(('FinishTaskTool', 'ReviewDeliveryTool'), 'forge.tools.finish'),
@@ -51,6 +52,7 @@ def create_default_registry(
     def wants(*names):
         return selected is None or not selected.isdisjoint(names)
 
+    from forge.tools.base import ToolRegistry
     registry = ToolRegistry(
         workspace_tracker=tracker,
         # Chunked writes remain an internal compatibility primitive.

@@ -25,7 +25,7 @@ class PluginHost(CoreHost):
     def register_sandbox_provider(self, context, name: str, factory: SandboxProvider):
         if not isinstance(name, str) or not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}', name):
             raise PluginError('Invalid sandbox provider name')
-        if name in {'native', 'auto'} or name in self.sandbox_providers:
+        if name in {'file-policy', 'native', 'auto'} or name in self.sandbox_providers:
             raise PluginError(f'Duplicate or reserved sandbox provider: {name}')
         if self.conversation is not None or not callable(factory):
             raise PluginError('Sandbox providers require callable factories during activation')

@@ -98,10 +98,13 @@ def emit_result(result, output=None):
 @app.command('develop')
 def develop(request: str, directory: Path = typer.Option(..., '--directory'),
             cases: Path = typer.Option(..., '--cases'), execute: bool = typer.Option(False, '--execute'),
-            output: Path | None = None):
+            output: Path | None = None,
+            allow_host: bool = typer.Option(False, '--allow-host', help='Authorize host commands for this development run.')):
+    if allow_host and not execute:
+        raise typer.BadParameter('--allow-host requires --execute')
     from forge.development import develop_plugin
     result = asyncio.run(develop_plugin(request, directory, json.loads(cases.read_text(encoding='utf-8')),
-                                       execute=execute))
+                                       execute=execute, sandbox='full-access' if allow_host else 'workspace-write'))
     if execute:
         emit_result(result, output)
     else:

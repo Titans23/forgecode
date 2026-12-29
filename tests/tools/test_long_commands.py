@@ -31,7 +31,7 @@ def test_command_definition_guides_long_jobs_and_services(tmp_path):
     ({'lifetime': 'session', 'timeout_seconds': 17}, 17),
 ])
 def test_command_and_worker_agree_on_lifetime(tmp_path, arguments, timeout):
-    from forge.sandbox.file_client import FileWorkerClient
+    from forge.tools.file_client import FileWorkerClient
     arguments = {'command': 'echo ready', **arguments}
     assert RunCommandInput.model_validate(arguments).timeout_seconds == timeout
     client = FileWorkerClient({}, {'limits': {'wall_time_seconds': None}}, local_control=tmp_path)
@@ -50,7 +50,7 @@ def test_command_timeouts_must_be_positive_and_finite(model, timeout):
 
 @pytest.mark.parametrize('name', ['run_command', 'verify'])
 def test_two_hour_command_timeout_reaches_real_host_execution(tmp_path, monkeypatch, name):
-    from forge.sandbox.file_client import FileWorkerClient
+    from forge.tools.file_client import FileWorkerClient
     original = FileWorkerClient._seconds
     observed = []
     def record(self, request):

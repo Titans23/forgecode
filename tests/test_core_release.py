@@ -43,5 +43,5 @@ def test_export_has_only_reviewed_wheel_and_build_inputs(tmp_path):
     wheel = release.build_source(root, runtime_lock())
     assert list(root.rglob('*.whl')) == [wheel]
     assert not any((root / name).exists() for name in ('.git', '.venv', 'node_modules', 'forge/_sandbox', '.env'))
-    for name in ('setup.py', 'scripts/check_sdk_install.py', 'scripts/build_bridge.py', 'packaging/npm/lib/runtime.mjs'):
+    for name in ('setup.py', 'scripts/check_sdk_install.py', 'packaging/npm/lib/runtime.mjs'):
         assert (root / name).is_file()

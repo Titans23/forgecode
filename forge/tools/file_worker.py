@@ -1,9 +1,4 @@
-"""One request, one fixed helper. No credentials, server, hooks or models.
-
-Trusted file operations enforce the frozen path policy supplied on stdin.
-Command tools run this helper inside the separately prepared native boundary;
-path policy alone is not OS isolation.
-"""
+"""One request per helper. Path permissions do not isolate processes."""
 import asyncio
 import base64
 import configparser
@@ -18,7 +13,7 @@ import sys
 from time import monotonic
 
 from forge.protocol import ContractError, MAX_FRAME_BYTES, canonical_hash, strict_loads, validate
-from forge.sandbox.path_policy import PathPolicy, inspect_path
+from forge.permissions.paths import PathPolicy, inspect_path
 
 
 def fail(kind, message):
@@ -36,7 +31,6 @@ class FileAccess:
         if not root.path.is_dir() or f'{info.st_dev}:{info.st_ino}' != workspace['file_identity']:
             fail('STALE_FILE', 'Workspace identity changed')
         fs = policy['filesystem']
-        self.windows_acl = os.name == 'nt' and fs['read_mode'] == 'host_default'
         # Explicit modes share the provider's read/write semantics. Old strict
         # policies retain their file-tool read allowlist and link rejection.
         self.policy = PathPolicy(root, fs['read_mode'] if 'execution_mode' in policy else 'strict_allowlist_required',
@@ -152,7 +146,7 @@ class FileAccess:
         metadata = self.root / '.git'
         if not metadata.is_dir() or (self.root / '.gitmodules').exists() or (metadata / 'config.worktree').exists():
             return None
-        from forge.sandbox.path_policy import _read_marker
+        from forge.permissions.paths import _read_marker
         try:
             parser = configparser.RawConfigParser(allow_no_value=True)
             parser.read_string(_read_marker(metadata / 'config'))
@@ -373,6 +367,8 @@ async def execute(request):
         ReadFileTool, RemoveDirectoryTool, ReplaceTextTool, WriteFileChunkTool, WriteFileTool, FindFilesTool, GrepTool,
         GitStatusTool, GitDiffTool, GitLogTool, ViewImageTool)}
     name, arguments = request['name'], request['arguments']
+    if name in ('run_command', 'verify', 'git_status', 'git_log', 'git_diff') and access.policy.execution_mode != 'full-access':
+        fail('SANDBOX_UNAVAILABLE', 'Process execution requires an explicitly authorized host request.')
     if name in ('run_command', 'verify'):
         from forge.tools.shell import RunCommandTool
         if name == 'run_command':

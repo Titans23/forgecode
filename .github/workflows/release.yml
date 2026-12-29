@@ -46,7 +46,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $python = if ($IsWindows) { "$envDir/Scripts/python.exe" } else { "$envDir/bin/python" }
           & $python -Im pip download --only-binary=:all: --no-deps --require-hashes -r $pins --dest "$env:RUNNER_TEMP/deps"
-      - name: Check base, native, SDK delivery and evaluation staging offline
+      - name: Check base, SDK delivery and evaluation staging offline
         shell: pwsh
         run: |
           uv run --no-sync python scripts/check_core_release.py --deps "$env:RUNNER_TEMP/deps" --output "$env:RUNNER_TEMP/rehearsal"

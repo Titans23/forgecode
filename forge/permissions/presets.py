@@ -1,4 +1,4 @@
-"""DSH-style named permissions over sandbox scope and approval policy."""
+"""Named file permissions and approval policy."""
 from dataclasses import dataclass
 
 
@@ -13,11 +13,11 @@ class PermissionPreset:
 
 PERMISSION_PRESETS = (
     PermissionPreset('workspace-write', 'workspace-write', 'ask', '工作区',
-        '工作区内操作；扩大权限时逐次询问，不改变会话模式。'),
+        '按文件策略读写；启动进程需要明确的单次宿主授权。'),
     PermissionPreset('read-only', 'read-only', 'ask', '只读',
         '默认不允许修改；需要写入或宿主执行时逐次询问。'),
     PermissionPreset('danger-full-access', 'full-access', 'never', '完全访问',
-        '本会话使用宿主权限，不受工作区沙盒限制，不询问扩大权限。'),
+        '本会话使用宿主权限，不受工作区文件策略限制，不询问扩大权限。'),
 )
 
 

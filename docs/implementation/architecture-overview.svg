@@ -93,7 +93,7 @@
       <rect class="card-bg blue" x="96" y="428" width="454" height="220" rx="13"/>
       <text class="card-title" x="120" y="470">使用入口</text>
       <text class="body" x="120" y="505">终端 CLI 与 Python SDK</text>
-      <text class="body" x="120" y="532">飞书 Gateway 与兼容 RPC</text>
+      <text class="body" x="120" y="532">通用渠道接口 与兼容 RPC</text>
       <text class="body" x="120" y="559">Harbor 公共评测与本地夹具</text>
       <text class="body" x="120" y="586">指令、Agent 配置与运行参数</text>
       <a href="../../forge/launch.py">
@@ -182,7 +182,7 @@
     </g>
     <g class="card">
       <rect class="card-bg lavender" x="1052" y="987" width="454" height="164" rx="13"/>
-      <text class="card-title" x="1076" y="1027">飞书 Gateway</text>
+      <text class="card-title" x="1076" y="1027">通用渠道接口</text>
       <text class="body" x="1076" y="1060">WebSocket 接收消息，按会话复用</text>
       <text class="body" x="1076" y="1088">注入 create_session_runtime 工厂</text>
       <a href="../../forge/channels/gateway.py">
@@ -212,7 +212,7 @@
       <rect class="card-bg blue" x="734" y="1167" width="612" height="189" rx="13"/>
       <text class="card-title" x="758" y="1209">SessionOptions · 运行参数</text>
       <text class="body" x="758" y="1240">root 与 data_root 分离工作区和会话数据</text>
-      <text class="body" x="758" y="1268">sandbox、approval、读写根决定执行边界</text>
+      <text class="body" x="758" y="1268">文件范围、审批和读写根决定执行权限</text>
       <text class="body" x="758" y="1296">config、models、caller_deadline 可由调用方提供</text>
       <a href="../../forge/api.py">
         <text class="source" x="758" y="1340">forge/api.py</text>
@@ -232,7 +232,7 @@
       <rect class="card-bg mint" x="96" y="1372" width="932" height="164" rx="13"/>
       <text class="card-title" x="120" y="1412">core · 基础 SDK</text>
       <text class="body" x="120" y="1445">同一模型循环、权限、上下文、Journal 与取消机制，可直接注册插件工具</text>
-      <text class="body" x="120" y="1473">以专用逻辑域存储会话，启动无须代码仓库及原生执行 Worker</text>
+      <text class="body" x="120" y="1473">以专用逻辑域存储会话，启动无须代码仓库及命令进程</text>
       <a href="../../forge/api.py">
         <text class="source" x="120" y="1520">forge/api.py  /  _open_core_runtime</text>
       </a>
@@ -467,14 +467,14 @@
     </g>
     <g class="card">
       <rect class="card-bg sand" x="734" y="3111" width="612" height="223" rx="13"/>
-      <text class="card-title" x="758" y="3153">执行提供方 · 宿主、DSH、插件</text>
+      <text class="card-title" x="758" y="3153">执行提供方 · 宿主、文件权限、插件</text>
       <text class="body" x="758" y="3185">宿主过滤凭据，保留任务 PATH、HOME 与临时目录</text>
-      <text class="body" x="758" y="3211">read-only / workspace-write 可选择 DSH 原生提供方</text>
-      <text class="body" x="758" y="3237">文件按实际目标检查，命令按需创建原生 runner</text>
-      <text class="body" x="758" y="3263">Windows 原生写限制需要相应 ACL／完整性标签权限</text>
-      <text class="body" x="758" y="3289">原生能力为 partial，完整强隔离的准入仍拒绝</text>
-      <a href="../../forge/sandbox/provider.py">
-        <text class="source" x="758" y="3318">forge/sandbox/provider.py</text>
+      <text class="body" x="758" y="3211">文件模式限制读写，禁止直接启动命令</text>
+      <text class="body" x="758" y="3237">按实际路径和文件身份检查读写范围</text>
+      <text class="body" x="758" y="3263">单次宿主授权不改变会话默认权限</text>
+      <text class="body" x="758" y="3289">进程树回收不提供操作系统隔离</text>
+      <a href="../../forge/tools/file_backend.py">
+        <text class="source" x="758" y="3318">forge/tools/file_backend.py</text>
       </a>
     </g>
     <g class="card">
@@ -752,7 +752,7 @@
       <text class="card-title" x="1396" y="5174">本地工程夹具</text>
       <text class="body" x="1396" y="5206">evals.runner 以 HarnessSession 运行 Agent</text>
       <text class="body" x="1396" y="5232">Agent 与独立 verifier 默认 workspace-write</text>
-      <text class="body" x="1396" y="5258">运行前预检原生命令边界，再调用模型与独立检查</text>
+      <text class="body" x="1396" y="5258">进程能力不可用时在模型调用前停止</text>
       <text class="body" x="1396" y="5284">setup、公开／隐藏测试及 diff check 独立结算</text>
       <text class="body" x="1396" y="5310">最终结果以独立验证为准</text>
       <a href="../../evals/runner.py">
@@ -788,7 +788,7 @@
       <text class="body" x="758" y="5641">显式旧 RPC 和 SQLite 支持历史控制面与读取</text>
       <text class="body" x="758" y="5668">HarnessAdapter 调用 create_runtime，保留旧工具清单</text>
       <text class="body" x="758" y="5695">CLI、SDK、benchmark 与 worker 使用独立运行时</text>
-      <text class="body" x="758" y="5722">DSH 贡献原生执行能力，许可与贡献见第三方声明</text>
+      <text class="body" x="758" y="5722">应用与 Core 独立打包，许可见第三方声明</text>
       <a href="../../forge/application/harness_adapter.py">
         <text class="source" x="758" y="5756">forge/application/harness_adapter.py</text>
       </a>
@@ -798,7 +798,7 @@
       <text class="card-title" x="1396" y="5606">验证 · 当前证据边界</text>
       <text class="body" x="1396" y="5641">Portable CI 覆盖 Windows、Ubuntu、契约与 SDK 交付</text>
       <text class="body" x="1396" y="5668">提交级检查状态以实际 CI 和 progress.json 为准</text>
-      <text class="body" x="1396" y="5695">完整读取／网络／硬资源隔离及 macOS 原生仍待验收</text>
+      <text class="body" x="1396" y="5695">不提供操作系统级隔离</text>
       <text class="body" x="1396" y="5722">领域适配、新模型成绩与 registry 发布各自验证</text>
       <a href="../../.github/workflows/portable.yml">
         <text class="source" x="1396" y="5756">.github/workflows/portable.yml</text>

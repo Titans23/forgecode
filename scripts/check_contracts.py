@@ -89,29 +89,21 @@ def generated_files():
             schemas[key] = {'$schema': 'https://json-schema.org/draft/2020-12/schema',
                             '$id': 'urn:forgecode:contracts:v1:' + key,
                             '$ref': schemas['method-payloads']['$id'] + '#/$defs/' + key}
-    bridge = read_contract(BASE / 'bridge-methods.json')['methods']
-    for definitions in (methods, bridge, events):
+    for definitions in (methods, events):
         for name, definition in definitions.items():
             for reference in definition.get('test_refs', []):
                 path = (ROOT / reference.split('::')[0]).resolve()
                 if not path.is_relative_to(ROOT.resolve()) or not path.is_file():
                     raise ValueError(f'Missing contract test reference: {name}: {reference}')
-    for name, method in bridge.items():
-        for direction in ('request', 'result'):
-            key = method[direction + '_schema']
-            schemas[key] = {'$schema': 'https://json-schema.org/draft/2020-12/schema', '$id': 'urn:forgecode:contracts:v1:' + key,
-                            '$ref': schemas['bridge-payloads']['$id'] + '#/$defs/' + name + '.' + direction}
-    bundle = {'schema_version': 'forge.generated.contracts.v1', 'methods': methods, 'bridge_methods': bridge, 'events': events, 'schemas': schemas}
+    bundle = {'schema_version': 'forge.generated.contracts.v1', 'methods': methods, 'bridge_methods': {}, 'events': events, 'schemas': schemas}
     encoded = json.dumps(bundle, ensure_ascii=False, sort_keys=True, indent=2) + '\n'
     declarations = [HEADER, 'export const MANIFEST_HASH = '+json.dumps(sha256(encoded.encode('utf-8')).hexdigest())+' as const;\n', 'export type JSONValue = null | boolean | number | string | JSONValue[] | { [key: string]: JSONValue };\n']
     for name, schema in sorted(schemas.items()):
-        if name in ('method-payloads', 'bridge-payloads', 'event-payloads') or name.endswith(('.request', '.result')) or name.startswith('event.'):
+        if name in ('method-payloads', 'event-payloads') or name.endswith(('.request', '.result')) or name.startswith('event.'):
             continue
         declarations.append(f'export type {type_name(name)} = {ts_type(schema)};\n')
     for name, schema in schemas['method-payloads']['$defs'].items():
         declarations.append(f'export type {type_name(name)} = {ts_type(schema)};\n')
-    for name, schema in schemas['bridge-payloads']['$defs'].items():
-        declarations.append(f'export type {type_name("bridge." + name)} = {ts_type(schema)};\n')
     for name, schema in schemas['event-payloads']['$defs'].items():
         declarations.append(f'export type {type_name("event." + name)} = {ts_type(schema)};\n')
     errors = schemas['business-error']['properties']['data']['properties']['kind']['enum']

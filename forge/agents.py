@@ -52,7 +52,7 @@ class AgentDefinition:
         if self.base == 'core' and self.system_prompt is None:
             object.__setattr__(self, 'system_prompt', CORE_SYSTEM_PROMPT)
         if self.sandbox_provider == 'auto':
-            object.__setattr__(self, 'sandbox_provider', 'native' if self.base == 'coding' else None)
+            object.__setattr__(self, 'sandbox_provider', 'file-policy' if self.base == 'coding' else None)
         if self.sandbox_provider is not None and (not isinstance(self.sandbox_provider, str)
                 or not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}', self.sandbox_provider)):
             raise ValueError('Sandbox provider must be a registered name or None')

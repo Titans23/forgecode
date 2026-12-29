@@ -17,7 +17,6 @@
     "build": true,
     "dist": true,
     "forge/_sandbox": true,
-    "sandbox_bridge/dist": true,
     "packages/contracts/dist": true
   },
   "search.exclude": {
@@ -28,7 +27,6 @@
     "benchmark/runs/**": true,
     "**/__pycache__/**": true,
     "dist/**": true,
-    "sandbox_bridge/dist/**": true,
     "packages/contracts/dist/**": true,
     ".venv/**": true,
     "node_modules/**": true,

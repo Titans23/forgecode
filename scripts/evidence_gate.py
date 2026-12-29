@@ -30,7 +30,7 @@ def inventory_fingerprint(root, names):
     for name in sorted(set(names)):
         path=Path(name)
         if not (root/path).is_file(): continue
-        source=path.parts[0] in {'forge','benchmark','scripts','tests','packaging','apps','packages','sandbox_bridge','contracts','.github','experiments'}
+        source=path.parts[0] in {'forge','benchmark','scripts','tests','packaging','apps','packages','contracts','.github','experiments'}
         manifest=name in {'release-manifest.json','.gitattributes','.python-version','pyproject.toml','setup.py','package.json','package-lock.json','release-lock.json','core-artifact.lock','uv.lock','MANIFEST.in','README.md'}
         if manifest or source and path.suffix in {'.py','.ps1','.cmd','.ts','.mts','.tsx','.css','.html','.js','.mjs','.cjs','.json','.toml','.spec','.sql','.yaml','.yml','.md'} or name.startswith(('tests/implementation/fixtures/','packaging/linux/')):
             files[name]=sha256((root/path).read_bytes()).hexdigest()

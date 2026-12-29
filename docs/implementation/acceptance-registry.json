@@ -37,11 +37,12 @@
       }
     },
     {
-      "id": "T-SANDBOX",
+      "id": "T-FILE-POLICY",
       "owner_task": "T01",
       "release_required": true,
       "implementation_test_refs": [
-        "tests/native/verify_terminal_native.py"
+        "tests/sessions/test_sandbox_modes.py",
+        "tests/runtime/test_dsh_access.py"
       ],
       "required_platforms": [
         "windows",

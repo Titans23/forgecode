@@ -1,4 +1,4 @@
-"""Public entry behavior; native acceptance lives in test_terminal_native.py."""
+"""Public entry behavior for host and file-only permissions."""
 import asyncio
 import json
 from pathlib import Path
@@ -297,28 +297,19 @@ def test_workspace_edits_reuse_scope_but_delete_needs_approval(tmp_path):
     asyncio.run(run())
 
 
-def test_native_process_failure_is_deferred_and_never_falls_back(tmp_path, monkeypatch):
-    from forge.application.models import ContractError
-    from forge.sandbox.application_backend import NativeBackendFactory
-    called = []
-    async def unavailable(*args, **kwargs):
-        called.append(True)
-        error = ContractError('native unavailable', kind='SANDBOX_UNAVAILABLE')
-        error.cleanup_report = {'state': 'clean'}
-        raise error
-    monkeypatch.setattr(NativeBackendFactory, 'open', unavailable)
+def test_restricted_process_never_falls_back(tmp_path):
     settings = options(tmp_path)
     from dataclasses import replace
     async def run():
         from forge.runtime.state import ToolCall
         async with await HarnessSession.open(replace(settings, sandbox='workspace-write'),
                 model_client_factory=lambda *a, **k: Model()) as session:
-            assert not called and session.backend.mode == 'workspace-write'
+            assert session.backend.mode == 'workspace-write'
             result = await session.backend.execute(ToolCall(0, 'run', 'run_command',
                 {'command': 'python -', 'stdin': "raise AssertionError('must not execute')"}),
                 session.conversation.registry)
             assert not result.success and result.error.code == 'SANDBOX_UNAVAILABLE'
-            assert called == [True]
+            assert result.error.details['command_started'] is False
         assert session.cleanup['state'] == 'clean'
     asyncio.run(run())
 

@@ -20,9 +20,9 @@ from scripts.materialize_core import materialize
 def build_source(destination, lock):
     """Export only build inputs. Never copy credential files, local state or cached wheels."""
     paths = ['forge', 'evals', 'benchmark', 'licenses', 'packaging/npm', 'packages/contracts',
-             'sandbox_bridge', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'README.md', 'MANIFEST.in', 'setup.py',
+             'LICENSE', 'THIRD_PARTY_NOTICES.md', 'README.md', 'MANIFEST.in', 'setup.py',
              'core-artifact.lock', 'uv.lock', 'pyproject.toml', '.python-version', 'package.json',
-             'package-lock.json', 'scripts/build_bridge.py', 'scripts/check_architecture.py',
+             'package-lock.json', 'scripts/check_architecture.py',
              'scripts/check_wheel.py', 'scripts/check_sdk_install.py', 'scripts/evidence_gate.py',
              'scripts/materialize_core.py', 'scripts/package_cli.py', 'scripts/__init__.py']
     names = subprocess.check_output(['git', 'ls-files', '-z', '--cached', '--others',
@@ -215,10 +215,9 @@ print(forge_core.__file__)""")
     if npm['core'] != lock:
         raise ValueError('npm pin changed')
     app = work / npm['wheel']['wheel']
-    native = work / 'npm' / npm['native']['wheel']
     with tarfile.open(npm['archive']) as package:
-        if package.extractfile('package/assets/' + native.name).read() != native.read_bytes():
-            raise ValueError('npm native component changed')
+        if 'native' in npm or len([n for n in package.getnames() if n.endswith('.whl')]) != 2:
+            raise ValueError('Expected only application and Core wheels')
         constraints = work / 'terminal.txt'
         constraints.write_bytes(package.extractfile('package/assets/constraints.txt').read())
         if package.extractfile('package/assets/' + core.name).read() != read_wheel(core, lock):
@@ -253,22 +252,19 @@ async def main():
             return await session.backend.execute(ToolCall(0, name, name, arguments), registry)
         result = await tool('run_command', command='python -', stdin='print("offline host")')
         assert result.success and 'offline host' in result.content, result
-        assert not {'forge.sandbox.launcher', 'forge.sandbox.dsh_session'} & sys.modules.keys()
+        assert not {'forge.office', 'forge.sandbox', 'forge_code_native'} & sys.modules.keys()
         (root / 'note.txt').write_text('local')
         await session.set_sandbox('read-only')
         assert (await tool('read_file', path='note.txt')).success
-        assert 'forge.sandbox.launcher' not in sys.modules
         for mode in ('read-only', 'workspace-write'):
             await session.set_sandbox(mode)
             result = await tool('run_command', command='echo unexpected > started')
-            assert result.error.code == 'SANDBOX_UNAVAILABLE' and 'forge-code-native' in result.content, result
+            assert result.error.code == 'SANDBOX_UNAVAILABLE', result
             assert not result.error.details['command_started'] and not (root / 'started').exists()
             assert session.backend.mode == mode
     assert session.cleanup['state'] == 'clean'
 asyncio.run(main())''')
-    run('uv', 'pip', 'install', '--python', terminal, native)
     run('uv', 'pip', 'check', '--python', terminal)
-    run(terminal, '-IB', '-c', 'from forge.sandbox.launcher import verify_runtime; print(verify_runtime())')
     # The no-deps branch installs its dependencies and pinned Core first.
     from benchmark.harbor.snapshot import verify_frozen_source
     verify_frozen_source(stage, frozen)
@@ -296,7 +292,7 @@ for module in (forge, forge_core, benchmark.harbor):
     if not facts[0] == facts[1] == facts[2]:
         raise ValueError('Evaluation tool, usage or grading facts diverged between installations')
     return {'status': 'passed', 'platform': sys.platform, 'core': lock, 'app': npm['wheel'],
-            'offline_fixture': facts[0], 'native': npm['native'],
+            'offline_fixture': facts[0],
             'npm_sha256': npm['sha256'], 'sdk': sdk, 'source_sha256': frozen['content_sha256'],
             'scope': 'local packages and offline evaluation assembly', 'published': False}
 

@@ -7,8 +7,8 @@ import pytest
 
 from test_file_worker import fixture
 from forge.application.models import ContractError
-from forge.sandbox.file_client import FileWorkerClient
-from forge.sandbox.tool_backend import FileToolBackend
+from forge.tools.file_client import FileWorkerClient
+from forge.tools.file_backend import FileToolBackend
 from forge.tools import create_default_registry
 from forge.runtime.state import ToolCall
 
@@ -45,7 +45,7 @@ def test_worker_launch_acknowledgement_and_submission(tmp_path, monkeypatch, ear
                 if not early_exit and sys.platform.startswith('linux'):
                     # Charge the real startup more than the complete response
                     # window, without sleeping through the unrelated grace time.
-                    from forge.sandbox.process_owner import LocalProcessOwner
+                    from forge.release.process_owner import LocalProcessOwner
                     start = LocalProcessOwner.start
                     loop = asyncio.get_running_loop()
                     clock = loop.time
@@ -70,6 +70,7 @@ def test_worker_launch_acknowledgement_and_submission(tmp_path, monkeypatch, ear
 
 def test_real_helper_verification_runs_program_with_original_evidence_fields(tmp_path):
     root, control, workspace, policy = fixture(tmp_path)
+    policy['execution_mode'] = 'full-access'
     (root / 'check.py').write_text('import json; print(json.dumps({"answer":42}))')
     async def run():
         client = FileWorkerClient(workspace, policy, local_control=control)
@@ -159,14 +160,14 @@ def test_helper_failure_preserves_bounded_redacted_diagnostics(tmp_path, monkeyp
             "sys.stderr.write('token=synthetic-private ' + 'x'*10000)\n"
             "sys.stderr.flush()\nos._exit(17)\n")
     elif failure == 'exception':
-        program = ("from forge.sandbox import file_worker as worker\n"
+        program = ("from forge.tools import file_worker as worker\n"
             "async def broken(request):\n"
             " try: raise OSError('token=synthetic-private ' + 'detail '*500)\n"
             " except OSError as cause: raise RuntimeError('operation failed') from cause\n"
             "worker.execute=broken\nraise SystemExit(worker.main())\n")
     else:
         program = "import sys\nsys.stdin.buffer.read()\nsys.stderr.write('broken frame')\nprint('{broken')\n"
-    monkeypatch.setattr('forge.sandbox.file_client.worker_argv',
+    monkeypatch.setattr('forge.tools.file_client.worker_argv',
                         lambda: [sys.executable, '-I', '-B', '-c', program])
 
     async def run():
@@ -204,6 +205,7 @@ def test_helper_failure_preserves_bounded_redacted_diagnostics(tmp_path, monkeyp
 
 def test_flooding_helper_cancel_reclaims_actual_nested_process_and_stops_writes(tmp_path):
     root, control, workspace, policy = fixture(tmp_path)
+    policy['execution_mode'] = 'full-access'
     (root / 'child.py').write_text("import pathlib,time\np=pathlib.Path('heartbeat')\nwhile True:\n p.write_text(str(time.time())); time.sleep(.02)\n")
     (root / 'flood.py').write_text("import pathlib,subprocess,sys\np=subprocess.Popen([sys.executable,'child.py'])\npathlib.Path('started').write_text(str(p.pid))\nwhile True:\n sys.stdout.write('x'*65536); sys.stdout.flush()\n")
     async def run():
@@ -249,7 +251,7 @@ def test_closed_file_client_cannot_launch_a_new_helper_or_write(tmp_path):
 
 @pytest.mark.parametrize('interruptions', [1, 2])
 def test_cancellation_during_cleanup_keeps_the_actual_receipt(tmp_path, monkeypatch, interruptions):
-    from forge.sandbox.process_owner import LocalProcessOwner
+    from forge.release.process_owner import LocalProcessOwner
     from forge.tool_types import ToolExecutionCancelled
     root, control, workspace, policy = fixture(tmp_path)
     original = LocalProcessOwner.close
@@ -289,6 +291,7 @@ def test_cancellation_during_cleanup_keeps_the_actual_receipt(tmp_path, monkeypa
 
 def test_close_rejects_queued_write_and_reaps_the_actual_active_helper(tmp_path):
     root, control, workspace, policy = fixture(tmp_path)
+    policy['execution_mode'] = 'full-access'
     (root / 'heartbeat.py').write_text("import pathlib,time\np=pathlib.Path('heartbeat')\nwhile True:\n p.write_text(str(time.time())); time.sleep(.02)\n")
 
     async def run():
@@ -330,7 +333,7 @@ def test_cancelled_close_waiter_does_not_reopen_a_queued_helper(tmp_path, monkey
 
     async def run():
         client = FileWorkerClient(workspace, policy, local_control=control)
-        from forge.sandbox.process_owner import LocalProcessOwner
+        from forge.release.process_owner import LocalProcessOwner
         entered, release = asyncio.Event(), asyncio.Event()
         original_start = LocalProcessOwner.start
         async def pending_start(*args, **kwargs):

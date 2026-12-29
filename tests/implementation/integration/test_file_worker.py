@@ -9,7 +9,12 @@ import pytest
 
 from forge.application.models import canonical_hash
 from forge.engine.persistence import new_id
-from forge.sandbox.launcher import bridge_environment
+from forge.release.processes import foreign_environment
+
+
+def helper_environment(control):
+    return {**foreign_environment(), 'HOME': str(control), 'USERPROFILE': str(control),
+            'TMP': str(control), 'TEMP': str(control), 'TMPDIR': str(control)}
 
 
 def fixture(tmp_path):
@@ -37,7 +42,7 @@ def invoke(control, workspace, policy, operation='tool', **values):
     request = {'schema_version': 'forge.file-worker.request.v1', 'request_id': new_id('exec'), 'workspace': workspace,
         'policy': policy, 'policy_hash': canonical_hash(policy), 'operation': operation, **values}
     child = subprocess.run([sys.executable, '-I', '-B', '-m', 'forge.engine', 'file-worker'],
-        input=json.dumps(request).encode(), cwd=Path(__file__).resolve().parents[3], env=bridge_environment(control),
+        input=json.dumps(request).encode(), cwd=Path(__file__).resolve().parents[3], env=helper_environment(control),
         capture_output=True, timeout=30)
     assert child.returncode in (0, 2), child.stderr.decode(errors='replace')
     result = json.loads(child.stdout)
@@ -82,7 +87,7 @@ def test_worker_real_write_read_search_and_owned_metadata(tmp_path):
 def test_trusted_helper_drains_large_checkpoint_without_truncating_or_blocking(tmp_path):
     import asyncio
     import base64
-    from forge.sandbox.file_client import FileWorkerClient
+    from forge.tools.file_client import FileWorkerClient
     root, control, workspace, policy = fixture(tmp_path)
     content = b'large checkpoint line\n' * 16000
     (root / 'large.txt').write_bytes(content)
@@ -100,7 +105,7 @@ def test_trusted_helper_drains_large_checkpoint_without_truncating_or_blocking(t
 
 def test_real_helper_requests_overlap_and_keep_their_output(tmp_path):
     import asyncio
-    from forge.sandbox.file_client import FileWorkerClient
+    from forge.tools.file_client import FileWorkerClient
     root, control, workspace, policy = fixture(tmp_path)
     policy['execution_mode'] = 'full-access'
     (root / 'overlap.py').write_text(
@@ -136,7 +141,7 @@ def test_host_commands_keep_task_interpreter_and_environment(tmp_path, monkeypat
     import asyncio
     import os
     import venv
-    from forge.sandbox.file_client import FileWorkerClient
+    from forge.tools.file_client import FileWorkerClient
 
     _, control, workspace, policy = fixture(tmp_path)
     policy['execution_mode'] = 'full-access'
@@ -186,8 +191,8 @@ def test_host_commands_keep_task_interpreter_and_environment(tmp_path, monkeypat
 
 def test_parent_file_worker_remains_usable_after_explore(tmp_path):
     import asyncio
-    from forge.sandbox.file_client import FileWorkerClient
-    from forge.sandbox.tool_backend import FileToolBackend
+    from forge.tools.file_client import FileWorkerClient
+    from forge.tools.file_backend import FileToolBackend
     from forge.subagents.explore import ExploreRepositoryTool
     from forge.tools.base import ToolRegistry
     from forge.tools.filesystem import ReadFileTool
@@ -327,8 +332,8 @@ def test_real_helper_backend_observer_checkpoint_and_external_edit(tmp_path, mon
     from forge.runtime.agent_loop import mutation_target_paths
     from forge.runtime.executor import ToolExecutor
     from forge.runtime.state import ToolCall
-    from forge.sandbox.file_client import FileWorkerClient
-    from forge.sandbox.tool_backend import FileToolBackend
+    from forge.tools.file_client import FileWorkerClient
+    from forge.tools.file_backend import FileToolBackend
     from forge.sessions.checkpoint import CheckpointError, CheckpointStore
     from forge.sessions.store import SessionStore
     from forge.tools import create_default_registry
@@ -394,8 +399,8 @@ def test_real_harness_preserves_read_answer_completion_through_helper(tmp_path):
     from forge.runtime.dependencies import RuntimeBindings
     from forge.runtime.factory import create_runtime
     from forge.runtime.state import TurnCompleted
-    from forge.sandbox.file_client import FileWorkerClient
-    from forge.sandbox.tool_backend import FileToolBackend
+    from forge.tools.file_client import FileWorkerClient
+    from forge.tools.file_backend import FileToolBackend
     root, control, workspace, policy = fixture(tmp_path)
     (root / 'value.txt').write_text('B')
     config = ForgeConfig(api_key='synthetic-private-model-key', model_id='scripted-test', max_tokens=1024)
@@ -425,7 +430,18 @@ def test_real_harness_preserves_read_answer_completion_through_helper(tmp_path):
 def test_invalid_worker_frames_return_one_bounded_error_without_server(tmp_path, raw):
     _, control, _, _ = fixture(tmp_path)
     child = subprocess.run([sys.executable, '-I', '-B', '-m', 'forge.engine', 'file-worker'],
-        input=raw, cwd=Path(__file__).resolve().parents[3], env=bridge_environment(control), capture_output=True, timeout=30)
+        input=raw, cwd=Path(__file__).resolve().parents[3], env=helper_environment(control), capture_output=True, timeout=30)
     assert child.returncode == 2
     result = json.loads(child.stdout)
     assert result['status'] == 'error' and result['error']['code'] == 'INVALID_PARAMS'
+
+
+@pytest.mark.parametrize('mode', [None, 'read-only', 'workspace-write'])
+def test_worker_refuses_unscoped_and_restricted_processes_before_dispatch(tmp_path, mode):
+    root, control, workspace, policy = fixture(tmp_path)
+    if mode is not None:
+        policy['execution_mode'] = mode
+    result = invoke(control, workspace, policy, name='run_command',
+                    arguments={'command': 'echo invalid > must-not-start'})
+    assert result['status'] == 'error' and result['error']['code'] == 'SANDBOX_UNAVAILABLE'
+    assert not (root / 'must-not-start').exists()

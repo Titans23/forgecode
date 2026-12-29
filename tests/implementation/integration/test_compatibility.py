@@ -17,7 +17,7 @@ from test_application import ScriptedClient, script, setup
 ROOT=Path(__file__).resolve().parents[3]
 
 
-@pytest.mark.parametrize('command',['engine','sandbox'])
+@pytest.mark.parametrize('command',['engine'])
 def test_new_cli_commands_delegate_to_real_module_help(command):
     result=subprocess.run([sys.executable,'-m','forge.cli',command,'--help'],cwd=ROOT,capture_output=True,text=True,timeout=20)
     assert result.returncode==0 and 'usage:' in result.stdout.lower()

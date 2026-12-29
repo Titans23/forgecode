@@ -19,7 +19,7 @@ from forge.engine.journal_projection import JournalProjector
 from forge_core.identifiers import encoded, new_id, utc_now
 from forge_core.events.conversation import TurnCompleted
 from forge.sessions.store import SessionStore
-from forge.sandbox.policy import compile_policy
+from forge.permissions.workspace import compile_policy
 
 
 class CredentialProvider(Protocol):
@@ -140,7 +140,7 @@ class ApplicationServices:
             if self.backend_factory is not None:
                 self.backend_factory.check_request(policy_value, required_mode=self.mode)
             elif self.backend is None:
-                raise ContractError('strict sandbox backend is not ready', kind='SANDBOX_UNAVAILABLE', code=-32010)
+                raise ContractError('Restricted execution is unavailable', kind='SANDBOX_UNAVAILABLE', code=-32010)
             else:
                 self.backend.check_ready(policy_value, required_mode=self.mode)
         value = {'workspace_id': workspace_id, 'workspace_revision': workspace['revision'],

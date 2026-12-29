@@ -924,7 +924,8 @@ def test_cli_exposes_only_supported_integrations():
     assert result.exit_code == 0
     from typer.main import get_command
     registered = get_command(app).commands
-    for command in ('feishu', 'gateway', 'integrations'):
+    assert '--access' in result.output
+    for command in ('feishu', 'gateway', 'integrations', 'sandbox'):
         assert command not in registered
         assert runner.invoke(app, [command, '--help']).exit_code != 0
 

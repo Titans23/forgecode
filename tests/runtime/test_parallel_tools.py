@@ -157,41 +157,6 @@ async def test_consumer_close_cancels_active_body_and_records_unstarted_tail(tmp
 
 
 @run_async
-async def test_native_outputs_are_demultiplexed_per_execution(tmp_path):
-    from forge.protocol import canonical_hash
-    from forge.sandbox.file_client import FileWorkerClient
-    policy = {'limits': {'wall_time_seconds': None, 'command_output_bytes': 1048576}}
-    class Native:
-        policy_hash = canonical_hash(policy)
-        outputs = asyncio.Queue()
-        ids = []
-        async def execute(self, identity, command):
-            self.ids.append(identity)
-            if len(self.ids) == 2:
-                for stream in ('stdout', 'stderr'):
-                    for item in reversed(self.ids):
-                        await self.outputs.put({'execution_id': item, 'stream': stream, 'final': True,
-                            'raw_base64': base64.b64encode(item.encode() if stream == 'stdout' else b'').decode()})
-        async def status(self, identity):
-            return {'state': 'finished', 'discarded_bytes': 0, 'exit_code': 0}
-        async def cancel(self, *args):
-            return {'confirmed': True, 'cleanup': {'state': 'clean'}}
-        async def close(self):
-            return {'state': 'clean'}
-        async def aclose(self):
-            pass
-    native = Native()
-    client = FileWorkerClient({'canonical_path': str(tmp_path)}, policy, native=native)
-    try:
-        result = await asyncio.wait_for(asyncio.gather(
-            client._native_request('first', json.dumps({}).encode()),
-            client._native_request('second', json.dumps({}).encode())), 5)
-        assert result == [b'first', b'second']
-    finally:
-        assert (await client.close())['state'] == 'clean'
-
-
-@run_async
 async def test_finalization_failure_is_not_replayed(tmp_path):
     probe = Probe(tmp_path)
     probe.release[0].set()
