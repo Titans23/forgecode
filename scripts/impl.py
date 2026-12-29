@@ -15,6 +15,7 @@ import shutil
 import stat
 import subprocess
 import sys
+from time import perf_counter
 import tomllib
 import urllib.request
 from uuid import uuid4
@@ -313,7 +314,8 @@ def feedback(mode, paths, *, plan=False):
 
 
 def verify(suite: str, task_id: str | None = None, *, prepared_source_hash: str | None = None) -> dict:
-    if prepared_source_hash is not None and prepared_source_hash != source_fingerprint(ROOT):
+    source_inventory_hash = source_fingerprint(ROOT)
+    if prepared_source_hash is not None and prepared_source_hash != source_inventory_hash:
         raise ValueError("Prepared validation batch has changed source; prepare it again")
     if suite not in SUITES:
         raise ValueError('Verification suite is not shipped by the terminal bundle')
@@ -341,21 +343,15 @@ def verify(suite: str, task_id: str | None = None, *, prepared_source_hash: str 
             temporary = scratch / 'work'
         argv = _test_command(output, SUITES[suite], temporary, inventory=inventory)
     started = datetime.now(timezone.utc).isoformat()
-    preparation_commands = [[sys.executable, str(ROOT/'scripts/build_bridge.py'), '--check', '--no-build']]
+    start_clock = perf_counter()
+    execution_start = None
+    # ci_run built and inventoried the bridge for this batch. The quality
+    # verifier checks it again. Standalone verification still checks before use.
+    preparation_commands = [] if prepared_source_hash is not None or suite == 'security' else [
+        [sys.executable, str(ROOT/'scripts/build_bridge.py'), '--check', '--no-build']]
     head = command(['git', 'rev-parse', 'HEAD'])
     dirty = command(['git', 'diff', '--binary', 'HEAD'])
-    source_hashes = {}
-    source_files = command(['git', 'ls-files', '--cached', '--others', '--exclude-standard']).splitlines()
-    for relative in sorted(set(source_files)):
-        path = Path(relative)
-        if not (ROOT / path).is_file(): continue
-        source_directory = path.parts[0] in {'forge', 'benchmark', 'scripts', 'tests', 'packaging', 'apps', 'packages', 'sandbox_bridge', 'contracts', 'experiments'}
-        source_manifest = relative in {'release-manifest.json','.gitattributes', '.python-version', 'pyproject.toml', 'setup.py', 'package.json', 'package-lock.json', 'release-lock.json', 'uv.lock'}
-        fixture_input = relative.startswith(('tests/implementation/fixtures/', 'packaging/linux/'))
-        if (source_directory and path.suffix in {'.py', '.ps1', '.cmd', '.ts', '.mts', '.tsx', '.css', '.html', '.js', '.mjs', '.cjs', '.json', '.toml', '.spec', '.sql'}) or source_manifest or fixture_input:
-            source_hashes[path.as_posix()] = sha256((ROOT / path).read_bytes()).hexdigest()
-    dirty_hash = sha256(json.dumps([dirty, source_hashes], sort_keys=True).encode()).hexdigest()
-    source_inventory_hash=source_fingerprint(ROOT)
+    dirty_hash = sha256(json.dumps([dirty, source_inventory_hash]).encode()).hexdigest()
     verification_timeout = 7200 if suite == 'performance' else 1800 if suite in ('regression', 'portable') else 900
     with (output / 'stdout.log').open('w', encoding='utf-8') as stdout, (output / 'stderr.log').open('w', encoding='utf-8') as stderr:
         if unavailable:
@@ -370,11 +366,13 @@ def verify(suite: str, task_id: str | None = None, *, prepared_source_hash: str 
                         exit_code = prepared.returncode
                         break
                 if not exit_code:
+                    execution_start = perf_counter()
                     result = subprocess.run(argv, cwd=ROOT, stdout=stdout, stderr=stderr, timeout=verification_timeout)
                     exit_code = result.returncode
             except subprocess.TimeoutExpired:
                 exit_code = 1
                 stderr.write(f'Verification exceeded {verification_timeout} seconds.\n')
+    execution_end = perf_counter()
     if unavailable:
         status, counts = 'fail', {'collected': 0, 'reason': 'Suite verifier has not been implemented'}
     elif (suite in ('packaged', 'desktop', 'desktop-packaged','benchmark-harbor') or native or grouped) and report_path.is_file():
@@ -411,9 +409,13 @@ def verify(suite: str, task_id: str | None = None, *, prepared_source_hash: str 
                 'report_ref': report_path.relative_to(ROOT).as_posix(),
                 'report_hash': sha256(report_path.read_bytes()).hexdigest() if report_path.exists() else None,
                 'status': status, 'tests': counts}
-    write_json(ROOT / '.local/implementation/evidence' / f'{evidence_id}.json', evidence)
+    cleanup_start = perf_counter()
     if status == 'pass' and owner is not None:
         _remove_passed_workspace(output, owner)
+    evidence['seconds'] = {'prepare': (execution_start or execution_end) - start_clock,
+                           'execute': execution_end - (execution_start or execution_end),
+                           'validate': cleanup_start - execution_end, 'cleanup': perf_counter() - cleanup_start}
+    write_json(ROOT / '.local/implementation/evidence' / f'{evidence_id}.json', evidence)
     return evidence
 
 

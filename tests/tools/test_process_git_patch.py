@@ -47,29 +47,8 @@ def run(coroutine: object) -> ToolResult:
 
 
 def initialize_git_repository(root: Path) -> None:
-    subprocess.run(
-        ['git', 'init', '--quiet'],
-        cwd=root,
-        check=True,
-        capture_output=True,
-    )
-    subprocess.run(
-        ['git', 'config', 'user.email', 'forge@example.test'],
-        cwd=root,
-        check=True,
-    )
-    subprocess.run(
-        ['git', 'config', 'user.name', 'ForgeCode Tests'],
-        cwd=root,
-        check=True,
-    )
-    (root / 'sample.txt').write_text('old\n', encoding='utf-8')
-    subprocess.run(['git', 'add', 'sample.txt'], cwd=root, check=True)
-    subprocess.run(
-        ['git', 'commit', '--quiet', '-m', 'baseline'],
-        cwd=root,
-        check=True,
-    )
+    from tests.git_fixtures import initialize_git_repository as create
+    create(root, add_all=False)
 
 
 def test_run_command_returns_stdout_stderr_exit_code_and_duration(

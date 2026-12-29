@@ -31,27 +31,7 @@ from forge.sessions.checkpoint import CheckpointStore
 from forge.tools import create_default_registry
 from forge.tools.base import Tool, ToolInput, ToolResult
 from forge.tasks.state import ActiveTask
-
-
-def initialize_git_repository(root: Path) -> None:
-    subprocess.run(['git', 'init', '--quiet'], cwd=root, check=True)
-    subprocess.run(
-        ['git', 'config', 'user.email', 'forge@example.test'],
-        cwd=root,
-        check=True,
-    )
-    subprocess.run(
-        ['git', 'config', 'user.name', 'ForgeCode Tests'],
-        cwd=root,
-        check=True,
-    )
-    (root / 'sample.txt').write_text('old\n', encoding='utf-8')
-    subprocess.run(['git', 'add', '.'], cwd=root, check=True)
-    subprocess.run(
-        ['git', 'commit', '--quiet', '-m', 'baseline'],
-        cwd=root,
-        check=True,
-    )
+from tests.git_fixtures import initialize_git_repository
 
 
 def add_tracked_smoke_test(root: Path) -> None:
@@ -744,7 +724,6 @@ def test_edit_recovery_counts_failures_per_target(
             require_changes=True,
             require_verification=True,
         ),
-        mutation_recovery_limit=2,
     )
 
     events = collect_turn(conversation, 'Change and verify sample.txt')
@@ -833,7 +812,6 @@ def test_final_targeted_read_gets_one_corrected_edit_opportunity(
         client=client,
         registry=create_default_registry(tmp_path),
         task_policy=TaskPolicy(require_changes=True),
-        mutation_recovery_limit=4,
     )
 
     events = collect_turn(conversation, 'Update sample.txt')
@@ -1097,8 +1075,6 @@ def test_cli_fix_intent_can_edit_after_bounded_novel_reads(
     conversation = Conversation(
         client=client,
         registry=create_default_registry(tmp_path),
-        stagnation_warning=20,
-        stagnation_limit=30,
     )
 
     events = collect_turn(
@@ -1651,8 +1627,6 @@ def test_malformed_tool_arguments_recover_without_pausing_tools(
     conversation = Conversation(
         client=client,
         registry=create_default_registry(tmp_path),
-        stagnation_warning=1,
-        stagnation_limit=3,
     )
 
     events = collect_turn(conversation, 'Inspect the repository')
@@ -1729,9 +1703,6 @@ def test_edit_protocol_recovery_preempts_stale_stagnation(
         client=client,
         registry=create_default_registry(tmp_path),
         task_policy=TaskPolicy(require_changes=True),
-        stagnation_warning=1,
-        stagnation_limit=2,
-        change_exploration_limit=4,
     )
 
     events = collect_turn(conversation, 'Change sample.txt')

@@ -17,9 +17,11 @@ def run(suite, output, prepared_source_hash=None):
     node=shutil.which('node');npm=shutil.which('npm')
     if not node or not npm:return {'status':'blocked','reason':'Locked build Node/npm are unavailable','checks':[]}
     if suite=='contracts':commands=[[sys.executable,str(ROOT/'scripts/check_contracts.py'),'--check'],[npm,'run','contracts:check']]
-    elif suite=='quality':commands=[[sys.executable,str(ROOT/'scripts/quality.py')],[npm,'run','typecheck'],([node,'--test',*[str(p) for p in sorted((ROOT/'tests/implementation/node').glob('*.test.mjs'))]] if prepared_source_hash else [npm,'run','test:unit']),[sys.executable,str(ROOT/'scripts/build_bridge.py'),'--check','--no-build']]
+    elif suite=='quality':commands=[[sys.executable,str(ROOT/'scripts/quality.py')],[npm,'run','typecheck'],([node,'--test',*[str(p) for p in sorted((ROOT/'tests/implementation/node').glob('*.test.mjs'))]] if prepared_source_hash else [npm,'run','test:unit'])]
     else:commands=[[npm,'audit','--json','--registry=https://registry.npmjs.org']]
     if suite == 'quality':
+        if prepared_source_hash is None:
+            commands.append([sys.executable,str(ROOT/'scripts/build_bridge.py'),'--check','--no-build'])
         commands[1:1] = [[sys.executable, '-m', 'ruff', 'check', 'forge', 'scripts'],
                          [sys.executable, '-m', 'mypy'],
                          [sys.executable, str(ROOT / 'scripts/check_architecture.py')]]

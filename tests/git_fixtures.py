@@ -1,6 +1,7 @@
 """Build each synthetic base commit once, then give each test independent files."""
 from functools import cache
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 from threading import Lock
 
@@ -36,3 +37,20 @@ def restore_project(root, create):
         with target.open('xb') as stream:
             stream.write(content)
     return commit
+
+
+def _sample(root, *, add_all=True):
+    for command in (['init', '--quiet'], ['config', 'user.email', 'forge@example.test'],
+                    ['config', 'user.name', 'ForgeCode Tests']):
+        subprocess.run(['git', *command], cwd=root, check=True, capture_output=True)
+    (root / 'sample.txt').write_text('old\n', encoding='utf-8')
+    subprocess.run(['git', 'add', '.' if add_all else 'sample.txt'], cwd=root, check=True)
+    subprocess.run(['git', 'commit', '--quiet', '-m', 'baseline'], cwd=root, check=True)
+
+
+def initialize_git_repository(root, *, add_all=True):
+    # Respect case-specific files created before the baseline commit.
+    if any(root.iterdir()):
+        _sample(root, add_all=add_all)
+    else:
+        restore_project(root, _sample)

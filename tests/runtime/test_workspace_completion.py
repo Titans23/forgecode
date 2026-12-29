@@ -18,6 +18,7 @@ from forge.runtime.completion import (
     verification_quality,
 )
 from forge.runtime.state import ToolCall, VerificationEvidence
+from tests.git_fixtures import initialize_git_repository
 from forge.runtime.workspace import WorkspaceTracker
 from forge.tools.filesystem import CreateDirectoryTool, RemoveDirectoryTool
 
@@ -92,27 +93,6 @@ def test_filesystem_fallback_detects_same_size_edit_with_same_timestamp(
 
 def run(coroutine: object) -> Any:
     return asyncio.run(coroutine)  # type: ignore[arg-type]
-
-
-def initialize_git_repository(root: Path) -> None:
-    subprocess.run(['git', 'init', '--quiet'], cwd=root, check=True)
-    subprocess.run(
-        ['git', 'config', 'user.email', 'forge@example.test'],
-        cwd=root,
-        check=True,
-    )
-    subprocess.run(
-        ['git', 'config', 'user.name', 'ForgeCode Tests'],
-        cwd=root,
-        check=True,
-    )
-    (root / 'sample.txt').write_text('old\n', encoding='utf-8')
-    subprocess.run(['git', 'add', '.'], cwd=root, check=True)
-    subprocess.run(
-        ['git', 'commit', '--quiet', '-m', 'baseline'],
-        cwd=root,
-        check=True,
-    )
 
 
 def test_empty_directory_tree_cleanup_is_visible_to_workspace_tracker(

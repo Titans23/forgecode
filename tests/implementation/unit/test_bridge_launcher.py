@@ -78,11 +78,19 @@ def test_runtime_does_not_require_unrelated_host_tools(monkeypatch):
     assert verify_runtime(root).entry.name == 'native-session.js'
 
 
+@pytest.fixture(scope='module')
+def diagnostic_inventory():
+    return verify_code_inventory(Path(__file__).resolve().parents[3])
+
+
 @pytest.fixture
-def available_host_tools(tmp_path, monkeypatch):
+def available_host_tools(tmp_path, monkeypatch, diagnostic_inventory):
     """Isolate diagnostic branches; these files are never executed as native tools."""
     import shutil
     import subprocess
+    import forge.sandbox.launcher as launcher
+    # Reuse only the verified, immutable paths in the tool discovery cases.
+    monkeypatch.setattr(launcher, 'verify_code_inventory', lambda root: diagnostic_inventory)
     paths = {}
     for name in ('node', 'git', 'rg', 'pwsh'):
         path = tmp_path / name

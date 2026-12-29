@@ -58,6 +58,7 @@ def test_repository_workflows_have_no_pr_secret_paths():
     assert set(portable['jobs']['portable']['strategy']['matrix']['os'])=={'ubuntu-22.04','ubuntu-24.04','windows-2025'}
     assert 'secrets.' not in (ROOT/'.github/workflows/portable.yml').read_text()
     assert any('impl.py verify --suite security' in s.get('run','') for s in portable['jobs']['dependency-security']['steps'])
+    assert 'build_bridge.py' not in json.dumps(portable['jobs']['dependency-security'])
     for path in workflows:
         workflow=yaml.load(path.read_text(),Loader=yaml.BaseLoader)
         for job in workflow['jobs'].values():
@@ -127,6 +128,21 @@ def test_ci_rejects_changed_source_and_another_platform(tmp_path,monkeypatch):
     path=tmp_path/'.local/implementation/evidence'/(''+ids[0]+'.json')
     record=json.loads(path.read_bytes());record['platform']='darwin';write(path,record)
     assert evaluate_gate(tmp_path,'ci',ids)['status']=='fail'
+
+def test_prepared_batch_compiles_once_and_rechecks_after_tests(monkeypatch, tmp_path):
+    from scripts import ci_run
+    seen = []
+    monkeypatch.setattr(ci_run, 'ROOT', tmp_path)
+    monkeypatch.setattr(ci_run, 'source_fingerprint', lambda root: 'source')
+    monkeypatch.setattr(ci_run, 'verify', lambda suite, *a, **kw: (
+        seen.append((suite, kw['prepared_source_hash'])) or {'status': 'pass', 'evidence_id': suite}))
+    monkeypatch.setattr(ci_run, 'gate', lambda *a: {'status': 'pass'})
+    monkeypatch.setattr(ci_run.subprocess, 'run', lambda argv, **kw: seen.append(argv[2:]))
+    monkeypatch.setattr(sys, 'argv', ['ci_run.py'])
+    assert ci_run.main() == 0
+    assert seen == [[], ('contracts', 'source'), ('quality', 'source'), ('unit', 'source'),
+                    ('portable', 'source'), ['--check', '--no-build']]
+
 
 def test_prepared_batch_refuses_source_changed_after_build(tmp_path,monkeypatch):
     from scripts import impl,ci_checks

@@ -22,6 +22,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24.21.0'
+          cache: npm
+          cache-dependency-path: package-lock.json
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
         with:
           version: '0.12.5'
@@ -32,7 +34,7 @@ jobs:
       - run: uv run --no-project --python 3.12.13 python -I -B -S scripts/materialize_core.py --verify
       - run: uv lock --check
       - run: uv sync --locked --all-groups --all-extras
-      - run: npm ci --ignore-scripts
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: uv run --no-sync python scripts/ci_run.py --layer portable
       - name: Retain actual reports on success or failure
         if: always()
@@ -57,6 +59,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24.21.0'
+          cache: npm
+          cache-dependency-path: package-lock.json
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
         with:
           version: '0.12.5'
@@ -66,10 +70,8 @@ jobs:
         run: uv run --no-project --python 3.12.13 python -I -B -S scripts/materialize_core.py --from-release
       - run: uv run --no-project --python 3.12.13 python -I -B -S scripts/materialize_core.py --verify
       - run: uv lock --check
-      - run: uv sync --locked --all-groups --all-extras
-      - run: npm ci --ignore-scripts
-      - run: uv run --no-sync python scripts/build_bridge.py
-      - run: uv run --no-sync python scripts/impl.py verify --suite security
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: uv run --no-project --python 3.12.13 python -IBS scripts/impl.py verify --suite security
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -93,6 +95,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24.21.0'
+          cache: npm
+          cache-dependency-path: benchmark/comparison/package-lock.json
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
         with:
           version: '0.12.5'

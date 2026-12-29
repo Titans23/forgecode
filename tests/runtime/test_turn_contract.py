@@ -207,12 +207,14 @@ request = sys.stdin.buffer.read()
 result = subprocess.run([sys.executable, '-I', '-B', '-m', 'forge.workers', 'file-worker'],
                         input=request, stdout=subprocess.PIPE)
 if b'slow-receipt.txt' in request:
+    from pathlib import Path
+    Path(sys.argv[1]).touch()
     time.sleep(60)
 sys.stdout.buffer.write(result.stdout)
 raise SystemExit(result.returncode)
 """
     monkeypatch.setattr('forge.sandbox.file_client.worker_argv',
-                        lambda: [sys.executable, '-I', '-B', '-c', program])
+                        lambda: [sys.executable, '-I', '-B', '-c', program, str(tmp_path / 'withheld')])
     if not cleanup_confirmed:
         original_close = LocalProcessOwner.close
 
@@ -238,7 +240,16 @@ raise SystemExit(result.returncode)
         try:
             conversation = Conversation(client=client, registry=create_default_registry(root),
                                         context_root=root, tool_backend=setup.backend)
-            async with asyncio.timeout(25):
+            # Advance the loop only once the real command has finished and its
+            # wrapper has withheld the response. Keep the actual timeout/reaper.
+            loop = asyncio.get_running_loop()
+            original_time = loop.time
+            async def expire_response():
+                while not (tmp_path / 'withheld').exists():
+                    await asyncio.sleep(.01)
+                monkeypatch.setattr(loop, 'time', lambda: original_time() + 12)
+            async with asyncio.timeout(40), asyncio.TaskGroup() as group:
+                group.create_task(expire_response())
                 events = [event async for event in conversation.stream('Run the receipt recovery probe.')]
             result = tool_results(events)
             error = result['lost'].error

@@ -137,6 +137,8 @@ def test_verify_keeps_real_reports_local_and_gate_can_read_them(tmp_path, monkey
     for _ in range(2):
         record = impl.verify('unit')
         assert record['status'] == 'pass'
+        assert record['seconds']['execute'] > 0
+        assert all(value >= 0 for value in record['seconds'].values())
         assert not (tmp_path / record['report_ref']).parent.joinpath('tmp').exists()
         assert (tmp_path / record['stdout_ref']).is_file()
         assert (tmp_path / record['stderr_ref']).is_file()

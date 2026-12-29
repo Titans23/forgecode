@@ -26,7 +26,6 @@ _ROUTES = {
     'forge/delivery.py': ('tests/test_customization.py', 'tests/test_dual_wheel.py', 'tests/test_core_artifact.py'),
     'forge/cli.py': ('tests/test_cli.py', 'tests/test_stream_consumers.py', 'tests/test_core_sdk.py'),
     'evals/': ('tests/evals', 'tests/benchmark/test_runtime_entry.py'),
-    'tests/evals/git_fixtures.py': ('tests/evals',),
     'benchmark/adapters/protocol.py': ('tests/benchmark', 'tests/implementation/integration/test_benchmark_adapters.py',
                                        'tests/implementation/integration/test_frozen_runspec.py'),
     'scripts/impl.py': ('tests/implementation/unit',),

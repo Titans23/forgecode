@@ -73,7 +73,7 @@ def test_operation_timeout_is_not_relabelled_as_caller_deadline(tmp_path):
 
 
 @pytest.mark.parametrize('mode', ['foreground', 'background', 'service'])
-def test_deadline_stops_owned_command_and_preserves_settled_tool_record(tmp_path, mode):
+def test_deadline_stops_owned_command_and_preserves_settled_tool_record(tmp_path, mode, monkeypatch):
     from forge.runtime.state import ModelResponseCompleted, ModelToolCallCompleted, ToolCall
     from tests.runtime.test_command_jobs import command, session
 
@@ -89,14 +89,27 @@ def test_deadline_stops_owned_command_and_preserves_settled_tool_record(tmp_path
                     'lifetime': 'session' if mode == 'service' else 'command'}))
                 yield ModelResponseCompleted('tool_use')
             else:
+                self.waiting = True
                 await asyncio.Event().wait()
         async def aclose(self): pass
 
     async def run():
-        async with await session(tmp_path, Model()) as handle:
+        model = Model()
+        model.waiting = False
+        async with await session(tmp_path, model) as handle:
             c = handle.conversation
-            c.caller_deadline = monotonic() + 5
-            result = await asyncio.wait_for(handle.run('Run the long command.'), 20)
+            loop = asyncio.get_running_loop()
+            clock = loop.time
+            c.caller_deadline = monotonic() + 25
+            async def expire_after_launch():
+                # The real child must be alive. Background commands must also
+                # have settled their launch result before the caller expires.
+                while not (tmp_path / 'project/started').exists() or (mode != 'foreground' and not model.waiting):
+                    await asyncio.sleep(.01)
+                monkeypatch.setattr(loop, 'time', lambda: clock() + 26)
+            async with asyncio.timeout(50), asyncio.TaskGroup() as group:
+                group.create_task(expire_after_launch())
+                result = await handle.run('Run the long command.')
             assert result.stop_reason == 'caller_deadline_exceeded'
             assert (tmp_path / 'project/started').exists()
             assert not (tmp_path / 'project/late').exists()

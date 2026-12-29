@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from evals.runner import EvalCase, PreparedFixture, load_case, run_case
-from tests.evals.git_fixtures import restore_project
+from tests.git_fixtures import restore_project
 from forge.runtime.state import (
     ModelStreamEvent,
     ModelTextDelta,

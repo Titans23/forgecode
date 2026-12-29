@@ -30,7 +30,7 @@ def test_worker_launch_acknowledgement_and_submission(tmp_path, monkeypatch, ear
         if kwargs.get('ready_fd') is None:
             return command
         program = ('raise SystemExit(1)' if early_exit else
-            'import os,sys,time; time.sleep(11.25); os.execv(sys.argv[1], sys.argv[1:])')
+            'import os,sys; os.execv(sys.argv[1], sys.argv[1:])')
         return [sys.executable, '-c', program, *command]
 
     async def run():
@@ -42,7 +42,19 @@ def test_worker_launch_acknowledgement_and_submission(tmp_path, monkeypatch, ear
         try:
             with monkeypatch.context() as patch:
                 patch.setattr(processes, 'worker_argv', wrapped)
-                async with asyncio.timeout(4 if early_exit else 25):
+                if not early_exit and sys.platform.startswith('linux'):
+                    # Charge the real startup more than the complete response
+                    # window, without sleeping through the unrelated grace time.
+                    from forge.sandbox.process_owner import LocalProcessOwner
+                    start = LocalProcessOwner.start
+                    loop = asyncio.get_running_loop()
+                    clock = loop.time
+                    async def delayed_ack(*args, **kwargs):
+                        owner = await start(*args, **kwargs)
+                        patch.setattr(loop, 'time', lambda: clock() + 12)
+                        return owner
+                    patch.setattr(LocalProcessOwner, 'start', delayed_ack)
+                async with asyncio.timeout(4 if early_exit else 35):
                     result = await backend.execute(command, registry)
             if early_exit:
                 assert result.error.code == 'HELPER_NOT_STARTED'

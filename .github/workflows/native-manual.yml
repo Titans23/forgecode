@@ -36,7 +36,7 @@ jobs:
       - run: uv run --no-project --python 3.12.13 python -I -B -S scripts/materialize_core.py --verify
       - run: uv lock --check
       - run: uv sync --locked --all-groups --all-extras
-      - run: npm ci
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: uv run --no-sync python scripts/ci_run.py --layer native
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -76,7 +76,7 @@ jobs:
       - run: uv run --no-project --python 3.12.13 python -I -B -S scripts/materialize_core.py --verify
       - run: uv lock --check
       - run: uv sync --locked --all-groups --all-extras
-      - run: npm ci
+      # package_cli runs the locked install in the build step.
       - run: uv run --no-sync python scripts/ci_run.py --layer packaged
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

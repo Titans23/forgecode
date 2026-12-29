@@ -101,17 +101,24 @@ def test_trusted_helper_drains_large_checkpoint_without_truncating_or_blocking(t
 def test_real_helper_requests_overlap_and_keep_their_output(tmp_path):
     import asyncio
     from forge.sandbox.file_client import FileWorkerClient
-    _, control, workspace, policy = fixture(tmp_path)
+    root, control, workspace, policy = fixture(tmp_path)
     policy['execution_mode'] = 'full-access'
+    (root / 'overlap.py').write_text(
+        "import sys, time\nfrom pathlib import Path\n"
+        "Path('ready-' + sys.argv[1]).touch()\n"
+        "while not Path('release').exists(): time.sleep(.01)\n"
+        "print(sys.argv[1])\n")
     async def run():
         client = FileWorkerClient(workspace, policy, local_control=control)
         try:
             calls = [asyncio.create_task(client.request('tool', name='run_command', arguments={
-                'command': f'"{sys.executable}" -c "import time; time.sleep(2); print({value})"',
+                'command': f'"{sys.executable}" overlap.py {value}',
                 'timeout_seconds': 10})) for value in (12345, 67890)]
             async with asyncio.timeout(10):
-                while len(client._owners) != 2:
+                while not all((root / f'ready-{value}').exists() for value in (12345, 67890)):
                     await asyncio.sleep(.01)
+                assert len(client._owners) == 2
+                (root / 'release').touch()
             results = await asyncio.gather(*calls)
             assert all(result['result']['success'] for result in results)
             assert '12345' in results[0]['result']['content']

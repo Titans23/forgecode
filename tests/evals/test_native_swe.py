@@ -11,7 +11,7 @@ import pytest
 
 import evals.native_swe as native
 import evals.runner as runner
-from tests.evals.git_fixtures import restore_project
+from tests.git_fixtures import restore_project
 from forge.api import HarnessSession
 from forge.runtime.state import ModelToolCallCompleted, ModelUsageUpdate, TokenUsage, ToolCall
 

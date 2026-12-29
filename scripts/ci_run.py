@@ -34,6 +34,8 @@ def main():
         record=verify(suite,'T01',prepared_source_hash=prepared_source_hash);records.append(record)
         output.write_text(json.dumps({'layer':a.layer,'evidence':records},indent=2)+'\n',encoding='utf-8')
         if record['status']!='pass':print(json.dumps({'status':record['status'],'suite':suite,'evidence_id':record['evidence_id']}));return 2 if record['status']=='blocked' else 1
+    # Generated JS and node_modules are outside Git's source fingerprint.
+    subprocess.run([sys.executable,str(ROOT/'scripts/build_bridge.py'),'--check','--no-build'],cwd=ROOT,check=True)
     result=gate('ci',[r['evidence_id'] for r in records]) if a.layer=='portable' else {'status':'pass','scope':'actual '+a.layer+' checks; release gate remains separate'}
     output.write_text(json.dumps({'layer':a.layer,'evidence':records,'gate':result},indent=2)+'\n',encoding='utf-8')
     print(json.dumps(result));return {'pass':0,'blocked':2,'fail':1}[result['status']]
