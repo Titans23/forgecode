@@ -77,16 +77,20 @@ CLI/API 使用 `open_runtime → create_runtime → Conversation.stream → Turn
 
 ### 旧入口与可选组件
 
+ForgeCode 在同一份 Python wheel 内隔离历史查询和在线 RPC。基础 SDK 保留旧导入路径、共享契约和 15 个数据库迁移。安装 `[cli]` 或 `[terminal]` 可使用 `forge history` 和 `forge engine`。验包时逐项核对 `application`、`engine` 和迁移文件的内容。ForgeCore 和平台原生资源仍各自交付。
+
 | 入口与调用方 | 保留范围与替代边界 |
 |---|---|
-| `forge history` → `application/legacy_import.py` | 保留。list 和 inspect 只读已有 SQLite。prepare 只建备份，确认后才在独立事务中导入，不接管中断的工作项 |
+| `forge history` → `application/legacy_import.py` | list 和 inspect 只读已有 SQLite，不加载 Engine 或 RPC 契约。prepare 扫描源并创建备份。独立导入先核对确认摘要和备份，再加载 Store 执行事务，不接管中断的工作项 |
 | `forge engine`、`python -m forge.engine`、`scripts/harness_rpc_demo.py` | 保留旧客户端握手、审批、事件游标、恢复与数据库迁移。新应用使用 SDK，SDK 尚不能替代旧 RPC 历史查询 |
-| `engine/lifecycle.py` | 待定。阶段资源保留、判分期限和进程所有权有独立测试，共享 Deadline 不能代替整套清理逻辑 |
+| `engine/lifecycle.py` | 保留兼容导入。阶段资源保留、判分期限和进程所有权有独立测试，外部调用方迁移情况未知 |
 | `runtime/agent_loop.py`、`model_registry.py`、旧编程模块 | 公开兼容导入。内部使用 `coding`、`config`、`sessions/controls.py`、`runtime/factory.py`。旧类型和可补丁模块仍需同一对象 |
 | `forge.validation`、文件与进程工具 | `_check_worker.py` 按路径启动，`forge.workers` 按角色启动，旧 Engine 子命令委托同一入口 |
 | Harbor 适配器、`scripts/prepare_native_swe.py` | deadline 插件通过字符串注册，监督器以 `-m` 启动。Native SWE 准备脚本是独立的缓存构建入口，保留历史复现能力 |
 | Channels、Office、MCP、插件示例 | 可选。CLI 按需导入。渠道入口为 `integrations`、`feishu` 和 `gateway`，Office 通过 `office-mcp` 子进程启动。插件示例供开发、交付复验及比较实验使用 |
 | 契约生成、旧训练与蒸馏代码 | 退役。仓库不再保存第二份 TypeScript schema JSON，由构建从已校验的合并文件生成独立产物。wheel 排除旧训练、蒸馏和内嵌原生资产 |
+
+本地拆包试验中，移出 21 个模块仍需保留旧入口。基础 wheel 缩小约 63 KiB，依赖数不变，装回 RPC 后两个 wheel 合计增加约 10 KiB，还需协调版本和卸载顺序。因此保留单包。回退时使用上一套已核验的应用和匹配的 Core 制品，保留数据库与 Journal，遇到不兼容的数据库版本时停止。
 
 基础 SDK 不安装 MCP 或消息渠道 SDK。终端组合保留 MCP 以兼容启用服务的项目，配置和客户端按所选能力装配。Office 复用 MCP。终端另选 `channels` 时，当前跨平台锁增加 7 个包名。渠道凭据、实际连接和桌面扩展不参与普通启动。
 
