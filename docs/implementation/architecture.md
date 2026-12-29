@@ -34,6 +34,8 @@ ForgeCore 负责 Journal v2 的读写、分支、追加锁、故障恢复和输�
 | `runtime/agent_loop.py`、`runner.py` | 会话操作与单一模型/工具循环 |
 | `runtime/state.py`、`tool_types.py`、`messages.py` | 模型事件、工具契约、结果与多模态消息 |
 | `runtime/executor.py`、`tool_batch.py` | 参数、授权、Hook、派发与有序结算 |
+| `coding/completion.py`、`verification.py`、`delivery.py`、`check_contracts.py` | 编程完成条件、验收证据、交付判断与检查继承 |
+| `coding/workspace.py`、`environment.py`、`intent_router.py` | 工作区变化、执行环境与可选意图分析 |
 | `context`、`sessions` | 请求窗口、压缩、Journal、队列与恢复 |
 | `tools`、`tasks`、`skills` | 可组合的 coding 能力 |
 | `plugins.py`、`development.py`、`validation.py`、`delivery.py` | 可信扩展、自然语言开发、独立检查与交付 |

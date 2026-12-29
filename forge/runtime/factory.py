@@ -18,7 +18,7 @@ from forge.runtime.profile import ExecutionProfile
 from forge.sessions.store import SessionJournal, SessionState, SessionStore
 
 if TYPE_CHECKING:
-    from forge.runtime.completion import TaskPolicy
+    from forge.coding.completion import TaskPolicy
 
 
 def create_model_client(config=None, *, max_tokens=None, max_retries=2, registry=None,
@@ -60,7 +60,7 @@ def create_runtime(
         raise ValueError('model_override requires fork_session=True.')
     agent = agent or AgentDefinition()
     if task_policy is None and agent.completion == 'strict':
-        from forge.runtime.completion import TaskPolicy
+        from forge.coding.completion import TaskPolicy
         task_policy = TaskPolicy(require_verification=True, require_positive_verification=True,
                                  max_delivery_repairs=2, forbidden_paths=())
     config = bindings.config if bindings and bindings.config else ForgeConfig.from_env(model_environment(root / '.env'))

@@ -17,6 +17,7 @@ OPTIONAL_DOMAINS = (
     'forge.sandbox', 'forge.tasks', 'forge.skills', 'forge.mcp', 'forge.subagents',
     'forge.context.repository', 'forge.context.working', 'forge.context.coding', 'forge.file_mutations',
     'forge.runtime.jobs', 'forge.runtime.completion', 'forge.runtime.workspace',
+    'forge.coding.completion', 'forge.coding.workspace',
     'forge.sessions.checkpoint', 'forge.sessions.workspace_lock',
 )
 
@@ -58,7 +59,7 @@ def import_targets(node, package):
     if not isinstance(node, ast.ImportFrom):
         return []
     module = resolve_name('.' * node.level + (node.module or ''), package)
-    if module in {'forge', 'forge.tools', 'forge.runtime', 'forge.sessions', 'forge.context'}:
+    if module in {'forge', 'forge.tools', 'forge.runtime', 'forge.coding', 'forge.sessions', 'forge.context'}:
         return [f'{module}.{alias.name}' for alias in node.names]
     return [module]
 
@@ -89,11 +90,11 @@ def violations(root=ROOT):
                 if not module.startswith('forge.'):
                     continue
                 forbidden = (relative.as_posix() in independent or
-                    (relative.parts[0] in {'runtime', 'context', 'tools', 'sandbox', 'sessions', 'observability', 'release', 'benchmark'}
+                    (relative.parts[0] in {'runtime', 'coding', 'context', 'tools', 'sandbox', 'sessions', 'observability', 'release', 'benchmark'}
                      or relative.as_posix() in {'api.py', 'workers.py', 'identifiers.py'})
                     and module.startswith(('forge.engine', 'forge.application')) or
                     node in eager and optional_domain(module) or
-                    relative.parts[0] in {'runtime', 'context', 'tools', 'sandbox', 'sessions'}
+                    relative.parts[0] in {'runtime', 'coding', 'context', 'tools', 'sandbox', 'sessions'}
                     and module.startswith(('forge.cli', 'forge.application.models')) or
                     relative.parts[0] == 'sandbox' and module == 'forge.runtime.agent_loop' or
                     relative.as_posix() == 'runtime/runner.py' and node in executable
@@ -104,15 +105,17 @@ def violations(root=ROOT):
                     and module == 'forge.engine.event_stream' or
                     relative.as_posix() == 'runtime/state.py'
                     and module in {'forge.runtime.delivery', 'forge.runtime.completion',
+                                   'forge.coding.delivery', 'forge.coding.completion',
                                    'forge.runtime.model_client', 'forge.runtime.providers'} or
-                    relative.as_posix() in {'runtime/service_health.py', 'runtime/router.py'}
+                    relative.as_posix() in {'runtime/service_health.py', 'runtime/router.py', 'coding/intent_router.py'}
                     and module == 'forge.runtime.model_client' or
                     relative.as_posix() == 'observability/projection.py'
                     and module == 'forge.engine.persistence' or
                     relative.as_posix() == 'release/toolchains.py'
                     and module == 'forge.sandbox.launcher' or
-                    relative.as_posix() in {'runtime/check_contracts.py', 'runtime/delivery.py'}
-                    and module == 'forge.runtime.completion')
+                    relative.as_posix() in {'runtime/check_contracts.py', 'runtime/delivery.py',
+                                                'coding/check_contracts.py', 'coding/delivery.py'}
+                    and module in {'forge.runtime.completion', 'forge.coding.completion'})
                 if forbidden:
                     failures.append(f'{relative}:{node.lineno}: forbidden dependency {module}')
     return failures

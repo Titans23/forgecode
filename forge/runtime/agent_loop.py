@@ -17,7 +17,7 @@ from forge.context.manager import (
 )
 from forge.hooks import HookEvent, HookManager
 from forge.permissions.policy import PermissionManager
-from forge.runtime.router import IntentRouter
+from forge.coding.intent_router import IntentRouter
 from forge.runtime.state import (
     ModelClient,
     ModelResponseError as ModelResponseError,
@@ -26,7 +26,7 @@ from forge.runtime.state import (
     serialize_tool_result as serialize_tool_result,
     VerificationEvidence as VerificationEvidence,
 )
-from forge.runtime.verification import verification_from_result as verification_from_result
+from forge.coding.verification import verification_from_result as verification_from_result
 from forge.runtime.turn_state import (
     TurnState,
 )
@@ -34,8 +34,8 @@ from forge.runtime.executor import ToolExecutor
 from forge.tools.base import ToolRegistry, ToolResult
 
 if TYPE_CHECKING:
-    from forge.runtime.workspace import WorkspaceTracker
-    from forge.runtime.completion import TaskPolicy
+    from forge.coding.workspace import WorkspaceTracker
+    from forge.coding.completion import TaskPolicy
     from forge.skills import SkillManager
     from forge.sessions.checkpoint import CheckpointStore
     from forge.mcp.manager import MCPClientManager
@@ -276,7 +276,7 @@ class Conversation(_SharedConversation):
             else None
         )
         if task_policy is not None:
-            from forge.runtime.completion import CompletionGate
+            from forge.coding.completion import CompletionGate
         self.completion_gate = (
             CompletionGate(tracker.root, task_policy)
             if tracker is not None and task_policy is not None

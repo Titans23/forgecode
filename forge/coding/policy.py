@@ -10,7 +10,7 @@ from forge_core.runtime.ports import CompletionDecision, ContextDelta
 from forge.hooks import HookEvent
 from forge.runtime.model_observation import ObservedModelClient
 from forge.runtime.state import ToolCall, WorkspaceChanged, VerificationCompleted
-from forge.runtime.verification import verification_from_result
+from forge.coding.verification import verification_from_result
 from forge.tool_types import ToolResult
 
 
@@ -59,7 +59,7 @@ class CodingPolicy(NeutralPolicy):
         decision = None
         router = c.intent_router
         if c.task_relation is not None and c.task_manager is not None:
-            from forge.runtime.router import TurnDecision
+            from forge.coding.intent_router import TurnDecision
             continuing = c.task_relation == 'active' and c.active_task is not None
             decision = TurnDecision(
                 intent='continue_task' if continuing else 'new_task',
@@ -309,7 +309,7 @@ class CodingPolicy(NeutralPolicy):
         c = self.conversation
         if not result.success or not result.metadata.get('review_delivery'):
             return result
-        from forge.runtime.delivery import completion_report, requirement_observation
+        from forge.coding.delivery import completion_report, requirement_observation
         import json
         reasons = await self._completion_reasons()
         report = completion_report(
@@ -449,7 +449,7 @@ class CodingPolicy(NeutralPolicy):
         return max(0, (gate.policy.effective_delivery_repairs if gate else 0) - len(self.delivery_repair_reasons))
 
     async def complete(self, ctx, status, reason, reasons):
-        from forge.runtime.delivery import completion_report
+        from forge.coding.delivery import completion_report
         c = self.conversation
         if c.command_jobs is not None and status == 'completed':
             c.command_jobs.retain_services(self.state)

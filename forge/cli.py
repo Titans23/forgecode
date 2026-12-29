@@ -30,7 +30,7 @@ from forge.config import ConfigurationError, ForgeConfig
 from forge.hooks import HookConfigurationError
 from forge.mcp import MCPConfigurationError
 from forge.runtime.agent_loop import Conversation
-from forge.runtime.completion import TaskPolicy
+from forge.coding.completion import TaskPolicy
 from forge.runtime.factory import create_runtime, load_runtime_mcp_servers
 from forge.runtime.profile import ExecutionProfile
 from forge_core.events import (

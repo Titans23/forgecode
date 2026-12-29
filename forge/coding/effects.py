@@ -239,7 +239,7 @@ class CodingEffects(RegistryEffects):
         path = call.arguments.get('path')
         if not isinstance(path, str):
             return None
-        from forge.runtime.workspace import fingerprint_path
+        from forge.coding.workspace import fingerprint_path
         from forge.tools.base import resolve_repository_path, ToolExecutionError
         try:
             resolved = resolve_repository_path(self.tracker.root, path)

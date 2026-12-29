@@ -10,7 +10,7 @@ from forge.agents import CODING_TOOLS
 from forge.config import ConfigurationError, model_environment
 from forge.hooks import HookManager
 from forge.runtime.agent_loop import Conversation, policy_for_session
-from forge.runtime.router import ModelIntentRouter
+from forge.coding.intent_router import ModelIntentRouter
 from forge.tools import create_default_registry
 from forge.tools.base import ToolRegistry
 

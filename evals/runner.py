@@ -25,10 +25,10 @@ import yaml
 
 from forge.api import HarnessSession, RunProfile, SessionOptions
 from forge.config import ForgeConfig, model_environment
-from forge.runtime.completion import TaskPolicy, matches_any
+from forge.coding.completion import TaskPolicy, matches_any
 from forge_core.models import ModelClient
 from forge.runtime.state import ToolCall, TurnResult
-from forge.runtime.verification import verification_kind
+from forge.coding.verification import verification_kind
 from forge.sandbox.path_policy import inspect_path
 from forge.tools.shell import ProcessResult
 from forge.sessions.store import SessionStore

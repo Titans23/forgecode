@@ -16,7 +16,7 @@ from forge.api import SessionOptions, RunProfile, open_runtime
 from forge.agents import AgentDefinition
 from forge.config import ForgeConfig
 from forge.runtime.dependencies import RuntimeBindings
-from forge.runtime.completion import (
+from forge.coding.completion import (
     TaskPolicy,
     verification_kind,
     verification_quality,

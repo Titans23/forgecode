@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from forge.context.manager import original_user_instructions
 from forge.context.working import WorkingState
-from forge.runtime.environment import resource_facts
+from forge.coding.environment import resource_facts
 
 if TYPE_CHECKING:
     from forge.runtime.agent_loop import Conversation

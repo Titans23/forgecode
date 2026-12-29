@@ -26,7 +26,7 @@ from forge.protocol import canonical_hash,strict_loads
 from forge.config import ForgeConfig
 from forge.identifiers import new_id
 from forge.permissions.policy import PermissionManager
-from forge.runtime.completion import TaskPolicy
+from forge.coding.completion import TaskPolicy
 from forge.runtime.dependencies import RuntimeBindings
 from forge.runtime.factory import create_runtime
 from forge.runtime.state import TurnCompleted

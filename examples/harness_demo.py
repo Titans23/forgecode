@@ -17,7 +17,7 @@ from tempfile import mkdtemp
 
 from forge.api import HarnessSession, RunProfile, SessionOptions, event_dict
 from forge.config import ForgeConfig
-from forge.runtime.completion import TaskPolicy
+from forge.coding.completion import TaskPolicy
 from forge.runtime.state import ModelToolCallCompleted, ModelUsageUpdate, TokenUsage, ToolCall
 from forge.sandbox.path_policy import inspect_path
 from forge.sessions.store import SessionStore

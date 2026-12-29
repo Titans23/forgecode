@@ -7,7 +7,8 @@ import textwrap
 import pytest
 
 
-@pytest.mark.parametrize('entry', ['forge.runtime.check_contracts', 'forge.runtime.delivery'])
+@pytest.mark.parametrize('entry', ['forge.runtime.check_contracts', 'forge.runtime.delivery',
+                                  'forge.coding.check_contracts', 'forge.coding.delivery'])
 def test_standalone_contract_repair_and_report_preserve_evidence(entry):
     script = textwrap.dedent('''
         import builtins
@@ -16,7 +17,7 @@ def test_standalone_contract_repair_and_report_preserve_evidence(entry):
         import json
         import sys
 
-        blocked = ('forge.runtime.completion', 'forge.runtime.model_client',
+        blocked = ('forge.coding.completion', 'forge.runtime.completion', 'forge.runtime.model_client',
                    'forge.runtime.providers', 'anthropic', 'openai')
         original_import = builtins.__import__
         def guarded_import(name, *args, **kwargs):
@@ -82,3 +83,15 @@ def test_legacy_contract_and_report_exports_reference_the_same_objects():
                  'unresolved_verification_failures', 'checker_revision_covers'):
         assert getattr(completion, name) is getattr(check_contracts, name)
     assert delivery.CompletionReport is state.CompletionReport
+
+
+@pytest.mark.parametrize("previous,current", [
+    ("completion", "completion"), ("verification", "verification"), ("workspace", "workspace"),
+    ("delivery", "delivery"), ("check_contracts", "check_contracts"), ("router", "intent_router"),
+    ("environment", "environment"),
+])
+def test_old_coding_paths_refer_to_one_implementation(previous, current):
+    from importlib import import_module
+    legacy = import_module("forge.runtime." + previous)
+    assert legacy is import_module("forge.coding." + current)
+    assert legacy.__name__ == "forge.coding." + current

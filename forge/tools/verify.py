@@ -11,8 +11,8 @@ from uuid import uuid4
 
 from pydantic import Field, model_validator
 
-from forge.runtime.workspace import WorkspaceTracker
-from forge.runtime.verification import verification_quality
+from forge.coding.workspace import WorkspaceTracker
+from forge.coding.verification import verification_quality
 from forge.tools.base import SandboxInput, Tool, ToolExecutionError, ToolResult
 from forge.tools.paths import display_path, resolve_repository_path
 from forge.tools.shell import has_unquoted_heredoc, process_metadata, render_process_output, run_process, unconfirmed_result
@@ -91,7 +91,7 @@ class VerifyTool(Tool[CheckCommandInput]):
     def resolve_arguments(self, arguments, evidence):
         if not self.strict or not (arguments.get('inherit_checks_from') or arguments.get('check_id')):
             return arguments
-        from forge.runtime.check_contracts import inherit_check_arguments, resolve_stored_check
+        from forge.coding.check_contracts import inherit_check_arguments, resolve_stored_check
         resolved = resolve_stored_check(arguments, evidence)
         return inherit_check_arguments(resolved, evidence) if resolved.get('inherit_checks_from') else resolved
 

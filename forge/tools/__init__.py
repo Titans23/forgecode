@@ -17,7 +17,7 @@ _EXPORT_MODULES = {
     **dict.fromkeys(('FindFilesTool', 'GrepTool'), 'forge.tools.search'),
     **dict.fromkeys(('LoadSkillTool', 'ReadSkillResourceTool', 'SkillManager'), 'forge.skills'),
     'ApplyPatchTool': 'forge.tools.patch', 'RunCommandTool': 'forge.tools.shell',
-    'VerifyTool': 'forge.tools.verify', 'WorkspaceTracker': 'forge.runtime.workspace',
+    'VerifyTool': 'forge.tools.verify', 'WorkspaceTracker': 'forge.coding.workspace',
     'ExecutionProfile': 'forge.runtime.profile',
 }
 
@@ -43,7 +43,7 @@ def create_default_registry(
     strict_verification: bool = True,
 ) -> ToolRegistry:
     '''Create built-in tools sharing one task-local workspace tracker.'''
-    from forge.runtime.workspace import WorkspaceTracker
+    from forge.coding.workspace import WorkspaceTracker
 
     tracker = WorkspaceTracker(root, observer=getattr(tool_backend, 'observer', None))
     selected = None if selected_tools is None else frozenset(selected_tools)

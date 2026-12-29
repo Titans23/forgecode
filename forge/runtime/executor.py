@@ -20,7 +20,7 @@ from forge.coding.effects import CodingEffects, default_tool_paths as default_to
 from forge.permissions.policy import PermissionManager
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
-    from forge.runtime.workspace import WorkspaceTracker
+    from forge.coding.workspace import WorkspaceTracker
     from forge.sessions.checkpoint import CheckpointStore
 
 

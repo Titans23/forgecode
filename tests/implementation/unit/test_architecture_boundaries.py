@@ -30,6 +30,12 @@ from scripts.check_architecture import violations
     ('release/toolchains.py', 'from forge.sandbox.launcher import unavailable', True),
     ('runtime/delivery.py', 'from forge.runtime.completion import unresolved_verification_failures', True),
     ('runtime/check_contracts.py', 'from forge.runtime.completion import checker_revision_covers', True),
+    ('coding/check_contracts.py', 'from forge.coding.completion import CompletionGate', True),
+    ('coding/delivery.py', 'from .completion import TaskPolicy', True),
+    ('coding/delivery.py', 'from .verification import verification_kind', False),
+    ('runtime/factory.py', 'from forge.coding.workspace import WorkspaceTracker', True),
+    ('coding/intent_router.py', 'from forge.runtime.model_client import ModelClient', True),
+    ('coding/verification.py', 'from forge.engine.service import Service', True),
     ('runtime/delivery.py', 'from forge.runtime.state import CompletionReport\n'
      'from forge.runtime.check_contracts import unresolved_verification_failures', False),
     ('runtime/completion.py', 'from forge.runtime.delivery import requirement_observation', False),

@@ -87,7 +87,7 @@ class ApprovalService:
             # Legacy RPC consent binds the whole workspace. Capture only when
             # that consent is needed, without replacing the coding turn's
             # target observations or requiring inventory on ordinary requests.
-            from forge.runtime.workspace import WorkspaceTracker
+            from forge.coding.workspace import WorkspaceTracker
             tracker = WorkspaceTracker(tracker.root, observer=tracker.observer)
             await tracker.begin_turn()
             tracker.environment_epoch = context.tracker.environment_epoch

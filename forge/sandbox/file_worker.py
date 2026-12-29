@@ -171,7 +171,7 @@ class FileAccess:
             return None
         from forge.tools.base import file_access_guard
         from forge.tools.shell import run_process
-        from forge.runtime.workspace import parse_porcelain_paths, is_runtime_state_path
+        from forge.coding.workspace import parse_porcelain_paths, is_runtime_state_path
         inherited = {key: value for key, value in os.environ.items() if key.upper().startswith('GIT_')}
         for key in inherited:
             os.environ.pop(key)
@@ -380,7 +380,7 @@ async def execute(request):
                 access.policy.execution_mode == 'full-access' or bool(access.policy.write_roots))
         else:
             from forge.tools.verify import VerifyTool
-            from forge.runtime.workspace import WorkspaceTracker
+            from forge.coding.workspace import WorkspaceTracker
             tools[name] = VerifyTool(access.root, WorkspaceTracker(access.root),
                                      strict=request.get('verification_mode', 'strict') == 'strict')
     if name != 'apply_patch' and name not in tools:
