@@ -75,6 +75,18 @@ CLI/API 使用 `open_runtime → create_runtime → Conversation.stream → Turn
 
 调用方可提供单调时钟截止时间；内核展示剩余时间，到期取消准备、模型请求或前台工具，并回收本轮有限后台命令。复用现有取消与清理路径，保存工具事实、用量和 `caller_deadline_exceeded` 终态，不追加模型请求，也不把单次操作超时或用户取消改名。显式会话服务继续由会话持有，退出时按已有规则清理或交接。超时作用域不跨越公开事件的 yield，因此不会取消调用方自己的渲染/消费代码；下次推进事件前仍检查绝对截止时间。评测从官方期限扣除既有清理预留后，还在 supervisor 强制截止前留最多 10 秒用于协作收尾（短任务最多占一半）；硬截止仍回收不响应取消的进程，不延长官方期限。CLI 默认不设截止时间，没有新增累计预算。coding 上下文读取 CPU affinity 与 cgroup v1/v2 的 CPU/内存上限，未知值保持未知；POSIX 字符串命令明确使用 `/bin/sh`。
 
+### 旧入口与可选组件
+
+| 入口与调用方 | 保留范围与替代边界 |
+|---|---|
+| `forge history` → `application/legacy_import.py` | 保留已导入映射、校验备份和原始 Journal。普通会话使用 `sessions`，不迁移 SQLite |
+| `forge engine`、`python -m forge.engine`、`scripts/harness_rpc_demo.py` | 保留旧客户端握手、审批、事件游标、恢复与数据库迁移。新应用使用 SDK，SDK 尚不能替代旧 RPC 历史查询 |
+| `engine/lifecycle.py` | 暂留。阶段资源保留、判分期限和进程所有权有独立测试，共享 Deadline 不能代替整套清理逻辑 |
+| `runtime/agent_loop.py`、`model_registry.py`、旧编程模块 | 公开兼容导入。内部使用 `coding`、`config`、`sessions/controls.py`、`runtime/factory.py`。旧类型和可补丁模块仍需同一对象 |
+| `forge.validation`、文件与进程工具 | `_check_worker.py` 按路径启动，`forge.workers` 按角色启动，旧 Engine 子命令委托同一入口 |
+| Harbor 适配器、`scripts/prepare_native_swe.py` | deadline 插件通过字符串注册，监督器以 `-m` 启动。Native SWE 准备脚本是独立的缓存构建入口，保留历史复现能力 |
+| Channels、Office、MCP、插件示例 | 可选。渠道网关和 Office MCP 分别有命令与子进程入口，示例供插件开发、交付复验及比较实验使用 |
+
 ## 2. 数据、扩展与边界
 
 ### 模型与上下文

@@ -42,3 +42,18 @@ def test_host_runtime_and_benchmark_are_independent_of_legacy_control_plane(tmp_
     result = subprocess.run([sys.executable, '-I', '-X', 'utf8', '-c', code, str(tmp_path)],
                             capture_output=True, text=True, timeout=45)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_ordinary_entry_imports_do_not_initialize_legacy_services_or_schemas(tmp_path):
+    import subprocess
+    import sys
+    code = """
+import sys
+def observe(event, args):
+    if event == 'open' and str(args[0]).endswith('_generated_contracts.json'):
+        raise AssertionError('ordinary startup read the RPC schema')
+sys.addaudithook(observe)
+import forge.api, forge.cli, forge.workers, benchmark.cli, benchmark.harbor.run_forge
+assert not {'forge.engine', 'forge.application', 'forge.engine.persistence', 'forge.engine.rpc'} & sys.modules.keys()
+"""
+    subprocess.run([sys.executable, '-IB', '-c', code], cwd=tmp_path, check=True, timeout=30)

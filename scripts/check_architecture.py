@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # Shared by the source checks and the fresh-interpreter SDK probes.
 CORE_FILES = {
-    '__init__.py', 'agents.py', 'api.py', 'plugins.py', 'context/manager.py',
+    '__init__.py', 'agents.py', 'api.py', 'compatibility_cli.py', 'plugins.py', 'context/manager.py',
     'coding/agent.py', 'sessions/controls.py', 'runtime/agent_loop.py', 'runtime/capabilities.py', 'runtime/executor.py',
     'runtime/factory.py', 'runtime/runner.py', 'runtime/__init__.py',
     'sessions/store.py', 'tools/__init__.py', 'tools/base.py',
@@ -88,6 +88,11 @@ def eager_nodes(node):
 
 
 def import_targets(node, package):
+    if isinstance(node, ast.Call) and node.args:
+        function = getattr(node.func, 'attr', None) or getattr(node.func, 'id', None)
+        target = node.args[0]
+        if function in {'import_module', '__import__'} and isinstance(target, ast.Constant) and isinstance(target.value, str):
+            return [resolve_name(target.value, package)]
     if isinstance(node, ast.Import):
         return [alias.name for alias in node.names]
     if not isinstance(node, ast.ImportFrom):
@@ -141,9 +146,10 @@ def violations(root=ROOT, *, check_layout=True):
                 if not module.startswith('forge.'):
                     continue
                 forbidden = (relative.as_posix() in independent or
-                    (relative.parts[0] in {'runtime', 'coding', 'context', 'tools', 'sandbox', 'sessions', 'observability', 'release', 'benchmark'}
-                     or relative.as_posix() in {'api.py', 'workers.py', 'identifiers.py'})
-                    and module.startswith(('forge.engine', 'forge.application')) or
+                    relative.parts[0] not in {'engine', 'application'}
+                    and module.split('.')[1] in {'engine', 'application'}
+                    and not (name == 'compatibility_cli.py' and node not in eager
+                             and module in {'forge.application.legacy_import', 'forge.engine.persistence'}) or
                     node in eager and optional_domain(module) or
                     relative.parts[0] in {'runtime', 'coding', 'context', 'tools', 'sandbox', 'sessions'}
                     and module.startswith(('forge.cli', 'forge.application.models')) or

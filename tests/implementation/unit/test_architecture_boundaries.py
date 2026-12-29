@@ -73,6 +73,12 @@ from scripts.check_architecture import violations
     ('runtime/capabilities.py', 'from forge.runtime.completion import TaskPolicy', True),
     ('runtime/runner.py', 'from forge.context.repository import RepositoryContext', True),
     ('sandbox/backend.py', 'from forge.application.harness_adapter import LocalTrustedBackend', True),
+    ('cli.py', 'from forge.engine import bootstrap', True),
+    ('channels/gateway.py', 'from ..application import services', True),
+    ('permissions/risk.py', 'importlib.import_module("forge.engine.methods")', True),
+    ('compatibility_cli.py', 'from forge.application.legacy_import import LegacyImporter', True),
+    ('compatibility_cli.py', 'def load():\n    from forge.application.legacy_import import LegacyImporter', False),
+    ('compatibility_cli.py', 'def load():\n    from forge.engine.rpc import Engine', True),
     ('workers.py', 'from forge.engine.bootstrap import create_application', True),
 ])
 def test_dependency_direction(tmp_path, path, source, forbidden):
