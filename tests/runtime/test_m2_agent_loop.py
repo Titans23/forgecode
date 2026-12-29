@@ -508,12 +508,12 @@ def test_replayed_game_evidence_can_progress_to_edit_and_verification(
     initialize_git_repository(tmp_path)
 
     initial_reads = tuple(
-        ToolCall(0, f'initial-{index}', 'read_file', {'path': path})
+        ToolCall(index, f'initial-{index}', 'read_file', {'path': path})
         for index, path in enumerate(game_files)
     )
     replay_reads = tuple(
         ToolCall(
-            0,
+            index,
             f'replay-{index}',
             'read_file',
             {'path': path, 'start_line': 1, 'end_line': 500},

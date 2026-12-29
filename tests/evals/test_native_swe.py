@@ -158,6 +158,7 @@ def test_cancelled_agent_never_starts_independent_grader(tmp_path):
                     yield ModelToolCallCompleted(ToolCall(1, 'partial-edit', 'replace_text', {
                         'path': 'src/value.txt', 'old_text': 'old\n', 'new_text': 'partial\n'}))
                     yield ModelUsageUpdate(TokenUsage(10, 2), usage_is_final=True)
+                    yield ModelResponseCompleted('tool_use')
                     return
                 yield ModelUsageUpdate(TokenUsage(7, 0), usage_is_final=False)
                 started.set()
