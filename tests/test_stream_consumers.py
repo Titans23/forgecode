@@ -85,7 +85,7 @@ def test_consumers_preserve_one_durable_lifecycle(tmp_path, consumer, outcome):
         conversation, journal, store, model = conversation_fixture(tmp_path, outcome)
         adapter = MemoryAdapter()
         gateway = ChannelGateway(adapter=adapter,
-            config=ChannelConfig(platform='feishu', tenantId='tenant', allowedUsers=('user',)),
+            config=ChannelConfig(platform='wecom', tenantId='tenant', allowedUsers=('user',)),
             runtime_factory=lambda _identifier: (conversation, journal, None),
             state_directory=tmp_path / 'channel')
 
@@ -107,7 +107,7 @@ def test_consumers_preserve_one_durable_lifecycle(tmp_path, consumer, outcome):
             if consumer == 'cli':
                 await render_streamed_turn(conversation, 'Read note.txt', view)
             elif consumer == 'channel':
-                await gateway.handle_message(InboundMessage(platform='feishu', tenant_id='tenant',
+                await gateway.handle_message(InboundMessage(platform='wecom', tenant_id='tenant',
                     message_id='message-1', sender_id='user', chat_id='chat', chat_type='p2p', text='Read note.txt'))
             else:
                 async with aclosing(conversation.stream('Read note.txt')) as events:

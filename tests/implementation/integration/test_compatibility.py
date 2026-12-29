@@ -57,8 +57,7 @@ def test_unknown_legacy_config_fields_warn_without_disclosing_values(tmp_path,ki
         path=root/'.forge/settings.json';path.parent.mkdir();known='hooks'
         load=lambda:load_hook_settings(root,user_settings_path=tmp_path/'unused-user.json')
     elif kind=='channels':
-        from forge.channels.config import load_channel_settings, _FEISHU_ENV_FIELDS
-        for name in _FEISHU_ENV_FIELDS:monkeypatch.delenv(name,raising=False)
+        from forge.channels.config import load_channel_settings
         path=root/'.forge/channels.json';path.parent.mkdir();known='channels'
         load=lambda:load_channel_settings(root,user_path=tmp_path/'unused-user.json')
     else:

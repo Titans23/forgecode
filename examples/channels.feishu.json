@@ -1,9 +1,0 @@
-{
-  "channels": {
-    "feishu-main": {
-      "platform": "feishu",
-      "appIdEnv": "FEISHU_APP_ID",
-      "appSecretEnv": "FEISHU_APP_SECRET"
-    }
-  }
-}

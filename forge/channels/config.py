@@ -1,4 +1,4 @@
-'''Validated user/project configuration for official chat channels.'''
+'''Validated user/project configuration for chat channels.'''
 
 from __future__ import annotations
 from typing import TYPE_CHECKING
@@ -30,110 +30,14 @@ class ChannelConfigurationError(ValueError):
 
 _ENV_NAME = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 _CHANNEL_NAME = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
-_TRUE_VALUES = frozenset({'1', 'true', 'yes', 'on'})
-_FALSE_VALUES = frozenset({'0', 'false', 'no', 'off'})
-_FEISHU_ENV_FIELDS = {
-    'FEISHU_CHANNEL_NAME',
-    'FEISHU_ENABLED',
-    'FEISHU_TRANSPORT',
-    'FEISHU_TENANT_ID',
-    'FEISHU_ALLOWED_USERS',
-    'FEISHU_ALLOWED_CHATS',
-    'FEISHU_REQUIRE_MENTION',
-    'FEISHU_APPROVAL_TIMEOUT_SECONDS',
-    'FEISHU_APP_ID',
-    'FEISHU_APP_SECRET',
-}
-
-
-def _env_list(name: str, environ) -> list[str]:
-    return [
-        item.strip()
-        for item in re.split(r'[,\n]', environ[name])
-        if item.strip()
-    ]
-
-
-def _env_bool(name: str, environ) -> bool:
-    value = environ[name].strip().lower()
-    if value in _TRUE_VALUES:
-        return True
-    if value in _FALSE_VALUES:
-        return False
-    raise ChannelConfigurationError(
-        f'{name} must be one of: true, false, 1, 0, yes, no, on, off.'
-    )
-
-
-def _env_float(name: str, environ) -> float:
-    try:
-        return float(environ[name].strip())
-    except ValueError as error:
-        raise ChannelConfigurationError(f'{name} must be a number.') from error
-
-
-def _apply_feishu_environment(merged: dict[str, object], environ=None) -> None:
-    environ = os.environ if environ is None else environ
-    if not any(name in environ for name in _FEISHU_ENV_FIELDS):
-        return
-    channel_name = (
-        environ.get('FEISHU_CHANNEL_NAME', '').strip() or 'feishu-main'
-    )
-    if not _CHANNEL_NAME.fullmatch(channel_name):
-        raise ChannelConfigurationError(
-            f'FEISHU_CHANNEL_NAME is invalid: {channel_name!r}.'
-        )
-    if channel_name not in merged and not any(
-        name in environ
-        for name in ('FEISHU_ALLOWED_USERS', 'FEISHU_ALLOWED_CHATS')
-    ):
-        return
-    if channel_name not in merged:
-        feishu_names = [
-            name
-            for name, value in merged.items()
-            if isinstance(value, dict) and value.get('platform') == 'feishu'
-        ]
-        if 'FEISHU_CHANNEL_NAME' not in environ and len(feishu_names) == 1:
-            channel_name = feishu_names[0]
-    raw_current = merged.get(channel_name, {})
-    current = dict(raw_current) if isinstance(raw_current, dict) else {}
-    if current and current.get('platform') not in (None, 'feishu'):
-        raise ChannelConfigurationError(
-            f'Environment channel {channel_name!r} conflicts with its platform.'
-        )
-    current.update(
-        {
-            'platform': 'feishu',
-            'appIdEnv': 'FEISHU_APP_ID',
-            'appSecretEnv': 'FEISHU_APP_SECRET',
-        }
-    )
-    if 'FEISHU_ENABLED' in environ:
-        current['enabled'] = _env_bool('FEISHU_ENABLED', environ)
-    if 'FEISHU_TRANSPORT' in environ:
-        current['transport'] = environ['FEISHU_TRANSPORT'].strip()
-    if 'FEISHU_TENANT_ID' in environ:
-        current['tenantId'] = environ['FEISHU_TENANT_ID'].strip()
-    if 'FEISHU_ALLOWED_USERS' in environ:
-        current['allowedUsers'] = _env_list('FEISHU_ALLOWED_USERS', environ)
-    if 'FEISHU_ALLOWED_CHATS' in environ:
-        current['allowedChats'] = _env_list('FEISHU_ALLOWED_CHATS', environ)
-    if 'FEISHU_REQUIRE_MENTION' in environ:
-        current['requireMention'] = _env_bool('FEISHU_REQUIRE_MENTION', environ)
-    if 'FEISHU_APPROVAL_TIMEOUT_SECONDS' in environ:
-        current['approvalTimeoutSeconds'] = _env_float(
-            'FEISHU_APPROVAL_TIMEOUT_SECONDS', environ
-        )
-    merged[channel_name] = current
 
 
 class ChannelConfig(BaseModel):
-    '''One official bot/channel connection; secrets are environment-only.'''
+    '''One adapter connection; secrets are environment-only.'''
 
     model_config = ConfigDict(extra='forbid', frozen=True, populate_by_name=True)
 
-    platform: Literal['feishu', 'wecom', 'qq']
+    platform: Literal['wecom', 'qq']
     enabled: bool = True
     transport: Literal['websocket', 'webhook'] = 'websocket'
     app_id_env: str = Field(default='APP_ID', alias='appIdEnv')
@@ -233,7 +137,6 @@ def load_channel_settings(
                     f'{path}: invalid channel name {name!r}.'
                 )
             merged[str(name)] = value
-    _apply_feishu_environment(merged, environ)
     try:
         return ChannelSettings.model_validate({'channels': merged})
     except ValidationError as error:

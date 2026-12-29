@@ -160,7 +160,7 @@ def test_explicit_mcp_read_policy_is_low_risk(tmp_path: Path) -> None:
     adapter = MCPToolAdapter(
         tmp_path,
         manager=FakeManager(),
-        server_name='office',
+        server_name='external',
         remote_tool=types.Tool(
             name='document_read',
             inputSchema={'type': 'object'},
@@ -172,7 +172,7 @@ def test_explicit_mcp_read_policy_is_low_risk(tmp_path: Path) -> None:
 
     assert request.capability == 'mcp.read'
     assert request.risk == 'low'
-    assert request.targets == ('office/document_read', 'document_id:doc1')
+    assert request.targets == ('external/document_read', 'document_id:doc1')
 
 
 def test_mcp_result_conversion_preserves_source_and_bounds_output() -> None:
@@ -208,9 +208,9 @@ def test_mcp_result_conversion_preserves_unknown_write_semantics() -> None:
                 }
             },
         ),
-        server_name='office',
-        remote_name='feishu_message_send',
-        exposed_name='mcp__office__feishu_message_send',
+        server_name='external',
+        remote_name='message_send',
+        exposed_name='mcp__external__message_send',
     )
 
     assert result.success is False

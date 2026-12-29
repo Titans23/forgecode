@@ -6,12 +6,10 @@ import asyncio
 import json
 import os
 from pathlib import Path
-import threading
 from types import SimpleNamespace
 
 import pytest
 
-from forge.channels import feishu as feishu_module
 from forge.channels.base import ChannelAdapter
 from forge.channels.config import ChannelConfig, load_channel_settings
 from forge.channels.gateway import (
@@ -33,7 +31,6 @@ from forge.runtime.state import (
     TurnResult,
 )
 from forge.tools.base import ToolResult
-from forge.channels.feishu import FeishuChannelAdapter
 
 
 class FakeAdapter(ChannelAdapter):
@@ -100,7 +97,7 @@ class FakeRuntime:
 
 def message(*, message_id: str = 'm1', mentioned: bool = True) -> InboundMessage:
     return InboundMessage(
-        platform='feishu',
+        platform='wecom',
         tenant_id='tenant',
         message_id=message_id,
         sender_id='user-1',
@@ -113,7 +110,7 @@ def message(*, message_id: str = 'm1', mentioned: bool = True) -> InboundMessage
 
 def test_topics_are_isolated_in_private_and_group_chats() -> None:
     private_root = InboundMessage(
-        platform='feishu',
+        platform='wecom',
         tenant_id='tenant',
         message_id='m1',
         sender_id='user-1',
@@ -122,7 +119,7 @@ def test_topics_are_isolated_in_private_and_group_chats() -> None:
         text='root',
     )
     private_topic = InboundMessage(
-        platform='feishu',
+        platform='wecom',
         tenant_id='tenant',
         message_id='m2',
         sender_id='user-1',
@@ -132,7 +129,7 @@ def test_topics_are_isolated_in_private_and_group_chats() -> None:
         text='topic',
     )
     private_topic_reply = InboundMessage(
-        platform='feishu',
+        platform='wecom',
         tenant_id='tenant',
         message_id='m3',
         sender_id='user-1',
@@ -142,7 +139,7 @@ def test_topics_are_isolated_in_private_and_group_chats() -> None:
         text='follow-up',
     )
     private_other_topic = InboundMessage(
-        platform='feishu',
+        platform='wecom',
         tenant_id='tenant',
         message_id='m4',
         sender_id='user-1',
@@ -152,7 +149,7 @@ def test_topics_are_isolated_in_private_and_group_chats() -> None:
         text='other topic',
     )
     group_topic = InboundMessage(
-        platform='feishu',
+        platform='wecom',
         tenant_id='tenant',
         message_id='m5',
         sender_id='user-1',
@@ -184,10 +181,10 @@ def test_channel_configuration_merges_and_uses_environment_names(
             {
                 'channels': {
                     'main': {
-                        'platform': 'feishu',
+                        'platform': 'wecom',
                         'tenantId': 'tenant',
-                        'appIdEnv': 'FEISHU_ID',
-                        'appSecretEnv': 'FEISHU_SECRET',
+                        'appIdEnv': 'TEST_CHANNEL_ID',
+                        'appSecretEnv': 'TEST_CHANNEL_SECRET',
                         'allowedUsers': ['user-1'],
                     }
                 }
@@ -195,28 +192,28 @@ def test_channel_configuration_merges_and_uses_environment_names(
         ),
         encoding='utf-8',
     )
-    monkeypatch.setenv('FEISHU_ID', 'id')
-    monkeypatch.setenv('FEISHU_SECRET', 'secret')
+    monkeypatch.setenv('TEST_CHANNEL_ID', 'id')
+    monkeypatch.setenv('TEST_CHANNEL_SECRET', 'secret')
 
     config = load_channel_settings(tmp_path, user_path=user).channels['main']
 
-    assert config.platform == 'feishu'
+    assert config.platform == 'wecom'
     assert config.credential_status() == (True, ())
 
 
 def test_channel_credentials_load_from_project_dotenv(tmp_path: Path) -> None:
     dotenv_path = tmp_path / '.env'
     dotenv_path.write_text(
-        'FEISHU_DOTENV_ID=dotenv-app\n'
-        'FEISHU_DOTENV_SECRET=dotenv-secret\n',
+        'TEST_CHANNEL_DOTENV_ID=dotenv-app\n'
+        'TEST_CHANNEL_DOTENV_SECRET=dotenv-secret\n',
         encoding='utf-8',
     )
     previous = {
         name: os.environ.get(name)
-        for name in ('FEISHU_DOTENV_ID', 'FEISHU_DOTENV_SECRET')
+        for name in ('TEST_CHANNEL_DOTENV_ID', 'TEST_CHANNEL_DOTENV_SECRET')
     }
-    os.environ.pop('FEISHU_DOTENV_ID', None)
-    os.environ.pop('FEISHU_DOTENV_SECRET', None)
+    os.environ.pop('TEST_CHANNEL_DOTENV_ID', None)
+    os.environ.pop('TEST_CHANNEL_DOTENV_SECRET', None)
     try:
         config_path = tmp_path / '.forge'
         config_path.mkdir()
@@ -225,9 +222,9 @@ def test_channel_credentials_load_from_project_dotenv(tmp_path: Path) -> None:
                 {
                     'channels': {
                         'dotenv': {
-                            'platform': 'feishu',
-                            'appIdEnv': 'FEISHU_DOTENV_ID',
-                            'appSecretEnv': 'FEISHU_DOTENV_SECRET',
+                            'platform': 'wecom',
+                            'appIdEnv': 'TEST_CHANNEL_DOTENV_ID',
+                            'appSecretEnv': 'TEST_CHANNEL_DOTENV_SECRET',
                             'allowedUsers': ['user-1'],
                         }
                     }
@@ -247,53 +244,9 @@ def test_channel_credentials_load_from_project_dotenv(tmp_path: Path) -> None:
                 os.environ[name] = value
 
 
-def test_feishu_channel_can_be_configured_entirely_from_project_dotenv(
-    tmp_path: Path,
-) -> None:
-    dotenv_path = tmp_path / '.env'
-    dotenv_path.write_text(
-        'FEISHU_APP_ID=dotenv-app\n'
-        'FEISHU_APP_SECRET=dotenv-secret\n'
-        'FEISHU_TENANT_ID=tenant-from-dotenv\n'
-        'FEISHU_ALLOWED_USERS=user-1,user-2\n'
-        'FEISHU_ALLOWED_CHATS=chat-1\n'
-        'FEISHU_REQUIRE_MENTION=false\n'
-        'FEISHU_APPROVAL_TIMEOUT_SECONDS=300\n',
-        encoding='utf-8',
-    )
-    names = (
-        'FEISHU_APP_ID',
-        'FEISHU_APP_SECRET',
-        'FEISHU_TENANT_ID',
-        'FEISHU_ALLOWED_USERS',
-        'FEISHU_ALLOWED_CHATS',
-        'FEISHU_REQUIRE_MENTION',
-        'FEISHU_APPROVAL_TIMEOUT_SECONDS',
-    )
-    previous = {name: os.environ.get(name) for name in names}
-    for name in names:
-        os.environ.pop(name, None)
-    try:
-        config = load_channel_settings(tmp_path).channels['feishu-main']
-
-        assert config.platform == 'feishu'
-        assert config.tenant_id == 'tenant-from-dotenv'
-        assert config.allowed_users == ('user-1', 'user-2')
-        assert config.allowed_chats == ('chat-1',)
-        assert config.require_mention is False
-        assert config.approval_timeout_seconds == 300
-        assert config.credential_status() == (True, ())
-    finally:
-        for name, value in previous.items():
-            if value is None:
-                os.environ.pop(name, None)
-            else:
-                os.environ[name] = value
-
-
 def test_allowlist_and_group_mention_are_enforced() -> None:
     config = ChannelConfig(
-        platform='feishu',
+        platform='wecom',
         tenantId='tenant',
         allowedUsers=('user-1',),
         allowedChats=('chat-1',),
@@ -305,7 +258,7 @@ def test_allowlist_and_group_mention_are_enforced() -> None:
 
 def test_enabled_channel_rejects_an_empty_allowlist() -> None:
     with pytest.raises(ValueError, match='allowedUsers or allowedChats'):
-        ChannelConfig(platform='feishu', tenantId='tenant')
+        ChannelConfig(platform='wecom', tenantId='tenant')
 
 
 def test_gateway_deduplicates_and_reuses_one_runtime(tmp_path: Path) -> None:
@@ -323,7 +276,7 @@ def test_gateway_deduplicates_and_reuses_one_runtime(tmp_path: Path) -> None:
         gateway = ChannelGateway(
             adapter=adapter,
             config=ChannelConfig(
-                platform='feishu',
+                platform='wecom',
                 tenantId='tenant',
                 allowedUsers=('user-1',),
             ),
@@ -338,7 +291,7 @@ def test_gateway_deduplicates_and_reuses_one_runtime(tmp_path: Path) -> None:
         assert calls == 1
         assert runtime.prompts == ['hello', 'hello']
         assert [item.text for item in adapter.sent] == ['done', 'done']
-        assert any(line.startswith('[Feishu] received') for line in progress)
+        assert any(line.startswith('[Channel] received') for line in progress)
         assert any(line.startswith('[Session] created') for line in progress)
         assert '[Model] call started iteration=1' in progress
         logs = '\n'.join(progress)
@@ -368,7 +321,7 @@ def test_gateway_deduplication_survives_restart(tmp_path: Path) -> None:
             return runtime, SimpleNamespace(session_id='session-1'), None
 
         config = ChannelConfig(
-            platform='feishu',
+            platform='wecom',
             tenantId='tenant',
             allowedUsers=('user-1',),
         )
@@ -460,240 +413,5 @@ def test_approval_times_out_without_execution() -> None:
 
         assert response.choice == 'deny'
         assert response.reason == 'Chat approval timed out.'
-
-    asyncio.run(run())
-
-
-def test_feishu_adapter_normalizes_message_and_card_action() -> None:
-    adapter = FeishuChannelAdapter(
-        ChannelConfig(
-            platform='feishu',
-            tenantId='tenant',
-            allowedUsers=('u1',),
-        ),
-        channel=object(),
-    )
-    normalized = adapter._normalize_message(
-        SimpleNamespace(
-            message_id='m1',
-            sender_id='u1',
-            chat_id='c1',
-            chat_type='group',
-            content_text='hello',
-            body_text='hello',
-            conversation=SimpleNamespace(thread_id='thread-1'),
-            mentioned_bot=True,
-            resources=(),
-            raw={},
-        )
-    )
-    action = adapter._normalize_approval(
-        SimpleNamespace(
-            operator_id='u1',
-            raw={
-                'action': {
-                    'value': {
-                        'forge_approval_id': 'approval',
-                        'forge_arguments_hash': 'hash',
-                        'forge_decision': 'approve',
-                    }
-                }
-            },
-        )
-    )
-
-    assert normalized.text == 'hello'
-    assert normalized.mentioned_bot
-    assert normalized.thread_id == 'thread-1'
-    assert action == ApprovalAction('approval', 'u1', 'approve', 'hash')
-
-
-def test_feishu_adapter_uses_root_message_as_topic_context() -> None:
-    adapter = FeishuChannelAdapter(
-        ChannelConfig(
-            platform='feishu',
-            tenantId='tenant',
-            allowedUsers=('u1',),
-        ),
-        channel=object(),
-    )
-
-    def normalize(message_id: str, raw: dict[str, object]) -> InboundMessage:
-        return adapter._normalize_message(
-            SimpleNamespace(
-                message_id=message_id,
-                sender_id='u1',
-                chat_id='c1',
-                chat_type='p2p',
-                content_text='hello',
-                body_text='hello',
-                conversation=SimpleNamespace(thread_id=None),
-                mentioned_bot=False,
-                resources=(),
-                raw=raw,
-            )
-        )
-
-    root = normalize('root-message', {})
-    reply = normalize('reply-message', {'root_id': 'root-message'})
-    other_root = normalize('other-root', {})
-
-    assert root.thread_id == 'root-message'
-    assert reply.thread_id == root.thread_id
-    assert other_root.thread_id == 'other-root'
-    assert root.session_key == reply.session_key
-    assert root.session_key != other_root.session_key
-
-
-def test_feishu_sdk_isolates_its_loop_from_running_gateway_loop(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv('APP_ID', 'test-app')
-    monkeypatch.setenv('APP_SECRET', 'test-secret')
-
-    async def run() -> None:
-        from lark_channel.ws import client as ws_client
-
-        original_loop = ws_client.loop
-        ws_client.loop = asyncio.get_running_loop()
-        replacement_loop = None
-        try:
-            adapter = FeishuChannelAdapter(
-                ChannelConfig(
-                    platform='feishu',
-                    tenantId='tenant',
-                    allowedUsers=('u1',),
-                )
-            )
-            adapter._build_channel()
-            replacement_loop = ws_client.loop
-
-            assert replacement_loop is not asyncio.get_running_loop()
-            assert replacement_loop is not original_loop
-        finally:
-            ws_client.loop = original_loop
-            if (
-                replacement_loop is not None
-                and replacement_loop is not original_loop
-                and not replacement_loop.is_closed()
-            ):
-                replacement_loop.close()
-
-    asyncio.run(run())
-
-
-def test_feishu_sdk_receives_the_same_allowlist_policy(monkeypatch) -> None:
-    monkeypatch.setenv('APP_ID', 'test-app')
-    monkeypatch.setenv('APP_SECRET', 'test-secret')
-    adapter = FeishuChannelAdapter(
-        ChannelConfig(
-            platform='feishu',
-            tenantId='tenant',
-            allowedUsers=('u1',),
-            allowedChats=('c1',),
-            requireMention=True,
-        )
-    )
-
-    channel = adapter._build_channel()
-    policy = channel._config.policy
-
-    assert policy.dm_policy == 'allowlist'
-    assert policy.group_policy == 'allowlist'
-    assert policy.allow_from == ['u1']
-    assert policy.group_allowlist == ['c1']
-    assert channel._config.security.is_strict
-    assert channel._config.security.strict_content_text
-    assert channel._config.log_level.name == 'WARNING'
-
-
-def test_feishu_adapter_daemon_lifecycle_stops_cleanly() -> None:
-    class FakeChannel:
-        def __init__(self) -> None:
-            self.started = threading.Event()
-            self.release = threading.Event()
-            self.stopped = False
-            self.handlers: dict[str, object] = {}
-
-        def on(self, name: str, handler) -> None:
-            self.handlers[name] = handler
-
-        def start(self) -> None:
-            self.started.set()
-            self.release.wait(timeout=1)
-            raise RuntimeError('event loop stopped during intentional shutdown')
-
-        def stop(self, *, join_timeout: float) -> None:
-            assert join_timeout == 0.5
-            assert threading.current_thread().daemon
-            assert threading.current_thread().name == 'forge-feishu-stop'
-            self.stopped = True
-            self.release.set()
-
-    async def run() -> None:
-        channel = FakeChannel()
-        adapter = FeishuChannelAdapter(
-            ChannelConfig(
-                platform='feishu',
-                tenantId='tenant',
-                allowedUsers=('u1',),
-            ),
-            channel=channel,
-        )
-
-        task = asyncio.create_task(
-            adapter.start(lambda _value: None, lambda _value: None)
-        )
-        assert await asyncio.to_thread(channel.started.wait, 1)
-
-        await adapter.stop()
-        await asyncio.wait_for(task, timeout=1)
-        assert channel.stopped
-        assert adapter._worker is None
-
-    asyncio.run(run())
-
-
-def test_feishu_adapter_stop_is_bounded_when_sdk_stop_hangs(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    class FakeChannel:
-        def __init__(self) -> None:
-            self.started = threading.Event()
-            self.stop_started = threading.Event()
-            self.release = threading.Event()
-
-        def on(self, _name: str, _handler) -> None:
-            return None
-
-        def start(self) -> None:
-            self.started.set()
-            self.release.wait(timeout=1)
-
-        def stop(self, *, join_timeout: float) -> None:
-            assert join_timeout == 0.5
-            self.stop_started.set()
-            self.release.wait(timeout=1)
-
-    async def run() -> None:
-        monkeypatch.setattr(feishu_module, '_SDK_STOP_TIMEOUT_SECONDS', 0.05)
-        channel = FakeChannel()
-        adapter = FeishuChannelAdapter(
-            ChannelConfig(
-                platform='feishu',
-                tenantId='tenant',
-                allowedUsers=('u1',),
-            ),
-            channel=channel,
-        )
-        task = asyncio.create_task(
-            adapter.start(lambda _value: None, lambda _value: None)
-        )
-        assert await asyncio.to_thread(channel.started.wait, 1)
-
-        await asyncio.wait_for(adapter.stop(), timeout=0.5)
-        assert channel.stop_started.is_set()
-        channel.release.set()
-        await asyncio.wait_for(task, timeout=1)
 
     asyncio.run(run())

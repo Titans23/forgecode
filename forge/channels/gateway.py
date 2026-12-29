@@ -236,7 +236,7 @@ class ChannelGateway:
         self._runtimes: dict[str, Any] = {}
 
     async def run(self) -> None:
-        self._report('[Feishu] waiting for messages')
+        self._report('[Channel] waiting for messages')
         await self.adapter.start(self.handle_message, self.approvals.resolve)
 
     async def close(self) -> None:
@@ -268,18 +268,18 @@ class ChannelGateway:
     async def handle_message(self, message: InboundMessage) -> None:
         if not self.config.accepts(message):
             self._report(
-                f'[Feishu] ignored unauthorized message={message.message_id or "missing"}'
+                f'[Channel] ignored unauthorized message={message.message_id or "missing"}'
             )
             return
         if not message.message_id:
-            self._report('[Feishu] ignored message without message_id')
+            self._report('[Channel] ignored message without message_id')
             return
         if not self.deduplicator.reserve(message):
-            self._report(f'[Feishu] ignored duplicate message={message.message_id}')
+            self._report(f'[Channel] ignored duplicate message={message.message_id}')
             return
         topic = message.thread_id or 'main'
         self._report(
-            f'[Feishu] received message={message.message_id} '
+            f'[Channel] received message={message.message_id} '
             f'chat={message.chat_id} topic={topic} sender={message.sender_id} '
             f'text={_log_preview(message.text, limit=300)}'
         )
@@ -379,7 +379,7 @@ class ChannelGateway:
                     )
                 )
                 self._report(
-                    f'[Feishu] reply sent message={message.message_id} '
+                    f'[Channel] reply sent message={message.message_id} '
                     f'topic={topic} characters={len(text)} '
                     f'text={_log_preview(text, limit=300)}'
                 )

@@ -6,7 +6,6 @@ from datetime import datetime
 import os
 from pathlib import Path
 import re
-import secrets
 import signal
 import sys
 import threading
@@ -14,7 +13,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Callable
 
 import typer
 from click import Choice
-from dotenv import dotenv_values, load_dotenv, set_key
+from dotenv import dotenv_values
 
 from forge import __version__
 from forge import config as model_config
@@ -55,7 +54,6 @@ from forge.terminal import (
 from forge.tools.base import is_repository_path_protected
 
 if TYPE_CHECKING:
-    from forge.channels import ChannelConfig, InboundMessage
     from forge.channels.gateway import ChannelGateway
 
 
@@ -64,9 +62,6 @@ def __getattr__(name):
     if name in {'ChannelConfig', 'ChannelConfigurationError', 'InboundMessage', 'load_channel_settings'}:
         from forge import channels
         return getattr(channels, name)
-    if name in {'FeishuChannelAdapter', 'FeishuChannelUnavailable'}:
-        from forge.channels import feishu
-        return getattr(feishu, name)
     if name == 'ChannelGateway':
         from forge.channels.gateway import ChannelGateway
         return ChannelGateway
@@ -83,12 +78,6 @@ app = typer.Typer(
     invoke_without_command=True,
     no_args_is_help=False,
 )
-feishu_app = typer.Typer(
-    name='feishu',
-    help='Feishu setup and pairing commands.',
-    add_completion=False,
-)
-app.add_typer(feishu_app, name='feishu')
 config_app = typer.Typer(help='Check or configure the model connection.', invoke_without_command=True,
                          no_args_is_help=False, add_completion=False)
 app.add_typer(config_app, name='config')
@@ -1185,151 +1174,6 @@ def set_model_config(
 
 
 
-async def _pair_feishu_user(
-    config: 'ChannelConfig',
-    *,
-    pairing_code: str,
-    timeout_seconds: float,
-) -> str:
-    adapter = sys.modules[__name__].FeishuChannelAdapter(config, pairing_mode=True)
-    pairing_loop = asyncio.get_running_loop()
-    paired: asyncio.Future[str] = pairing_loop.create_future()
-
-    async def on_message(message: 'InboundMessage') -> None:
-        expected = f'绑定 {pairing_code}'
-        code_matches = message.text.strip() == expected
-        typer.echo(
-            'Pairing event received: '
-            f'chat_type={message.chat_type}, '
-            f'sender_id={"present" if message.sender_id else "missing"}, '
-            f'code_match={"yes" if code_matches else "no"}'
-        )
-        if (
-            message.chat_type == 'p2p'
-            and message.sender_id
-            and code_matches
-        ):
-            def complete_pairing() -> None:
-                if not paired.done():
-                    paired.set_result(message.sender_id)
-
-            pairing_loop.call_soon_threadsafe(complete_pairing)
-
-    async def on_approval(_value: Any) -> None:
-        return None
-
-    async def connect() -> None:
-        try:
-            await adapter.start(on_message, on_approval)
-        except Exception as error:
-            if not paired.done():
-                paired.set_exception(error)
-
-    connection_task = asyncio.create_task(connect())
-    try:
-        return await asyncio.wait_for(paired, timeout_seconds)
-    finally:
-        await adapter.stop()
-        if not connection_task.done():
-            with suppress(Exception):
-                await asyncio.wait_for(connection_task, 5)
-
-
-@feishu_app.command('setup')
-def setup_feishu(
-    timeout_seconds: Annotated[
-        float,
-        typer.Option('--timeout', help='Pairing timeout in seconds.'),
-    ] = 300,
-) -> None:
-    '''Pair the first private-chat user and save their open_id to .env.'''
-    root = Path.cwd()
-    load_dotenv(dotenv_path=root / '.env', override=False)
-    if os.environ.get('FEISHU_ALLOWED_USERS', '').strip():
-        typer.echo(
-            'Feishu is already paired. Edit FEISHU_ALLOWED_USERS in .env '
-            'to change the allowed user.'
-        )
-        return
-    if not os.environ.get('FEISHU_APP_ID', '').strip() or not os.environ.get(
-        'FEISHU_APP_SECRET', ''
-    ).strip():
-        typer.echo(
-            'Missing FEISHU_APP_ID or FEISHU_APP_SECRET in the project .env.',
-            err=True,
-        )
-        raise typer.Exit(code=1)
-
-    from forge.channels import ChannelConfig
-    config = ChannelConfig(
-        platform='feishu',
-        enabled=False,
-        transport='websocket',
-        appIdEnv='FEISHU_APP_ID',
-        appSecretEnv='FEISHU_APP_SECRET',
-        tenantId=os.environ.get('FEISHU_TENANT_ID', 'company-main').strip()
-        or 'company-main',
-        requireMention=False,
-    )
-    pairing_code = secrets.token_hex(3)
-    typer.echo(
-        'Pairing Feishu: send this exact private message to the bot within '
-        f'{timeout_seconds:g} seconds:'
-    )
-    typer.echo(f'  绑定 {pairing_code}')
-    try:
-        sender_id = asyncio.run(
-            _pair_feishu_user(
-                config,
-                pairing_code=pairing_code,
-                timeout_seconds=timeout_seconds,
-            )
-        )
-    except TimeoutError:
-        typer.echo('Pairing timed out. Run forge feishu setup again.', err=True)
-        raise typer.Exit(code=1) from None
-    except (RuntimeError, ValueError) as error:
-        typer.echo(f'Feishu pairing failed: {error}', err=True)
-        raise typer.Exit(code=1) from error
-
-    env_path = root / '.env'
-    set_key(str(env_path), 'FEISHU_ALLOWED_USERS', sender_id, quote_mode='never')
-    typer.echo(f'Paired Feishu user: {sender_id}')
-    typer.echo('Saved FEISHU_ALLOWED_USERS to .env. Start the gateway with:')
-    typer.echo('  uv run forge gateway --channel feishu-main')
-
-
-@app.command('integrations')
-def show_integrations() -> None:
-    '''Show channel readiness without displaying credentials.'''
-    from forge.channels import ChannelConfigurationError, load_channel_settings
-    try:
-        settings = load_channel_settings(Path.cwd())
-    except ChannelConfigurationError as error:
-        print_configuration_error(error)
-        raise typer.Exit(code=1) from error
-    if not settings.channels:
-        typer.echo('No office channels configured.')
-        typer.echo('Create .forge/channels.json from examples/channels.feishu.json.')
-        return
-    try:
-        import lark_channel  # noqa: F401
-        feishu_sdk = True
-    except ImportError:
-        feishu_sdk = False
-    for name, config in settings.channels.items():
-        ready, missing = config.credential_status()
-        state = 'ready' if config.enabled and ready else 'disabled' if not config.enabled else 'missing credentials'
-        if config.platform == 'feishu' and not feishu_sdk:
-            state = 'missing lark-channel-sdk'
-        typer.echo(
-            f'{name}: {state} · {config.platform} · {config.transport} · '
-            f'{len(config.allowed_users)} user(s) · {len(config.allowed_chats)} chat(s)'
-        )
-        if missing:
-            typer.echo('  missing environment: ' + ', '.join(missing))
-
-
 def _start_windows_ctrl_c_reader(
     on_ctrl_c: Callable[[], None],
 ) -> Callable[[], None] | None:
@@ -1398,14 +1242,6 @@ def _exit_gateway_process() -> None:
 def _force_exit_if_stuck(process_stopped: threading.Event) -> None:
     if not process_stopped.wait(_GATEWAY_FORCE_EXIT_SECONDS):
         _exit_gateway_process()
-
-
-def _exit_gateway_process_cleanly() -> None:
-    try:
-        os.write(1, b'Gateway stopped.\n')
-    except OSError:
-        pass
-    os._exit(0)
 
 
 async def serve_channel_gateway(
@@ -1477,86 +1313,6 @@ async def serve_channel_gateway(
             for watched, previous in previous_handlers:
                 signal.signal(watched, previous)
     return stop_signal_received
-
-
-@app.command('gateway')
-def run_gateway(
-    channel: Annotated[
-        str | None,
-        typer.Option('--channel', '-C', help='Configured channel name.'),
-    ] = None,
-) -> None:
-    '''Run one official chat channel gateway until interrupted.'''
-    from forge.channels import ChannelConfigurationError, load_channel_settings
-    from forge.channels.gateway import ChannelGateway
-    root = Path.cwd()
-    try:
-        settings = load_channel_settings(root)
-        enabled = {
-            name: value
-            for name, value in settings.channels.items()
-            if value.enabled
-        }
-        if channel is None:
-            if len(enabled) != 1:
-                raise ChannelConfigurationError(
-                    'Specify --channel when zero or multiple channels are enabled.'
-                )
-            channel, config = next(iter(enabled.items()))
-        else:
-            config = enabled.get(channel)
-            if config is None:
-                raise ChannelConfigurationError(
-                    f'Enabled channel not found: {channel}'
-                )
-        if config.platform != 'feishu':
-            raise ChannelConfigurationError(
-                f'{config.platform} gateway is reserved for a later adapter.'
-            )
-        if config.transport != 'websocket':
-            raise ChannelConfigurationError(
-                'The Feishu gateway currently requires transport=websocket.'
-            )
-        ready, missing = config.credential_status()
-        if not ready:
-            raise ChannelConfigurationError(
-                'Missing channel credential environment: ' + ', '.join(missing)
-            )
-        store = SessionStore(root)
-        state_directory = store.directory.parent / 'channels' / channel
-        adapter = sys.modules[__name__].FeishuChannelAdapter(config)
-
-        def runtime_factory(identifier: str | None):
-            return create_session_runtime(
-                root,
-                resume_identifier=identifier,
-            ) if identifier else create_session_runtime(root)
-
-        gateway = ChannelGateway(
-            adapter=adapter,
-            config=config,
-            runtime_factory=runtime_factory,
-            state_directory=state_directory,
-            progress=typer.echo,
-        )
-
-        typer.echo(f'Starting ForgeCode gateway: {channel} ({config.platform})')
-        process_stopped = threading.Event()
-        interrupted = False
-        try:
-            interrupted = asyncio.run(
-                serve_channel_gateway(gateway, process_stopped)
-            )
-        finally:
-            process_stopped.set()
-        if interrupted:
-            _exit_gateway_process_cleanly()
-        typer.echo('Gateway stopped.')
-    except (ChannelConfigurationError, ConfigurationError) as error:
-        print_configuration_error(error)
-        raise typer.Exit(code=1) from error
-    except KeyboardInterrupt:
-        typer.echo('Gateway stopped.')
 
 
 from forge.compatibility_cli import register as register_compatibility_commands

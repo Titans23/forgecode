@@ -1,4 +1,4 @@
-'''Official office-chat gateway extension points.'''
+'''Generic chat gateway extension points.'''
 
 from forge.channels.base import ChannelAdapter
 from forge.channels.config import (

@@ -55,7 +55,7 @@ _FAST['forge/cli.py'] = tuple(dict.fromkeys(t.split('::')[0] for t in _ROUTES['f
 _DOCS = {'README.md', 'docs/README.md', 'docs/install/terminal-quickstart.md',
          'docs/implementation/architecture.md', 'benchmark/README.md',
          'docs/architecture-guide.html', 'docs/why-forgecode.html'}
-_TEST_AREAS = {'tests/tools', 'tests/skills', 'tests/context', 'tests/tasks', 'tests/office'}
+_TEST_AREAS = {'tests/tools', 'tests/skills', 'tests/context', 'tests/tasks'}
 _FOCUSED_TESTS = {'tests/test_cli.py', 'tests/test_plugins.py', 'tests/test_stream_consumers.py',
                   'tests/test_customization.py', 'tests/test_terminal.py',
                   'tests/runtime/test_turn_contract.py', 'tests/sessions/test_lifecycle.py',

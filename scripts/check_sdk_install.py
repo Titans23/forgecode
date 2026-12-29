@@ -153,8 +153,8 @@ asyncio.run(main())
     run([uv, 'pip', 'install', *offline, '--python', first, core, str(wheel) + '[cli,validation]'])
     run([uv, 'pip', 'check', '--python', first])
     run([first, '-IB', '-c', """import sys, forge.cli
-assert not {'forge.engine', 'forge.application', 'forge.channels', 'forge.office',
-            'forge.mcp', 'mcp', 'lark_channel', 'harbor'} & sys.modules.keys()"""], environment=environment)
+assert not {'forge.engine', 'forge.application', 'forge.channels',
+            'forge.mcp', 'mcp', 'harbor'} & sys.modules.keys()"""], environment=environment)
     catalog = json.loads(run([executable('first', 'forge'), 'eval', 'list', '--json'], environment=environment))
     assert catalog == json.loads(run([first, '-IB', '-m', 'benchmark', 'list', '--json'], environment=environment))
     plugin = output / 'plugin'

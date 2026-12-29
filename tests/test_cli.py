@@ -2,7 +2,6 @@
 
 import asyncio
 from collections.abc import AsyncIterator, Iterator
-import os
 from pathlib import Path
 from types import SimpleNamespace
 import threading
@@ -57,28 +56,13 @@ def avoid_real_runtime_files(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> Iterator[None]:
-    feishu_names = (
-        'FEISHU_APP_ID',
-        'FEISHU_APP_SECRET',
-        'FEISHU_CHANNEL_NAME',
-        'FEISHU_ENABLED',
-        'FEISHU_TRANSPORT',
-        'FEISHU_TENANT_ID',
-        'FEISHU_ALLOWED_USERS',
-        'FEISHU_ALLOWED_CHATS',
-        'FEISHU_REQUIRE_MENTION',
-        'FEISHU_APPROVAL_TIMEOUT_SECONDS',
-    )
-    for name in feishu_names:
-        monkeypatch.delenv(name, raising=False)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv('ANTHROPIC_API_KEY', 'test-key')
     monkeypatch.setenv('MODEL_ID', 'test-model')
     monkeypatch.setenv('FORGE_DATA_DIR', str(tmp_path / 'forge-data'))
     import forge.api
     async def offline_cli_runtime(options, *, runtime_factory, **resume):
-        # These terminal rendering tests inject FakeConversation. Native
-        # admission has its separate real-process acceptance suite.
+        # These terminal rendering tests inject FakeConversation.
         return (*runtime_factory(options.root, **resume), None)
     monkeypatch.setattr(forge.api, 'open_runtime', offline_cli_runtime)
     monkeypatch.setattr(
@@ -87,8 +71,6 @@ def avoid_real_runtime_files(
         lambda _root: FakeTrajectoryRecorder(),
     )
     yield
-    for name in feishu_names:
-        os.environ.pop(name, None)
 
 
 class FakeConversation:
@@ -937,69 +919,14 @@ def test_config_command_explains_missing_api_key(
     assert 'ANTHROPIC_API_KEY is not set.' in result.output
 
 
-def test_feishu_pairing_resolves_future_from_sdk_thread(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    class FakeAdapter:
-        def __init__(self, _config, *, pairing_mode: bool) -> None:
-            assert pairing_mode
-            self.stopped = asyncio.Event()
-
-        async def start(self, on_message, _on_approval) -> None:
-            message = SimpleNamespace(
-                chat_type='p2p',
-                sender_id='ou_threaded_user',
-                text='绑定 abc123',
-            )
-            await asyncio.to_thread(
-                lambda: asyncio.run(on_message(message))
-            )
-            await self.stopped.wait()
-
-        async def stop(self) -> None:
-            self.stopped.set()
-
-    monkeypatch.setattr(cli_module, 'FeishuChannelAdapter', FakeAdapter)
-
-    async def run() -> str:
-        return await cli_module._pair_feishu_user(
-            object(),  # type: ignore[arg-type]
-            pairing_code='abc123',
-            timeout_seconds=1,
-        )
-
-    assert asyncio.run(run()) == 'ou_threaded_user'
-
-
-def test_feishu_setup_saves_paired_user(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv('FEISHU_APP_ID', 'test-app')
-    monkeypatch.setenv('FEISHU_APP_SECRET', 'test-secret')
-    monkeypatch.delenv('FEISHU_ALLOWED_USERS', raising=False)
-
-    async def pair(
-        _config,
-        *,
-        pairing_code: str,
-        timeout_seconds: float,
-    ) -> str:
-        assert len(pairing_code) == 6
-        assert timeout_seconds == 300
-        return 'ou_paired_user'
-
-    monkeypatch.setattr(cli_module, '_pair_feishu_user', pair)
-
-    result = runner.invoke(app, ['feishu', 'setup'])
-
+def test_cli_exposes_only_supported_integrations():
+    result = runner.invoke(app, ['--help'])
     assert result.exit_code == 0
-    assert 'Paired Feishu user: ou_paired_user' in result.output
-    assert 'FEISHU_ALLOWED_USERS=ou_paired_user' in (
-        tmp_path / '.env'
-    ).read_text(encoding='utf-8')
-
+    from typer.main import get_command
+    registered = get_command(app).commands
+    for command in ('feishu', 'gateway', 'integrations'):
+        assert command not in registered
+        assert runner.invoke(app, [command, '--help']).exit_code != 0
 
 
 def test_config_command_explains_missing_model_id(

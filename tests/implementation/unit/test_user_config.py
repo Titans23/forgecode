@@ -63,7 +63,7 @@ def test_setup_imports_only_model_settings_and_preserves_source_and_user_notes(u
     source.write_text('ANTHROPIC_API_KEY=imported-key\nMODEL_ID=imported-model\n'
                       'ANTHROPIC_BASE_URL=https://gateway.example/anthropic\n'
                       'MODEL_MAX_TOKENS=4096\nMODEL_CONTEXT_WINDOW=64000\n'
-                      'FEISHU_APP_SECRET=not-a-model-setting\n', encoding='utf-8')
+                      'UNRELATED_APP_SECRET=not-a-model-setting\n', encoding='utf-8')
     original_source = source.read_bytes()
     settings.initialize_user_config()
     user_file.write_text('# Preserve this comment\nCUSTOM_SETTING=keep\n', encoding='utf-8')
@@ -73,7 +73,7 @@ def test_setup_imports_only_model_settings_and_preserves_source_and_user_notes(u
     assert source.read_bytes() == original_source
     text = user_file.read_text(encoding='utf-8')
     assert '# Preserve this comment' in text and 'CUSTOM_SETTING=keep' in text
-    assert 'FEISHU_APP_SECRET' not in text
+    assert 'UNRELATED_APP_SECRET' not in text
     config = settings.ForgeConfig.from_env()
     assert (config.model_id, config.api_key, config.max_tokens, config.context_window) == (
         'imported-model', 'imported-key', 4096, 64000)

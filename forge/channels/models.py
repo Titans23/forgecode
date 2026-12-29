@@ -36,7 +36,7 @@ class InboundMessage:
     @property
     def session_key(self) -> str:
         '''Stable, non-secret key for per-chat Conversation isolation.'''
-        # A Feishu topic is a separate conversation in both private and group chats.
+        # A topic is a separate conversation in both private and group chats.
         thread_scope = self.thread_id
         raw = '\x1f'.join(
             (

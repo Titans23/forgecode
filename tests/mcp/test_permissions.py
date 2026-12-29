@@ -78,7 +78,7 @@ def test_supervised_mode_allows_explicit_mcp_reads_without_approval(
     decision = asyncio.run(
         permissions.authorize(
             PermissionRequest(
-                tool_name='mcp__office__read',
+                tool_name='mcp__external__read',
                 capability='mcp.read',
                 risk='low',
             )
@@ -112,14 +112,14 @@ def test_mcp_writes_always_require_exact_one_shot_approval(
         )
     )
     first = PermissionRequest(
-        tool_name='mcp__office__send',
+        tool_name='mcp__external__send',
         capability='mcp.write',
         risk='high',
         targets=('chat_id:one',),
         arguments_hash='hash-one',
     )
     second = PermissionRequest(
-        tool_name='mcp__office__send',
+        tool_name='mcp__external__send',
         capability='mcp.write',
         risk='high',
         targets=('chat_id:one',),
@@ -151,7 +151,7 @@ def test_mcp_write_audit_redacts_the_body_and_keeps_its_hash(
         user_path=tmp_path / 'missing.json',
     )
     request = PermissionRequest(
-        tool_name='mcp__office__send',
+        tool_name='mcp__external__send',
         capability='mcp.write',
         risk='high',
         preview='confidential announcement',

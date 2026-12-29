@@ -1,7 +1,7 @@
 """Private worker entry independent of the legacy RPC control plane."""
 import sys
 
-ROLES = frozenset({'file-worker', 'process-worker', 'external-worker', 'doctor', 'office-mcp'})
+ROLES = frozenset({'file-worker', 'process-worker', 'external-worker', 'doctor'})
 
 
 def main(argv=None):
@@ -15,9 +15,6 @@ def main(argv=None):
     if arguments and arguments[0]=='doctor':
         from forge.sandbox.doctor import main as doctor_main
         return doctor_main(arguments[1:])
-    if arguments and arguments[0]=='office-mcp':
-        from forge.office.mcp_server import main as office_main
-        return office_main()
     raise SystemExit('Expected one private worker role: ' + ', '.join(sorted(ROLES)))
 
 

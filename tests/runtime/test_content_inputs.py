@@ -91,8 +91,12 @@ def test_cli_image_mention_and_mcp_image_share_the_same_wire_content(tmp_path):
 def test_integration_environment_expansion_is_workspace_scoped(tmp_path, monkeypatch):
     import json
     import os
-    from forge.integrations import load_runtime_mcp_servers
+    from forge.runtime.factory import load_runtime_mcp_servers
     monkeypatch.delenv('FORGE_PROBE_ENDPOINT', raising=False)
+    monkeypatch.setenv('FEISHU_APP_ID', 'retired')
+    monkeypatch.setenv('FEISHU_APP_SECRET', 'unused')
+    monkeypatch.setenv('FEISHU_ALLOWED_USERS', 'demo')
+    assert load_runtime_mcp_servers(tmp_path) == {}
     (tmp_path / '.env').write_text('FORGE_PROBE_ENDPOINT=https://offline.invalid/mcp\n')
     (tmp_path / '.mcp.json').write_text(json.dumps({'mcpServers': {
         'probe': {'type': 'http', 'url': '${FORGE_PROBE_ENDPOINT}'}}}))

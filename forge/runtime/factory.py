@@ -1,6 +1,6 @@
 '''Runtime assembly for every ForgeCode entry point.
 
-Keeping construction here prevents benchmark/Feishu/MCP callers from importing
+Keeping construction here prevents benchmark or MCP callers from importing
 the CLI module (and accidentally inheriting CLI-only initialization behavior).
 '''
 
@@ -129,5 +129,11 @@ def create_runtime(
 
 
 def load_runtime_mcp_servers(root: Path) -> dict[str, Any]:
-    from forge.integrations import load_runtime_mcp_servers as compose
-    return compose(root)
+    """Resolve only explicit servers, with project-local environment expansion."""
+    import os
+    from dotenv import dotenv_values
+    from forge.mcp import load_mcp_servers
+
+    environment = {k: v for k, v in dotenv_values(root / '.env').items() if v is not None}
+    environment.update(os.environ)
+    return dict(load_mcp_servers(root, environ=environment))
