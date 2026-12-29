@@ -48,6 +48,7 @@ exclude = ['forge._sandbox', 'forge._sandbox.*', 'forge_core', 'forge_core.*', '
 forge = ['prompts/*.md', 'application/_generated_contracts.json', 'engine/migrations/*.sql']
 
 [tool.pytest.ini_options]
+markers = ['forge_layer(name): explicit test workload classification, never a skip condition']
 testpaths = ['tests']
 norecursedirs = ['fixtures']
 cache_dir = '.local/cache/pytest'

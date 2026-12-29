@@ -57,22 +57,45 @@ def related(root, changes):
     return [t for t in unique if not any(t.startswith((p + '/', p + '::')) for p in unique)]
 
 
-def category(nodeid, fixtures):
-    """Scheduling hints only. No marker or selection changes depend on them."""
+LAYERS = {'unit', 'filesystem', 'process', 'integration', 'evaluation', 'contract', 'packaging', 'native'}
+
+
+def category(nodeid, fixtures, override=None):
+    """Describe work for timing and scheduling. A label never authorizes omission."""
     path = nodeid.split('::', 1)[0]
+    module = path.rsplit('/', 1)[-1]
     if path.startswith('tests/native/'):
         return 'native'
-    if path.startswith(('tests/implementation/integration/', 'tests/implementation/portable/')):
-        return 'integration'
+    if override is not None:
+        if override not in LAYERS - {'native'}:
+            raise ValueError(f'Unknown or reserved test layer: {override}')
+        return override
+    if module in {'test_npm_archive.py', 'test_bridge_assets.py', 'test_core_release.py',
+                  'test_core_artifact.py', 'test_dual_wheel.py', 'test_release_version.py'}:
+        return 'packaging'
+    if module in {'test_contracts.py', 'test_contracts_parity.py', 'test_core_identity.py',
+                  'test_core_event_parity.py', 'test_architecture_boundaries.py', 'test_contract_module_boundaries.py'}:
+        return 'contract'
     if path.startswith(('tests/benchmark/', 'tests/evals/')):
-        return 'offline-evaluation'
-    if any(k in nodeid for k in ('process', 'command_jobs', 'cleanup_receipt', 'core_release',
-                                  'worker', 'impl_audit', 'fresh_interpreter', 'test_customization',
-                                  'lost_command_receipt', 'deadline_stops_owned_command', 'test_cli.py')):
+        return 'evaluation'
+    if any(k in nodeid for k in ('process', 'command_jobs', 'cleanup_receipt', 'worker',
+                                  'fresh_interpreter', 'lost_command_receipt', 'deadline_stops_owned_command')):
         return 'process'
+    if (path.startswith(('tests/implementation/integration/', 'tests/implementation/portable/'))
+            or module in {'test_customization.py', 'test_api.py', 'test_cli.py', 'test_terminal.py',
+                          'test_m2_agent_loop.py', 'test_workspace_completion.py', 'test_sandbox_modes.py'}):
+        return 'integration'
     if 'tmp_path' in fixtures or 'tmp_path_factory' in fixtures or 'test_config' in path:
         return 'filesystem'
-    return 'logic'
+    return 'unit'
+
+
+def item_layer(item):
+    markers = getattr(item, 'iter_markers', None)
+    mark = next(markers('forge_layer'), None) if markers else None
+    if mark is not None and (len(mark.args) != 1 or mark.kwargs or not isinstance(mark.args[0], str)):
+        raise ValueError('forge_layer requires a single layer name')
+    return category(item.nodeid, item.fixturenames, mark.args[0] if mark else None)
 
 
 def junit_id(nodeid):
@@ -90,7 +113,7 @@ def pytest_collection_finish(session):
     target = session.config.getoption('--forge-inventory')
     if not target:
         return
-    rows = {item.nodeid: category(item.nodeid, item.fixturenames) for item in session.items}
+    rows = {item.nodeid: item_layer(item) for item in session.items}
     if len(rows) != len(session.items):
         raise ValueError('Duplicate test IDs in selected suite')
     Path(target).write_text(json.dumps({

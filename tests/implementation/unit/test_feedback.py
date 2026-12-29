@@ -43,6 +43,19 @@ def test_planning_does_not_run_tests_or_write_evidence(monkeypatch, capsys, tmp_
     assert report['targets'] == ['tests'] and report['status'] == 'planned'
 
 
+def test_layers_are_advisory_and_native_is_reserved():
+    examples = {'unit': 'a', 'packaging': 'test_npm_archive', 'contract': 'test_core_identity',
+                'integration': 'test_api', 'evaluation': 'evals/test_runner', 'process': 'test_process_worker',
+                'native': 'native/verify_terminal_native'}
+    for layer, name in examples.items():
+        assert feedback.category('tests/' + name + '.py::test_x', ()) == layer
+    assert feedback.category('tests/a.py::test_x', (), 'integration') == 'integration'
+    assert feedback.category('tests/native/verify.py::test_x', (), 'unit') == 'native'
+    for unknown in ('native', 'typo'):
+        with pytest.raises(ValueError):
+            feedback.category('tests/a.py::test_x', (), unknown)
+
+
 def test_inventory_is_platform_specific_and_rejects_duplicate_or_missing_cases(tmp_path):
     path = tmp_path / 'inventory.json'
     case = SimpleNamespace(nodeid='tests/test_basic.py::test_read', fixturenames=['tmp_path'])
