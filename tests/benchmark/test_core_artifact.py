@@ -25,6 +25,10 @@ def fixture(root, *, legacy=False):
     if legacy:
         (root / 'pyproject.toml').write_text('[project]\nname="forge-code"\n')
     else:
+        for name in ('forge/api.py', 'forge/core_artifact.py', 'benchmark/catalog.py',
+                     'benchmark/harbor/run_forge.py', 'benchmark/adapters/harbor.py'):
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text('# Offline package fixture')
         (root / WHEEL).parent.mkdir()
         for name in ('core-artifact.lock', 'pyproject.toml', 'uv.lock', WHEEL):
             shutil.copyfile(ROOT / name, root / name)
@@ -169,3 +173,62 @@ def test_capture_retains_per_file_limit(tmp_path):
     assert file_bytes(path, limit=2) == b'ab'
     with pytest.raises(ContractError, match='bound'):
         file_bytes(path, limit=1)
+
+
+def test_recapture_requires_original_bytes_and_keeps_provenance(tmp_path):
+    source = fixture(tmp_path / 'source')
+    (source / 'forge/.env').write_text('TEST_KEY=private-fixture')
+    (source / 'benchmark/cli.py').write_text('def main(): return 0')
+    frozen = freeze_source(source, tmp_path / 'first')
+    record = manifest(frozen)
+    assert not (frozen / 'forge/.env').exists()
+    repeat = freeze_source(frozen, tmp_path / 'second', expected_manifest=record)
+    assert manifest(repeat) == record
+    staged = stage(repeat, tmp_path / 'logs')
+    assert (staged / 'benchmark/cli.py').read_bytes() == (source / 'benchmark/cli.py').read_bytes()
+    (frozen / 'forge/api.py').write_text('changed during preparation')
+    with pytest.raises(ValueError, match='Frozen source'):
+        freeze_source(frozen, tmp_path / 'stale', expected_manifest=record)
+    assert not (tmp_path / 'stale').exists()
+    verify_frozen_source(staged, record)
+
+
+@pytest.mark.parametrize('change', ['extra-wheel', 'missing-entry', 'hidden-file'])
+def test_consistent_hash_does_not_authorize_incomplete_or_extra_packages(tmp_path, change):
+    frozen = freeze_source(fixture(tmp_path / 'source'), tmp_path / 'snapshots')
+    if change == 'missing-entry':
+        (frozen / 'benchmark/harbor/run_forge.py').unlink()
+    elif change == 'extra-wheel':
+        (frozen / 'forge/another.whl').write_bytes(b'not an approved input')
+    else:
+        (frozen / 'forge/.env').write_text('TEST_KEY=fixture')
+    files = {p.relative_to(frozen).as_posix(): sha256(p.read_bytes()).hexdigest()
+             for p in frozen.rglob('*') if p.is_file()}
+    altered = {**manifest(frozen), 'files': files,
+               'content_sha256': sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()}
+    with pytest.raises(ValueError, match='Frozen source'):
+        verify_frozen_source(frozen, altered)
+
+
+def test_changed_stage_is_not_replaced_or_uploaded(tmp_path, monkeypatch):
+    import asyncio
+    frozen = freeze_source(fixture(tmp_path / 'source'), tmp_path / 'snapshots')
+    logs = tmp_path / 'logs'
+    runner = agent.ForgeCodeHarborAgent(logs_dir=logs, source_dir=frozen,
+        frozen_configuration=json.dumps({'source_manifest': manifest(frozen)}))
+    staged = runner._stage_local_source()
+
+    async def change_during_preparation(*args, **kwargs):
+        (staged / 'forge/api.py').write_bytes(b'stale')
+
+    class NoUpload:
+        async def upload_dir(self, *args):
+            pytest.fail('Only a verified directory can be uploaded')
+
+    monkeypatch.setattr(runner, '_exec_install', change_during_preparation)
+    with pytest.raises(ValueError, match='Frozen source'):
+        asyncio.run(runner._prepare_install_spec(NoUpload()))
+    with pytest.raises(ValueError, match='Frozen source'):
+        runner._stage_local_source()
+    assert (staged / 'forge/api.py').read_bytes() == b'stale'
+    verify_frozen_source(frozen, manifest(frozen))

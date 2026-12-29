@@ -173,8 +173,10 @@ def run_plan(path, *, output=None, execute=False, trust_plugins=False):
     return {'status': 'finished', 'exit_code': main(args), 'plan_hash': plan['plan_hash']}
 
 
-def runtime_bundle(plan_path):
+def runtime_bundle(plan_path, *, expected_hash=None):
     path, plan = load_plan(plan_path)
+    if expected_hash is not None and plan['plan_hash'] != expected_hash:
+        raise ValueError('Launch plan changed during preparation')
     return {**plan['composition'], 'models': plan['models'], 'pricing': plan['pricing'],
             'credential_references': plan['credential_references'], 'plan_hash': plan['plan_hash'],
             'archive_base64': base64.b64encode((path.parent / plan['bundle']).read_bytes()).decode(),

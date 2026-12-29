@@ -299,6 +299,8 @@ class ForgeCodeHarborAgent(BaseInstalledAgent):
                 f'mkdir -p {shlex.quote(_REMOTE_SOURCE_DIR)}'
             ),
         )
+        from benchmark.harbor.snapshot import verify_frozen_source
+        verify_frozen_source(staged, self._staged_manifest)
         await environment.upload_dir(staged, _REMOTE_SOURCE_DIR)
         user = shlex.quote(str(environment.default_user or 'root'))
         await self._exec_install(
@@ -322,67 +324,13 @@ class ForgeCodeHarborAgent(BaseInstalledAgent):
             expected = export_runspec(plan['spec'], plan['resolved_snapshots'])
             if plan['spec_hash'] != expected['spec_hash']:
                 raise ValueError('Frozen plan hash changed before staging')
-            manifest = plan['resolved_snapshots']['source']['manifest']
-        if manifest is not None:
-            from benchmark.harbor.snapshot import verify_frozen_source
-            verify_frozen_source(source, manifest)
-        required = (
-            source / 'pyproject.toml',
-            source / 'README.md',
-            source / 'forge',
-            source / 'benchmark',
-        )
-        missing = [str(path) for path in required if not path.exists()]
-        if missing:
-            raise ValueError(
-                'ForgeCode source directory is incomplete; missing '
-                + ', '.join(missing)
-            )
-
-        from benchmark.harbor.snapshot import verified_core
-        core = verified_core(source)
+            resolved = plan['resolved_snapshots']['source']['manifest']
+            if manifest is not None and manifest != resolved:
+                raise ValueError('RunSpec and source manifest disagree')
+            manifest = resolved
+        from benchmark.harbor.snapshot import copy_source
         staged = self.logs_dir / 'forgecode-source'
-        if staged.exists():
-            shutil.rmtree(staged)
-        staged.mkdir(parents=True)
-        shutil.copy2(source / 'pyproject.toml', staged / 'pyproject.toml')
-        shutil.copy2(source / 'README.md', staged / 'README.md')
-        for name in ('LICENSE', 'THIRD_PARTY_NOTICES.md'):
-            if (source / name).is_file():
-                shutil.copy2(source / name, staged / name)
-        if (source / 'licenses').is_dir():
-            shutil.copytree(source / 'licenses', staged / 'licenses')
-        shutil.copytree(
-            source / 'forge',
-            staged / 'forge',
-            ignore=_ignore_source_artifacts,
-        )
-        staged_benchmark = staged / 'benchmark'
-        staged_benchmark.mkdir()
-        shutil.copy2(
-            source / 'benchmark' / '__init__.py',
-            staged_benchmark / '__init__.py',
-        )
-        shutil.copytree(
-            source / 'benchmark' / 'harbor',
-            staged_benchmark / 'harbor',
-            ignore=_ignore_source_artifacts,
-        )
-        for relative in ('benchmark/core','benchmark/adapters'):
-            if (source/relative).exists():
-                shutil.copytree(source/relative,staged/relative,ignore=_ignore_source_artifacts)
-        if (source/'uv.lock').is_file():
-            shutil.copy2(source/'uv.lock',staged/'uv.lock')
-        if core:
-            shutil.copy2(source / 'core-artifact.lock', staged)
-            (staged / '.core-dist').mkdir()
-            shutil.copy2(source / '.core-dist' / core['filename'], staged / '.core-dist')
-        if verified_core(staged) != core:
-            raise ValueError('Core pin changed before upload')
-        if (source/'benchmark/catalog.py').is_file():
-            shutil.copy2(source/'benchmark/catalog.py',staged/'benchmark/catalog.py')
-        if manifest is not None:
-            verify_frozen_source(staged, manifest)
+        self._staged_manifest = copy_source(source, staged, manifest=manifest)
         return staged
 
     def _run_command(
@@ -466,6 +414,10 @@ class LegacyBaselineHarborAgent(ForgeCodeHarborAgent):
         shutil.copy2(lock, staged / 'benchmark' / 'harbor' / lock.name)
         supervisor = Path(__file__).with_name('process_supervisor.py')
         shutil.copy2(supervisor, staged / 'benchmark' / 'harbor' / supervisor.name)
+        # Bind the two historical bootstrap files separately from the original snapshot.
+        from benchmark.harbor.snapshot import legacy_bootstrap, verify_frozen_source
+        self._staged_manifest = legacy_bootstrap(self._staged_manifest, lock, supervisor)
+        verify_frozen_source(staged, self._staged_manifest)
         return staged
 
 
@@ -644,14 +596,6 @@ def _locked_install_command(source: str, *, core_lock: dict | None = None) -> st
 def _default_source_dir() -> Path | None:
     root = Path(__file__).resolve().parents[2]
     return root if (root / 'pyproject.toml').is_file() else None
-
-
-def _ignore_source_artifacts(_directory: str, names: list[str]) -> set[str]:
-    return {
-        name
-        for name in names
-        if name == '__pycache__' or name.endswith(('.pyc', '.pyo'))
-    }
 
 
 def _venv_python() -> str:

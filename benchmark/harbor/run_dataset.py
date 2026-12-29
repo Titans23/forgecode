@@ -216,7 +216,8 @@ def effective_configuration(args) -> tuple[ForgeConfig | None, dict]:
         if args.completion_policy is not None and args.completion_policy != completion:
             raise ValueError('Completion policy differs from frozen plan')
         manifest['completion_policy'] = completion
-        manifest['composition'] = runtime_bundle(args.launch_plan)
+        manifest['composition'] = runtime_bundle(args.launch_plan, expected_hash=launch_plan['plan_hash'])
+        manifest['source_manifest'] = launch_plan['source_manifest']
     proxy = model_environment(args.env_file, normalize_aliases=False).get('FORGECODE_EVALUATION_PROXY')
     if proxy:
         endpoint = urlsplit(proxy)
@@ -318,7 +319,8 @@ def main(argv: Sequence[str] | None = None, *, default_dataset: str | None = Non
                      n_tasks=args.n_tasks, destination=output / 'tasks')
     taskset = (reuse_taskset(args.taskset_dir, **selection) if args.taskset_dir else
                asyncio.run(materialize_dataset(**selection)))
-    source = freeze_source(args.source_dir, output / '.source-snapshots')
+    source = freeze_source(args.source_dir, output / '.source-snapshots',
+                           expected_manifest=manifest.get('source_manifest'))
     driver = source if args.source_dir.resolve() == PROJECT_ROOT else freeze_source(PROJECT_ROOT, output / '.driver-snapshots')
     manifest.update(source_manifest=json.loads((source.parent / 'manifest.json').read_text(encoding='utf-8')),
                     driver_manifest=json.loads((driver.parent / 'manifest.json').read_text(encoding='utf-8')),
