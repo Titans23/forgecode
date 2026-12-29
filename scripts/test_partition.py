@@ -8,6 +8,62 @@ from statistics import median
 import xml.etree.ElementTree as ET
 
 
+# Coarse seconds from the slow modules in the L4 CI profiles. They are cost
+# hints, never a test list. A new file always participates in the allocation.
+COSTS = {
+    'evals/test_runner.py': 84, 'evals/test_native_swe.py': 32,
+    'runtime/test_m2_agent_loop.py': 20, 'test_customization.py': 20,
+    'runtime/test_workspace_completion.py': 15, 'runtime/test_command_jobs.py': 17,
+    'tools/test_process_git_patch.py': 12, 'test_api.py': 13, 'runtime/test_dsh_access.py': 10,
+    'hooks/test_hook_process_ownership.py': 8, 'runtime/test_direct_coding.py': 9,
+    'runtime/test_cleanup_receipt.py': 14, 'benchmark/test_service_handoff.py': 19,
+    'sessions/test_sandbox_modes.py': 7, 'runtime/test_verification_guidance.py': 7,
+    'runtime/test_turn_contract.py': 9, 'runtime/test_caller_deadline.py': 6,
+    'runtime/test_parallel_mutations.py': 6, 'benchmark/test_runtime_entry.py': 6,
+    'benchmark/test_driver_lifecycle.py': 5, 'evals/test_swe_lite_grader.py': 4,
+    'implementation/integration/test_file_worker.py': 17,
+    'implementation/integration/test_delivery_experiment.py': 9,
+    'implementation/integration/test_bundles.py': 7,
+    'implementation/integration/test_connections.py': 9,
+    'implementation/integration/test_benchmark_adapters.py': 8,
+    'implementation/integration/test_process_worker.py': 8,
+    'implementation/integration/test_observation_views.py': 7,
+    'implementation/integration/test_compatibility.py': 7,
+    'implementation/integration/test_bound_approvals.py': 7,
+    'implementation/integration/test_evaluations.py': 7,
+}
+
+
+def partition(nodeids, count, *, weights=None):
+    """Longest module first, stable on ties, keeping module fixtures together."""
+    if type(count) is not int or not 1 <= count <= 3:
+        raise ValueError('Expected one to three shards')
+    modules = defaultdict(list)
+    seen = set()
+    for nodeid in nodeids:
+        path, separator, case = nodeid.partition('::')
+        if not separator or not case or not path.startswith('tests/') or nodeid in seen:
+            raise ValueError('Invalid or duplicate test ID')
+        seen.add(nodeid)
+        modules[path].append(nodeid)
+    if len(modules) < count:
+        raise ValueError('Empty shard would hide a collection error')
+    def cost(path):
+        # A profile may refine estimates but cannot add or remove a test.
+        value = (weights or {}).get(path, COSTS.get(path[6:], max(1, min(len(modules[path]) / 8, 4))))
+        if not isinstance(value, (int, float)) or not isfinite(value) or value < 0:
+            raise ValueError('Invalid module weight')
+        return max(.01, value)
+
+    loads = [0.] * count
+    groups = [set() for _ in range(count)]
+    for path in sorted(modules, key=lambda p: (-cost(p), p)):
+        index = loads.index(min(loads))
+        groups[index].update(modules[path])
+        loads[index] += cost(path)
+    return groups
+
+
 def timings(path):
     root = ET.parse(path).getroot()
     suites = list(root.iter('testsuite'))

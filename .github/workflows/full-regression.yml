@@ -1,0 +1,68 @@
+name: Partitioned regression
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: partitions-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  portable:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, windows-2025]
+        shard: [1, 2]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.21.0'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+        with:
+          version: '0.12.5'
+          python-version: '3.12.13'
+      - run: uv python install 3.12.13
+      - name: Verify the pinned ForgeCore release before dependency resolution
+        run: uv run --no-project --python 3.12.13 python -I -B -S scripts/materialize_core.py --from-release
+      - run: uv run --no-project --python 3.12.13 python -I -B -S scripts/materialize_core.py --verify
+      - run: uv lock --check
+      - run: uv sync --locked --all-groups --all-extras
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: uv run --no-sync python scripts/ci_run.py --layer portable --shard ${{ matrix.shard }} 2
+        env:
+          FORGE_CI_OS: ${{ matrix.os }}
+      - name: Retain actual reports on success or failure
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: portable-${{ matrix.os }}-${{ matrix.shard }}
+          include-hidden-files: true
+          path: |
+            .local/ci/
+            .local/implementation/*/*.xml
+            .local/implementation/*/*.json
+            .local/implementation/*/*.log
+          if-no-files-found: error
+          retention-days: 14
+  aggregate:
+    needs: portable
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: portable-*
+          path: .local/shards
+      - run: python3 -IBS scripts/ci_run.py --aggregate 2

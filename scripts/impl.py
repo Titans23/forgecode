@@ -313,7 +313,8 @@ def feedback(mode, paths, *, plan=False):
     return report
 
 
-def verify(suite: str, task_id: str | None = None, *, prepared_source_hash: str | None = None) -> dict:
+def verify(suite: str, task_id: str | None = None, *, prepared_source_hash: str | None = None,
+           shard: tuple[int, int] | None = None) -> dict:
     source_inventory_hash = source_fingerprint(ROOT)
     if prepared_source_hash is not None and prepared_source_hash != source_inventory_hash:
         raise ValueError("Prepared validation batch has changed source; prepare it again")
@@ -322,6 +323,8 @@ def verify(suite: str, task_id: str | None = None, *, prepared_source_hash: str 
     output = _new_output()
     evidence_id = output.name
     inventory = prepared_source_hash is not None and suite in ('unit', 'portable')
+    if shard and not inventory:
+        raise ValueError('Only inventoried regression suites can be partitioned')
     native = False
     owner = None
     grouped = suite in ('contracts', 'quality', 'security')
@@ -342,6 +345,8 @@ def verify(suite: str, task_id: str | None = None, *, prepared_source_hash: str 
             owner = scratch.lstat()
             temporary = scratch / 'work'
         argv = _test_command(output, SUITES[suite], temporary, inventory=inventory)
+        if shard:
+            argv.extend(['--forge-shard', f'{shard[0]}/{shard[1]}'])
     started = datetime.now(timezone.utc).isoformat()
     start_clock = perf_counter()
     execution_start = None
@@ -390,9 +395,9 @@ def verify(suite: str, task_id: str | None = None, *, prepared_source_hash: str 
     else:
         status, counts = pytest_outcome(exit_code, report_path,
                                         inventory_path=output / 'inventory.json' if inventory else None)
-    lock_hashes = {name: sha256((ROOT / name).read_bytes()).hexdigest()
-                   for name in ('uv.lock', 'package-lock.json', 'release-lock.json') if (ROOT / name).is_file()}
-    case_ids = [] if grouped else [case for case, refs in CASE_TESTS.items()
+    from scripts.evidence_gate import dependency_hashes
+    lock_hashes = dependency_hashes(ROOT)
+    case_ids = [] if grouped or shard else [case for case, refs in CASE_TESTS.items()
         if any(any(ref.startswith(path) for path in SUITES[suite]) for ref in refs)]
     if source_fingerprint(ROOT)!=source_inventory_hash:
         status='fail'
@@ -409,6 +414,10 @@ def verify(suite: str, task_id: str | None = None, *, prepared_source_hash: str 
                 'report_ref': report_path.relative_to(ROOT).as_posix(),
                 'report_hash': sha256(report_path.read_bytes()).hexdigest() if report_path.exists() else None,
                 'status': status, 'tests': counts}
+    if inventory:
+        inv = output / 'inventory.json'
+        evidence['inventory_hash'] = sha256(inv.read_bytes()).hexdigest() if inv.is_file() else None
+        evidence['shard'] = list(shard) if shard else None
     cleanup_start = perf_counter()
     if status == 'pass' and owner is not None:
         _remove_passed_workspace(output, owner)

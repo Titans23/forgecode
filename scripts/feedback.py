@@ -1,8 +1,11 @@
-"""Local test selection and per-platform collection inventory. Never a CI gate."""
+"""Plan changes and inventory actual tests. Selection alone never certifies a gate."""
 from collections import Counter
 import json
+import os
 from pathlib import Path
 import sys
+import re
+import subprocess
 
 
 QUICK = (
@@ -17,6 +20,11 @@ QUICK = (
 
 # Explicit, conservative routes. Unmapped or shared changes require full regression.
 _ROUTES = {
+    'forge/plugin_cli.py': ('tests/test_customization.py', 'tests/test_plugins.py', 'tests/test_cli.py'),
+    'forge/tools/finish.py': ('tests/tools/test_finish.py', 'tests/runtime/test_workspace_completion.py',
+                              'tests/runtime/test_turn_contract.py'),
+    'forge/tools/search.py': ('tests/tools/test_filesystem_search.py', 'tests/tools/test_search_budget.py',
+                              'tests/runtime/test_permission_boundaries.py'),
     'forge/config.py': ('tests/test_config.py', 'tests/test_model_selection.py', 'tests/test_cli.py'),
     'forge/runtime/model_registry.py': ('tests/test_model_selection.py', 'tests/runtime/test_model_boundary.py',
                                         'tests/runtime/test_native_providers.py', 'tests/runtime/test_transport_retry.py'),
@@ -24,7 +32,9 @@ _ROUTES = {
                                'tests/runtime/test_model_client.py', 'tests/runtime/test_stream_diagnostics.py'),
     'forge/validation.py': ('tests/test_customization.py', 'tests/test_dual_wheel.py', 'tests/test_core_artifact.py'),
     'forge/delivery.py': ('tests/test_customization.py', 'tests/test_dual_wheel.py', 'tests/test_core_artifact.py'),
-    'forge/cli.py': ('tests/test_cli.py', 'tests/test_stream_consumers.py', 'tests/test_core_sdk.py'),
+    'forge/cli.py': ('tests/test_cli.py', 'tests/test_stream_consumers.py', 'tests/test_core_sdk.py',
+                     'tests/sessions/test_sandbox_modes.py::test_missing_component_preserves_file_policy_and_resumed_restrictions',
+                     'tests/sessions/test_sandbox_modes.py::test_resume_replays_mode_and_approval_without_leaking_to_new_session'),
     'evals/': ('tests/evals', 'tests/benchmark/test_runtime_entry.py'),
     'benchmark/adapters/protocol.py': ('tests/benchmark', 'tests/implementation/integration/test_benchmark_adapters.py',
                                        'tests/implementation/integration/test_frozen_runspec.py'),
@@ -32,6 +42,118 @@ _ROUTES = {
     'scripts/evidence_gate.py': ('tests/implementation/unit',),
     'scripts/feedback.py': ('tests/implementation/unit',),
 }
+
+
+# Paths explicitly covered by focused regression. Local related() may be
+# narrower than CI, e.g. model and shared configuration changes always go full.
+_FAST = {name: _ROUTES[name] for name in (
+    'forge/cli.py', 'forge/validation.py', 'forge/delivery.py', 'forge/plugin_cli.py',
+    'forge/tools/search.py', 'benchmark/adapters/protocol.py')}
+_FAST['forge/cli.py'] = tuple(dict.fromkeys(t.split('::')[0] for t in _ROUTES['forge/cli.py']))
+_DOCS = {'README.md', 'docs/README.md', 'docs/install/terminal-quickstart.md',
+         'docs/implementation/architecture.md', 'benchmark/README.md',
+         'docs/architecture-guide.html', 'docs/why-forgecode.html'}
+_TEST_AREAS = {'tests/tools', 'tests/skills', 'tests/context', 'tests/tasks', 'tests/office'}
+_FOCUSED_TESTS = {'tests/test_cli.py', 'tests/test_plugins.py', 'tests/test_stream_consumers.py',
+                  'tests/test_customization.py', 'tests/test_terminal.py',
+                  'tests/runtime/test_turn_contract.py', 'tests/sessions/test_lifecycle.py',
+                  'tests/benchmark/test_uv_bootstrap.py',
+                  'tests/benchmark/test_driver_lifecycle.py'}
+
+
+def _unique(targets):
+    unique = dict.fromkeys(targets)
+    return [t for t in unique if not any(t.startswith((p + '/', p + '::')) for p in unique)]
+
+
+def ci_plan(root, changes):
+    """Accept only regular, known added/modified files. Unknown risk expands."""
+    files = sorted(changes)
+    def result(mode, reason, targets=()):
+        return {'mode': mode, 'reason': reason, 'changes': files, 'targets': list(targets)}
+    if not files:
+        return result('full', 'No verified change range')
+    targets = list(QUICK)
+    areas = set()
+    for status, name in files:
+        path = root / name
+        if (status not in {'A', 'M'} or not path.is_file() or path.resolve() != path
+                or not path.is_relative_to(root) or '..' in path.parts or '\\' in name):
+            return result('full', 'Deleted, moved or untrusted input')
+        if name in _DOCS:
+            continue
+        if name in _FAST:
+            targets.extend(_FAST[name])
+            areas.add(name)
+        elif ((name in _FOCUSED_TESTS or path.relative_to(root).parent.as_posix() in _TEST_AREAS)
+              and re.fullmatch(r'test_[a-zA-Z0-9_]+\.py', path.name)):
+            targets.append(name)
+            areas.add(name)
+        else:
+            return result('full', 'Shared or unmapped path: ' + name)
+    if not areas:
+        return result('docs', 'Documentation only')
+    # An implementation and its direct tests are one change, independent
+    # changes use the complete gate regardless of Git's path ordering.
+    covered = {test for name in areas for test in _FAST.get(name, ())}
+    independent = [p for p in areas if not any(p == t or p.startswith(t + '/') for t in covered)]
+    selected = _unique(targets)
+    if len(independent) != 1 or not all((root / t.split('::')[0]).exists() for t in selected):
+        return result('full', 'Multiple areas or missing regression targets')
+    return result('fast', 'Focused checks for ' + independent[0], selected)
+
+
+def plan_range(root, base, head='HEAD'):
+    """Diff against the exact pushed/merged tree. No shell or revision expressions."""
+    if not re.fullmatch('[0-9a-f]{40}', base or '') or not (head == 'HEAD' or re.fullmatch('[0-9a-f]{40}', head)):
+        return ci_plan(root, [])
+    try:
+        subprocess.run(['git', 'merge-base', '--is-ancestor', base, head], cwd=root, check=True,
+                       capture_output=True, timeout=20)
+        raw = subprocess.check_output(['git', 'diff', '--no-ext-diff', '--no-renames', '--name-status',
+                                       '-z', base, head, '--'], cwd=root, timeout=20)
+        fields = raw.decode().split('\0')
+        if fields.pop() or len(fields) % 2:
+            return ci_plan(root, [])
+        return ci_plan(root, zip(fields[::2], fields[1::2]))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return ci_plan(root, [])
+
+
+def workflow_plan(root, env):
+    event = env.get('GITHUB_EVENT_NAME')
+    if event not in {'push', 'pull_request'} or env.get('GITHUB_REF', '').startswith('refs/tags/'):
+        return ci_plan(root, [])
+    try:
+        data = json.loads(Path(env['GITHUB_EVENT_PATH']).read_bytes())
+        base = data['before'] if event == 'push' else data['pull_request']['base']['sha']
+        if data.get('forced') or data.get('deleted'):
+            return ci_plan(root, [])
+        return plan_range(root, base)
+    except (OSError, KeyError, TypeError, ValueError):
+        return ci_plan(root, [])
+
+
+def check_docs(root):
+    """Check local destinations without executing documents or following external links."""
+    from urllib.parse import unquote, urlsplit
+    for name in sorted(_DOCS):
+        path = root / name
+        if path.resolve() != path:
+            raise ValueError('Unexpected redirect: ' + name)
+        text = path.read_text(encoding='utf-8')
+        pattern = r'(?:href|src)="([^"]+)"' if path.suffix == '.html' else r'\]\(([^)]+)\)'
+        for ref in re.findall(pattern, text):
+            dest = urlsplit(ref)
+            if dest.scheme in ('http', 'https', 'mailto') or not dest.path:
+                continue
+            target = (path.parent / unquote(dest.path)).resolve()
+            if dest.scheme or dest.netloc or not target.is_relative_to(root) or not target.exists():
+                raise ValueError(f'Invalid local reference in {name}: {ref}')
+    tasks = json.loads((root / 'docs/implementation/backlog.json').read_bytes())['tasks']
+    progress = json.loads((root / 'docs/implementation/progress.json').read_bytes())
+    if {t['id'] for t in tasks} != set(progress['tasks']):
+        raise ValueError('Task names differ in progress and backlog')
 
 
 def related(root, changes):
@@ -52,8 +174,7 @@ def related(root, changes):
             return ['tests']
         targets.extend(group)
     # Avoid collecting the same function via a node ID and its file or directory.
-    unique = dict.fromkeys(targets)
-    return [t for t in unique if not any(t.startswith((p + '/', p + '::')) for p in unique)]
+    return _unique(targets)
 
 
 LAYERS = {'unit', 'filesystem', 'process', 'integration', 'evaluation', 'contract', 'packaging', 'native'}
@@ -105,7 +226,24 @@ def junit_id(nodeid):
 
 
 def pytest_addoption(parser):
+    parser.addoption('--forge-shard', help='One-based partition index/count for full CI')
     parser.addoption('--forge-inventory', help='Write test IDs and scheduling hints before running')
+
+
+def pytest_collection_modifyitems(session, config, items):
+    spec = config.getoption('--forge-shard')
+    if not spec:
+        return
+    from scripts.test_partition import partition
+    index, count = map(int, spec.split('/'))
+    if not 1 <= index <= count:
+        raise ValueError('Invalid shard index')
+    expected = [item.nodeid for item in items]
+    selected = partition(expected, count)[index - 1]
+    session._forge_plan = {'index': index, 'count': count, 'expected': expected}
+    rejected = [item for item in items if item.nodeid not in selected]
+    items[:] = [item for item in items if item.nodeid in selected]
+    config.hook.pytest_deselected(items=rejected)
 
 
 def pytest_collection_finish(session):
@@ -116,5 +254,17 @@ def pytest_collection_finish(session):
     if len(rows) != len(session.items):
         raise ValueError('Duplicate test IDs in selected suite')
     Path(target).write_text(json.dumps({
+        'shard': getattr(session, '_forge_plan', None),
         'platform': sys.platform, 'counts': dict(Counter(rows.values())), 'tests': rows,
     }, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+
+
+if __name__ == '__main__':
+    repo = Path(__file__).resolve().parents[1]
+    plan = workflow_plan(repo, os.environ)
+    if plan['mode'] == 'docs':
+        check_docs(repo)
+    print(json.dumps(plan))
+    if os.environ.get('GITHUB_OUTPUT'):
+        with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as stream:
+            print('mode=' + plan['mode'], file=stream)
