@@ -6,7 +6,7 @@ from benchmark.core.metrics import compare_specs, compute_metrics
 from benchmark.core.scheduler import EvaluationScheduler, emit
 from benchmark.core.spec import freeze_spec, INFRASTRUCTURE_ERRORS, REFERENCES
 from forge.protocol import ContractError, METHODS, canonical_hash, validate
-from forge.engine.persistence import encoded, new_id, utc_now
+from forge_core.identifiers import encoded, new_id, utc_now
 
 
 def artifact_view(row):

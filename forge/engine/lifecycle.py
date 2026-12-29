@@ -1,7 +1,7 @@
 """Monotonic and UTC deadlines plus ownership-scoped cleanup; no replay/recovery kills."""
 import asyncio
 
-
+from forge_core.identifiers import encoded, utc_now
 from forge_core.runtime.deadline import now_utc as now_utc, Deadline as Deadline
 
 
@@ -43,7 +43,6 @@ class PhaseLifecycle:
     def _persist(self, *, grader=False, cleanup=False):
         if self._store is None:
             return
-        from forge.engine.persistence import encoded, utc_now
         with self._store.transaction():
             if grader:
                 updated = self._store.connection.execute('UPDATE turn_lifecycle SET grader_deadline_utc=? WHERE turn_id=? AND owner_epoch=?',

@@ -7,7 +7,7 @@ import shlex
 from typing import Literal
 
 from forge_core.events.conversation import VerificationEvidence
-from forge.tool_types import ToolResult
+from forge_core.tool_types import ToolResult
 
 
 def verification_from_result(

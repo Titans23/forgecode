@@ -1,7 +1,7 @@
 """Derived query tables, updated only when a new trusted event is committed."""
 import json
 from forge.protocol import canonical_hash
-from forge.observability.events import span_attributes, identifier
+from forge_core.observability.events import span_attributes, identifier
 
 
 def project(store, body):

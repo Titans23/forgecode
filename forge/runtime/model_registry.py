@@ -6,10 +6,19 @@ from forge.config import (
     model_catalog as model_catalog,
     restored_profile as restored_profile,
 )
-from forge.runtime.factory import (
-    ProviderRegistry as ProviderRegistry,
-    config_for_role as config_for_role,
-    initial_config as initial_config,
-    initial_model as initial_model,
-)
-from forge.sessions.controls import portable_history as portable_history, select_model as select_model
+
+_FACTORY = ('ProviderRegistry', 'config_for_role', 'initial_config', 'initial_model')
+_CONTROLS = ('portable_history', 'select_model')
+__all__ = ('ConfigurationError', 'ModelSelection', 'config_for_alias', 'model_catalog',
+           'restored_profile', *_FACTORY, *_CONTROLS)
+
+
+def __getattr__(name):
+    # Inspecting a saved profile must not initialize the conversation stack.
+    if name in _FACTORY:
+        from forge.runtime import factory
+        return getattr(factory, name)
+    if name in _CONTROLS:
+        from forge.sessions import controls
+        return getattr(controls, name)
+    raise AttributeError(name)

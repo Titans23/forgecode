@@ -205,3 +205,22 @@ def test_legacy_conversation_and_selection_have_one_owner():
     assert model_registry.ModelSelection is ModelSelection
     assert model_registry.select_model is controls.select_model
     assert model_registry.portable_history is controls.portable_history
+
+
+def test_compatibility_metadata_reads_do_not_load_conversations_or_sqlite_services(tmp_path):
+    import subprocess
+    import sys
+    script = """
+import sys
+from forge.runtime.model_registry import ModelSelection
+from forge.config import ModelSelection as Current
+from forge.engine.lifecycle import PhaseLifecycle
+assert ModelSelection is Current
+assert not {'forge.runtime.factory', 'forge.coding.agent', 'forge.engine.persistence'} & sys.modules.keys()
+from forge.runtime.model_registry import *
+from forge.runtime import factory
+from forge.sessions import controls
+assert initial_config is factory.initial_config and ProviderRegistry is factory.ProviderRegistry
+assert select_model is controls.select_model and portable_history is controls.portable_history
+"""
+    subprocess.run([sys.executable, '-IB', '-c', script], cwd=tmp_path, check=True, timeout=30)

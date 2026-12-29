@@ -14,7 +14,7 @@ import stat
 import time
 
 from forge.protocol import ContractError
-from forge.engine.persistence import encoded
+from forge_core.identifiers import encoded
 from forge.sandbox.path_policy import PathPolicy, inspect_path, _stat_identity
 
 

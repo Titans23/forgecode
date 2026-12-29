@@ -2,7 +2,7 @@
 from datetime import datetime,timezone
 import json
 
-from forge.observability.events import SEMANTIC_MAPPING_VERSION,SEMANTIC_SOURCE_REVISION,span_attributes
+from forge_core.observability.events import SEMANTIC_MAPPING_VERSION,SEMANTIC_SOURCE_REVISION,span_attributes
 
 OTLP_PROTOCOL_VERSION='1.11.0'
 

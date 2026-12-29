@@ -24,7 +24,7 @@ def read_settings(path=None):
 def update_settings(update, *, path=None):
     path = Path(path or settings_path())
     path.parent.mkdir(parents=True, exist_ok=True)
-    from forge.sessions.locking import exclusive_append
+    from forge_core.sessions.locking import exclusive_append
     with exclusive_append(path):
         value = read_settings(path)
         update(value)

@@ -16,7 +16,7 @@ from forge.application.sessions import outcome_for, session_view, turn_view, Tur
 from forge.application.workspaces import WorkspaceService
 from forge.config import ForgeConfig
 from forge.engine.journal_projection import JournalProjector
-from forge.engine.persistence import encoded, new_id, utc_now
+from forge_core.identifiers import encoded, new_id, utc_now
 from forge_core.events.conversation import TurnCompleted
 from forge.sessions.store import SessionStore
 from forge.sandbox.policy import compile_policy

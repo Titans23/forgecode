@@ -13,7 +13,7 @@ from uuid import uuid4
 from forge.protocol import ContractError, canonical_hash, validate, validate_event
 
 
-from forge.identifiers import new_id as new_id, utc_now as utc_now, encoded as encoded
+from forge_core.identifiers import new_id as new_id, utc_now as utc_now, encoded as encoded
 
 
 def migration_checksum(path):
@@ -309,7 +309,7 @@ class Store:
         return body
 
     def trace_scope(self, turn_id, *, execution_id=None):
-        from forge.observability.events import Scope
+        from forge_core.observability.events import Scope
         row=self.connection.execute('SELECT * FROM turn_traces WHERE turn_id=?',(turn_id,)).fetchone()
         if row is None:
             if not self.connection.in_transaction:

@@ -8,7 +8,7 @@ import httpx
 
 from forge.protocol import ContractError, canonical_hash, validate
 from forge.config import DEFAULT_MODEL_MAX_TOKENS, DEFAULT_MODEL_REQUEST_TIMEOUT_SECONDS
-from forge.engine.persistence import encoded, new_id, utc_now
+from forge_core.identifiers import encoded, new_id, utc_now
 
 
 def refuse(message, kind='UNAUTHORIZED'):

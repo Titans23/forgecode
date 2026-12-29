@@ -24,7 +24,7 @@ from benchmark.core.repair_comparison import paired_report
 from forge.runtime.local_backend import LocalTrustedBackend
 from forge.protocol import canonical_hash,strict_loads
 from forge.config import ForgeConfig
-from forge.identifiers import new_id
+from forge_core.identifiers import new_id
 from forge.permissions.policy import PermissionManager
 from forge.coding.completion import TaskPolicy
 from forge.runtime.dependencies import RuntimeBindings

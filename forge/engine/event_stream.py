@@ -8,7 +8,7 @@ from time import time
 
 from forge.protocol import ContractError, validate
 from forge.application.sessions import session_view, accepted_view
-from forge.engine.persistence import encoded, new_id
+from forge_core.identifiers import encoded, new_id
 
 
 def workspace_view(row):

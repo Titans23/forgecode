@@ -4,7 +4,7 @@ from copy import deepcopy
 import json
 
 from forge.protocol import ContractError, canonical_hash, validate
-from forge.engine.persistence import encoded, new_id, utc_now
+from forge_core.identifiers import encoded, new_id, utc_now
 from forge.observability.export_queue import redact
 
 TERMINAL = {'finished', 'cancelled', 'error', 'blocked'}

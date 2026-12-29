@@ -4,18 +4,13 @@ import json
 from pathlib import Path
 import sys
 
-from forge.protocol import ContractError, METHODS, canonical_hash, validate
+from forge.protocol import ContractError, METHODS, canonical_hash, manifest_hash as manifest_hash, validate
 from forge.application.approvals import ApprovalService, ConfirmationNonces
 from forge.application.connections import ConnectionService
-from forge.engine.persistence import utc_now
+from forge_core.identifiers import new_id, utc_now
 from forge.application.sessions import session_view, accepted_view, create_default_session, submit, snapshot
 from forge.engine.event_stream import EventStream, workspace_view
 from forge.sandbox.capabilities import windows_supported
-
-
-def manifest_hash():
-    source = Path(__file__).parents[1].joinpath('application/_generated_contracts.json').read_text(encoding='utf-8')
-    return sha256(source.encode('utf-8')).hexdigest()
 
 
 class EngineMethods:
@@ -177,7 +172,6 @@ class EngineMethods:
         self.stopping = True
         self.shutdown_mode = mode
         if mode == 'cancel':
-            from forge.engine.persistence import new_id
             for row in self.store.connection.execute("SELECT id FROM runs WHERE state IN ('created','queued','running','cancel_requested')").fetchall():
                 self.evaluations.cancel({'run_id': row[0], 'client_action_id': new_id('act'), 'reason': reason})
             for row in self.store.connection.execute("SELECT id FROM turns WHERE state IN ('queued','running','awaiting_approval')").fetchall():

@@ -175,7 +175,7 @@ def mcp_result_to_tool_result(
         if isinstance(block, types.TextContent):
             rendered.append(block.text)
         elif isinstance(block, types.ImageContent):
-            from forge.messages import normalize_input
+            from forge_core.messages import normalize_input
             try:
                 images = normalize_input([*images, {'type': 'image', 'source': {
                     'type': 'base64', 'media_type': block.mimeType, 'data': block.data}}])

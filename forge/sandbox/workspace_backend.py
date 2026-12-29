@@ -13,7 +13,7 @@ from forge.sandbox.capabilities import CapabilityReport, FEATURES
 from forge.sandbox.launcher import verify_runtime
 from forge.sandbox.path_policy import inspect_path
 from forge.sandbox.policy import compile_policy, require_workspace_policy
-from forge.storage_paths import private_storage_path
+from forge_core.storage_paths import private_storage_path
 
 
 class WorkspaceWriteBackend:

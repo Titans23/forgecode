@@ -13,9 +13,10 @@ from uuid import NAMESPACE_URL, uuid5
 from forge.file_selection import file_identity, selected_file
 from forge.protocol import ContractError, canonical_hash
 from forge.engine.journal_projection import journal_facts
-from forge.engine.persistence import DirectoryLock, Store, encoded, new_id, sync_directory, utc_now, validate_data_directory
+from forge.engine.persistence import DirectoryLock, Store, sync_directory, validate_data_directory
+from forge_core.identifiers import encoded, new_id, utc_now
 from forge.sessions.store import SESSION_ID_PATTERN, SessionStore
-from forge.storage_paths import private_storage_path
+from forge_core.storage_paths import private_storage_path
 
 
 MAX_FILE=104857600

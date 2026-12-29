@@ -207,7 +207,7 @@ async def _run_process(
     if receipt is not None:
         cleanup = receipt.collect() if process.returncode is not None else unknown('worker_exit_unconfirmed')
     if cancelled:
-        from forge.tool_types import ToolExecutionCancelled
+        from forge_core.tool_types import ToolExecutionCancelled
         if cleanup is None:
             confirmed = not output_incomplete and process.returncode is not None
             if process_job is not None:

@@ -21,7 +21,7 @@ from forge.application.services import ApplicationServices
 from forge.application.sessions import turn_view
 from forge.config import ForgeConfig
 from forge.engine.methods import manifest_hash
-from forge.identifiers import new_id
+from forge_core.identifiers import new_id
 from forge.engine.persistence import Store
 from forge.engine.test_profile import scripted_profile
 from forge.sessions.store import SessionStore

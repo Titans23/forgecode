@@ -46,7 +46,7 @@ class SandboxInput(ToolInput):
         return self
 
 
-from forge.tool_types import ToolError, ToolResult, ToolExecutionError, ToolContract
+from forge_core.tool_types import ToolError, ToolResult, ToolExecutionError, ToolContract
 
 InputT = TypeVar('InputT', bound=ToolInput)
 

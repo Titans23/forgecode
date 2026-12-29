@@ -44,6 +44,9 @@ LEGACY = {
 COMPAT_FILES = {f'runtime/{name}.py' for name in LEGACY}
 LEGACY_IMPORTS = {f'forge.runtime.{name}' for name in LEGACY} | {
     'forge_core.runtime.state', 'forge_core.runtime.chat_stream', 'forge_core.runtime.capabilities',
+    'forge.identifiers', 'forge.messages', 'forge.storage_paths', 'forge.tool_types',
+    'forge.permissions.context', 'forge.sessions.inbox', 'forge.sessions.locking',
+    'forge.observability.events', 'forge.observability.context_snapshots',
 }
 
 
@@ -99,7 +102,8 @@ def import_targets(node, package):
         return []
     module = resolve_name('.' * node.level + (node.module or ''), package)
     if module in {'forge', 'forge.tools', 'forge.runtime', 'forge.coding', 'forge.sessions', 'forge.context',
-                   'forge_core.runtime', 'forge_core.models', 'forge_core.models.providers'}:
+                   'forge.permissions', 'forge.observability', 'forge_core.runtime', 'forge_core.models',
+                   'forge_core.models.providers'}:
         return [f'{module}.{alias.name}' for alias in node.names]
     return [module]
 
@@ -140,6 +144,8 @@ def violations(root=ROOT, *, check_layout=True):
         for node in ast.walk(tree):
             for module in import_targets(node, package):
                 if (misplaced_import(name, module)
+                        or module == 'forge.engine.persistence' and isinstance(node, ast.ImportFrom)
+                        and any(entry.name in {'encoded', 'new_id', 'utc_now'} for entry in node.names)
                         or module.partition('.')[0] in {'anthropic', 'openai'} and relative.parts[0] != 'benchmark'):
                     failures.append(f'{relative}:{node.lineno}: forbidden dependency {module}')
                     continue

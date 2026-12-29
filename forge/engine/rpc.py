@@ -9,7 +9,7 @@ import threading
 import sys
 
 from forge.protocol import ContractError, ErrorKind, MAX_FRAME_BYTES, METHODS, strict_loads, validate, validate_request
-from forge.engine.persistence import encoded, new_id
+from forge_core.identifiers import encoded, new_id
 from forge.engine.scheduler import TurnScheduler
 
 

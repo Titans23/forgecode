@@ -5,7 +5,7 @@ from hashlib import sha256
 from pathlib import Path
 import os
 
-from forge.sessions.locking import exclusive_append
+from forge_core.sessions.locking import exclusive_append
 
 
 _owned = ContextVar('forge_owned_workspaces', default=frozenset())

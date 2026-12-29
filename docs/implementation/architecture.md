@@ -87,6 +87,8 @@ CLI/API 使用 `open_runtime → create_runtime → Conversation.stream → Turn
 | Harbor 适配器、`scripts/prepare_native_swe.py` | deadline 插件通过字符串注册，监督器以 `-m` 启动。Native SWE 准备脚本是独立的缓存构建入口，保留历史复现能力 |
 | Channels、Office、MCP、插件示例 | 可选。渠道网关和 Office MCP 分别有命令与子进程入口，示例供插件开发、交付复验及比较实验使用 |
 
+共享消息、工具类型、标识、文件锁、存储路径、审批上下文及观测事件在实现中直接引用 `forge_core`。旧导出仍服务公开调用者和类型检查。模型工厂保留宿主配置与异常翻译，`agent_loop` 保留旧辅助函数，`verification` 等七个别名按需指向同一编程模块。六个废弃循环选项只发出警告，不恢复旧行为。拆除这些外部入口需要单独的兼容版本评审。
+
 ## 2. 数据、扩展与边界
 
 ### 模型与上下文

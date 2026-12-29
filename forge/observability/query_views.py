@@ -6,10 +6,10 @@ from pathlib import Path
 
 from forge.file_selection import selected_file
 from forge.protocol import ContractError, strict_loads
-from forge.identifiers import encoded
+from forge_core.identifiers import encoded
 from forge.observability.export_queue import redact
 from forge.sessions.store import SessionStore
-from forge.storage_paths import private_storage_path
+from forge_core.storage_paths import private_storage_path
 from forge.observability.usage_ledger import decimal_text,SAFE_INTEGER
 
 

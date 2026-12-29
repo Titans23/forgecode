@@ -14,7 +14,7 @@ from typing import Any, Iterable
 from uuid import uuid4
 
 from forge.sessions.errors import CheckpointError as CheckpointError
-from forge.storage_paths import private_storage_path
+from forge_core.storage_paths import private_storage_path
 
 
 CHECKPOINT_PATTERN = re.compile(r'checkpoint-[0-9a-f]{20}')

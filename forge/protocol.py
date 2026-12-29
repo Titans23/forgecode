@@ -1,6 +1,7 @@
 """Application RPC contracts and compatibility imports for shared event validation."""
 
 from enum import StrEnum
+from hashlib import sha256
 import json
 from pathlib import Path
 
@@ -21,13 +22,21 @@ from forge_core.protocol import (
     _absolute_references as _absolute_references,
 )
 
-_BUNDLE = json.loads((Path(__file__).parent / 'application' / '_generated_contracts.json').read_text(encoding='utf-8'))
+_source = (Path(__file__).parent / 'application' / '_generated_contracts.json').read_text(encoding='utf-8')
+_BUNDLE = json.loads(_source)
+_MANIFEST_HASH = sha256(_source.encode('utf-8')).hexdigest()
+del _source
 METHODS = _BUNDLE['methods']
 BRIDGE_METHODS = _BUNDLE['bridge_methods']
 _SCHEMAS = _BUNDLE['schemas']
 ErrorKind = StrEnum('ErrorKind', {kind: kind for kind in _SCHEMAS['business-error']['properties']['data']['properties']['kind']['enum']})
 _REGISTRY = Registry().with_resources((schema['$id'], Resource.from_contents(schema)) for schema in _SCHEMAS.values())
 _VALIDATORS = {}
+
+
+def manifest_hash():
+    """The handshake identifies the exact bundle loaded by these validators."""
+    return _MANIFEST_HASH
 
 
 def _compiled_schema(key):

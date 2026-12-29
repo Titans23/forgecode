@@ -363,7 +363,7 @@ async def _run_interactive_chat(
                 inbox = getattr(resolved_session, 'inbox', None)
                 queued = inbox.peek() if inbox is not None and auto_queue else None
                 if queued is not None:
-                    from forge.messages import input_text
+                    from forge_core.messages import input_text
                     prompt = input_text(queued['content'])
                 else:
                     prompt = await read_terminal_prompt(resolved_terminal)
@@ -375,7 +375,7 @@ async def _run_interactive_chat(
                 continue
 
             if prompt.strip() == '/pending' and inbox is not None:
-                from forge.messages import input_text
+                from forge_core.messages import input_text
                 resolved_terminal.show_notice('Pending', '\n'.join(
                     f"{item['id']}: {item['mode']} — {input_text(item['content'])[:100]}"
                     for item in inbox.pending) or 'No queued inputs.')
@@ -389,7 +389,7 @@ async def _run_interactive_chat(
                 if queued is None:
                     resolved_terminal.show_notice('Pending', 'No queued inputs.')
                     continue
-                from forge.messages import input_text
+                from forge_core.messages import input_text
                 prompt = input_text(queued['content'])
                 auto_queue = True
 
@@ -758,7 +758,7 @@ FILE_MENTION_PATTERN = re.compile(r'(?<!\S)@([^\s]+)')
 
 def expand_file_mentions(prompt: str, root: Path) -> str:
     '''Attach bounded UTF-8 files and images referenced as @path.'''
-    from forge.messages import MAX_TEXT_BYTES, MAX_IMAGE_BYTES, image_block, normalize_input
+    from forge_core.messages import MAX_TEXT_BYTES, MAX_IMAGE_BYTES, image_block, normalize_input
     resolved_root = root.resolve()
     references: list[tuple[str, str]] = []
     images = []

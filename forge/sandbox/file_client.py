@@ -103,7 +103,7 @@ class FileWorkerClient:
                 raise ContractError('File helper session closed before submission',
                                     kind='SANDBOX_UNAVAILABLE' if cleanup['state'] == 'clean' else 'INDETERMINATE',
                                     code=-32010, details={'cleanup': cleanup}) from error
-            from forge.tool_types import ToolExecutionCancelled
+            from forge_core.tool_types import ToolExecutionCancelled
             raise ToolExecutionCancelled(cleanup, details={
                 **admission.get('diagnostics', getattr(error, 'details', {})),
                 'submitted': admission['submitted']}) from error
@@ -136,7 +136,7 @@ class FileWorkerClient:
             # Never a native-failure fallback; makes no OS sandbox claim.
             from forge.sandbox.process_owner import LocalProcessOwner
             from forge.release.processes import foreign_environment
-            from forge.tool_types import ToolExecutionCancelled
+            from forge_core.tool_types import ToolExecutionCancelled
             # The helper already uses an absolute interpreter. Its runtime must
             # not replace the task's executable search path, home or temp dir.
             environment = foreign_environment()

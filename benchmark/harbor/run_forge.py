@@ -182,7 +182,7 @@ async def run_turn(
         journal.append('evaluation_composition', {'plan_hash': composition['plan_hash'],
             'definition': composition['definition'], 'files': composition['files']})
     if frozen_configuration:
-        from forge.observability.events import Scope
+        from forge_core.observability.events import Scope
         scope=frozen_configuration['scope']
         journal.observation_scope=Scope(trace_id=scope['trace_id'],span_id=scope['span_id'],
             identities={key:scope[key] for key in ('run_id','trial_id')} | {'attempt_id':frozen_configuration['attempt_id']})

@@ -13,7 +13,7 @@ from forge_core.api import HarnessSession as _CoreSession
 from forge_core.events import event_dict as event_dict, TurnCompleted as TurnCompleted
 from forge.config import ForgeConfig, ModelSelection as ModelSelection, model_catalog, model_environment, session_credentials
 from forge.agents import AgentDefinition
-from forge.messages import UserInput as UserInput
+from forge_core.messages import UserInput as UserInput
 from forge.permissions.policy import PermissionManager
 from forge.runtime.dependencies import RuntimeBindings
 from forge_core.runtime.startup import ModelStartup

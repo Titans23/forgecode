@@ -15,7 +15,7 @@ from dotenv import dotenv_values
 from evals.native_swe import ROOT, NativeTaskAdapter, run_native_case
 from evals.runner import EvalOutcome
 from forge.config import ForgeConfig
-from forge.sessions.locking import exclusive_append
+from forge_core.sessions.locking import exclusive_append
 
 
 def digest(path):

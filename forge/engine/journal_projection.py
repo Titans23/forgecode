@@ -4,9 +4,9 @@ from hashlib import sha256
 from pathlib import Path
 
 from forge.protocol import ContractError
-from forge.engine.persistence import encoded, new_id, utc_now
+from forge_core.identifiers import encoded, new_id, utc_now
 from forge.sessions.store import SessionError, SessionStore
-from forge.storage_paths import private_storage_path
+from forge_core.storage_paths import private_storage_path
 
 
 class JournalProjector:

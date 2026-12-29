@@ -13,7 +13,8 @@ from benchmark.core.bundle import MAX_TOTAL, safe_name, staged_bundle, write_bun
 from forge.file_selection import file_identity, selected_file
 from benchmark.core.results import CATEGORIES, identity, read_results
 from forge.protocol import ContractError, canonical_hash, strict_loads, validate
-from forge.engine.persistence import encoded, new_id, sync_directory, utc_now
+from forge_core.identifiers import encoded, new_id, utc_now
+from forge.engine.persistence import sync_directory
 from forge.observability.export_queue import redact
 
 

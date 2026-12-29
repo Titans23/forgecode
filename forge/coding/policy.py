@@ -12,7 +12,7 @@ from forge_core.runtime.model_observation import ObservedModelClient
 from forge_core.events.model import ToolCall
 from forge_core.events.conversation import WorkspaceChanged, VerificationCompleted
 from forge.coding.verification import verification_from_result
-from forge.tool_types import ToolResult
+from forge_core.tool_types import ToolResult
 
 
 class CodingPolicy(NeutralPolicy):
@@ -51,7 +51,7 @@ class CodingPolicy(NeutralPolicy):
         self.coding_context.begin(prompt)
 
     async def enrich(self, ctx):
-        from forge.observability.events import current
+        from forge_core.observability.events import current
         recorder = current()
         c = self.conversation
         prompt = ctx.state.goal
@@ -212,7 +212,7 @@ class CodingPolicy(NeutralPolicy):
             c.verification_history.append(evidence)
             if self.journal is not None:
                 self.journal.append('verification_recorded', {'evidence': asdict(evidence)})
-            from forge.observability.events import current
+            from forge_core.observability.events import current
             recorder=current()
             if recorder:
                 await recorder.verification(evidence,call.id)
@@ -426,7 +426,7 @@ class CodingPolicy(NeutralPolicy):
                 or signature in self.delivery_repair_reasons):
             return False
         self.delivery_repair_reasons.add(signature)
-        from forge.observability.events import current
+        from forge_core.observability.events import current
         recorder=current()
         if recorder:
             attributes={'reason':'\n'.join(signature)[:1024],'workspace_revision':self.state.workspace_revision,

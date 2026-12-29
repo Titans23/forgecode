@@ -6,7 +6,7 @@ from time import monotonic_ns
 from uuid import uuid4
 
 from forge.protocol import ContractError
-from forge.identifiers import new_id, utc_now
+from forge_core.identifiers import new_id, utc_now
 from benchmark.core.spec import INFRASTRUCTURE_ERRORS, freeze_spec
 
 

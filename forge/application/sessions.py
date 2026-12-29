@@ -96,7 +96,7 @@ class TurnMessages:
             self.flush(final=True)
             call = event.tool_call
             status = 'running' if isinstance(event, ToolExecutionStarted) else ('completed' if event.result.success else 'failed')
-            from forge.observability.events import active
+            from forge_core.observability.events import active
             boundary=active.get()
             scope=boundary.recorder.tools.get((boundary.branch.span_id,call.id)) if boundary and isinstance(event,ToolExecutionCompleted) else None
             self.append('tool', call.name, tool_name=call.name, status=status,execution_id=scope.execution_id if scope else None)

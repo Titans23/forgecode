@@ -251,7 +251,7 @@ def _remove_passed_workspace(output: Path, owner: os.stat_result) -> None:
         raise ValueError('Verification workspace was redirected or replaced')
 
     # Use the same spelling as Journal writers only after verifying ownership.
-    from forge.storage_paths import private_storage_path
+    from forge_core.storage_paths import private_storage_path
     path = private_storage_path(path)
 
     def retry_readonly(function, name, error):

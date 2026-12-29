@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass, field
 from time import monotonic
 from uuid import uuid4
 
-from forge.tool_types import ToolResult
+from forge_core.tool_types import ToolResult
 from forge.process_output import bounded_local_sink, process_output
 
 
