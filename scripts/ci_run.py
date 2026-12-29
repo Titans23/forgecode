@@ -68,19 +68,37 @@ def conclude(jobs):
 
 def timing_summary(folder, result, output):
     """Report measured workload separately from end-to-end job latency."""
+    from collections import Counter
+    import re
+    from scripts.evidence_gate import owned_file
+    from scripts.test_partition import timings
+
     lines = ['### Full regression', '', '| Platform | Tests | Test seconds per shard | Max above mean |',
              '|---|---:|---|---:|']
+    slow = ['', '### Slowest test modules by cumulative case time', '',
+            '| Platform | Module | Seconds |', '|---|---|---:|']
     for target, counts in result['platforms'].items():
         times = []
+        costs = Counter()
         for i in range(1, result['shards'] + 1):
-            path = folder / f'portable-{target}-{i}' / 'ci/run-portable.json'
-            rows = json.loads(path.read_bytes())['evidence']
-            times.append(sum(r['seconds']['execute'] for r in rows if r['suite'] in {'unit', 'portable'}))
+            bundle = folder / f'portable-{target}-{i}'
+            evidence = json.loads(owned_file(bundle, 'ci/run-portable.json').read_bytes())['evidence']
+            rows = [row for row in evidence if row['suite'] in {'unit', 'portable'}]
+            times.append(sum(row['seconds']['execute'] for row in rows))
+            for row in rows:
+                path = owned_file(bundle, f"implementation/{row['evidence_id']}/junit.xml")
+                _, cases = timings(path)
+                for (module, _), seconds in cases.items():
+                    costs[module] += seconds
         skew = max(times) * len(times) / sum(times) - 1 if sum(times) else 0
         values = ', '.join(f'{value:.1f}' for value in times)
         lines.append(f'| {target} | {sum(counts.values())} | {values} | {skew:.1%} |')
+        for module, seconds in costs.most_common(5):
+            # Do not publish parameterized test names or raw markup in CI summaries.
+            label = re.sub(r'[^\w.-]', '_', module)[:160]
+            slow.append(f'| {target} | `{label}` | {seconds:.1f} |')
     with open(output, 'a', encoding='utf-8') as stream:
-        print('\n'.join(lines), file=stream)
+        print('\n'.join(lines + slow), file=stream)
 
 
 def main():

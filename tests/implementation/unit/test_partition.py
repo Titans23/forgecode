@@ -53,6 +53,33 @@ def test_invalid_weight_cannot_silently_hide_tests():
         partition(['tests/a.py::a'], 1, weights={'tests/a.py': float('nan')})
 
 
+def test_ci_summary_ranks_slow_modules_across_shards_without_showing_parameters(tmp_path):
+    from scripts.ci_run import timing_summary
+
+    target = 'windows-2025'
+    result = {'platforms': {target: {'unit': 2, 'portable': 2}}, 'shards': 2}
+    for index in (1, 2):
+        bundle = tmp_path / f'portable-{target}-{index}'
+        (bundle / 'ci').mkdir(parents=True)
+        rows = [{'suite': 'quality'}] if index == 1 else []
+        for suite, duration in [('unit', index), ('portable', 2 * index)]:
+            key = f'{suite}-{index}'
+            directory = bundle / 'implementation' / key
+            directory.mkdir(parents=True)
+            label = 'shared' if suite == 'portable' else key.replace('-', '_')
+            (directory / 'junit.xml').write_text(
+                f'<testsuite time="8"><testcase classname="tests.{label}" '
+                f'name="test_{index}[private input]" time="{duration}"/></testsuite>')
+            rows.append({'suite': suite, 'evidence_id': key, 'seconds': {'execute': 8}})
+        (bundle / 'ci/run-portable.json').write_text(json.dumps({'evidence': rows}))
+    output = tmp_path / 'summary.md'
+    timing_summary(tmp_path, result, output)
+    report = output.read_text(encoding='utf-8')
+    assert '16.0, 16.0' in report
+    assert report.index('tests.shared') < report.index('tests.unit_2') < report.index('tests.unit_1')
+    assert 'tests.shared` | 6.0' in report and 'private input' not in report
+
+
 def test_platform_aggregates_only_matching_complete_partitions(tmp_path):
     from scripts.evidence_gate import verify_platform
     from scripts.test_partition import partition
