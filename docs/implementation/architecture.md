@@ -75,6 +75,10 @@ CLI/API 使用 `open_runtime → create_runtime → Conversation.stream → Turn
 
 ### 模型与上下文
 
+`forge/coding/model_strategy.py` 负责把角色、会话选择、能力要求和禁用项转换为 `ModelPlan`。默认只有一个候选。显式配置备用候选时，宿主还需提供允许切换的错误类型，并用 `gateway_for_plan` 按引用绑定已授权的模型和凭据。主任务、探索、压缩及前台子 Agent 复用同一模型接口。意图识别由入口独立启用。
+
+`forge_core.events` 与旧导入共享类型。模型适配器产生文本、推理、工具参数、用量与响应终止事件。TurnRunner 按顺序结算工具，完整回合只发布一次 `TurnCompleted`。工作区和验证事实来自编程端。Core 将各次尝试、失败和取消写入 Journal，连续分片可以合并。CLI、渠道和 JSON 只消费公开事件，旧 RPC 保留独立的快照、游标和确认机制。只读回放不重新调用模型或执行工具。
+
 `forge_core.models` 提供 ModelClient、ProviderRegistry 和进程内 ModelGateway。每个宿主只使用本次授权的提供方和凭据。Core 的基础安装不含模型 SDK。旧模型入口转发到相同适配器。Anthropic、Chat Completions、Responses 和 Gemini 适配器输出相同事件；Chat 流解析在 `runtime/chat_stream.py`，输入转换与 OpenAI 轨迹导出共用实现。
 
 Anthropic 原始事件按顺序拼接 thinking、signature、text 和 tool_use。完整且通过校验的提供方状态随 Journal 保存，只向同模型/提供方续传；模型切换使用可移植消息投影。中断、截断或协议错误不发布可续传状态，历史丢失的数据不补造。

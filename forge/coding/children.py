@@ -3,7 +3,7 @@ from contextvars import ContextVar
 from dataclasses import replace
 
 from forge_core.runtime.children import child_models
-from forge.runtime.model_registry import config_for_alias
+from forge.runtime.model_registry import config_for_role
 
 
 _ancestor_backends = ContextVar("forge_ancestor_backends", default=())
@@ -20,8 +20,7 @@ class CodingChildren:
 
     async def open(self, request):
         parent = self.parent
-        alias = parent.agent_definition.role_models.get(request.role)
-        config = config_for_alias(parent, alias)[0] if alias else parent.model_config
+        config = config_for_role(parent, request.role)
         manager = parent.permission_manager
         neutral = request.definition.base == "core"
         options = replace(parent.session_options, agent=request.definition,

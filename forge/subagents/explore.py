@@ -146,7 +146,7 @@ class ExploreRepositoryTool(Tool[ExploreRepositoryInput]):
         event_recorder: Any | None = None,
     ) -> None:
         super().__init__(root)
-        self._client_factory = client_factory
+        self.client_factory = client_factory
         self.tool_backend = tool_backend
         self.event_recorder = event_recorder
 
@@ -155,9 +155,9 @@ class ExploreRepositoryTool(Tool[ExploreRepositoryInput]):
         return {'source': 'subagent', 'name': 'explore'}
 
     def _create_client(self) -> ModelClient:
-        if self._client_factory is not None:
-            return self._client_factory()
-        from forge.runtime.providers import create_model_client
+        if self.client_factory is not None:
+            return self.client_factory()
+        from forge.runtime.factory import create_model_client
 
         return create_model_client()
 

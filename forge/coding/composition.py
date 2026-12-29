@@ -105,7 +105,8 @@ class CodingComposition:
             conversation.model_alias = state.model_selection['alias'] if state and state.model_selection else agent.role_models.get('main', 'default')
             explore = registry.implementation('explore_repository')
             if explore is not None:
-                explore.client_factory = lambda: conversation.create_role_client('explore')
+                from forge_core.runtime.children import child_models
+                explore.client_factory = child_models(conversation, lambda: conversation.create_role_client('explore'))
             return conversation
 
         return RuntimeParts(registry, authorizer=options.pop('permission_manager', None),

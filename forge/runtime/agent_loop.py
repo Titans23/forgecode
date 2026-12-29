@@ -329,10 +329,8 @@ class Conversation(_SharedConversation):
         return self.permission_status()
 
     def create_role_client(self, role):
-        from forge.runtime.model_registry import config_for_alias
-        alias = self.agent_definition.role_models.get(role)
-        config = config_for_alias(self, alias)[0] if alias else self.model_config
-        return self.model_factory(config)
+        from forge.runtime.model_registry import config_for_role
+        return self.model_factory(config_for_role(self, role))
 
     def summary_model_client(self):
         if not getattr(getattr(self, 'agent_definition', None), 'role_models', {}).get('summary'):
@@ -789,36 +787,40 @@ class Conversation(_SharedConversation):
             raise ValueError('Use await session_resume_with_hooks() to restore a different sandbox mode')
         if self.session_journal is not None and state.info.session_id == self.session_journal.session_id:
             return f'Session {state.info.session_id} is already active.'
-        selected = client = None
-        if state.model_selection and hasattr(self, 'model_factory'):
-            from forge.runtime.model_registry import ModelSelection
-            selected = ModelSelection(**state.model_selection['selection']).resolve(self.model_environment, self.default_model_config)
-            client = self.model_factory(selected)
-        if self.session_journal is not None:
-            try:
+        client = router = None
+        if hasattr(self, 'model_factory'):
+            from forge.runtime.model_registry import restored_profile
+            alias, selected = restored_profile(self, state)
+            if selected != self.model_config:
+                client = self.model_factory(selected)
+                if any(client is previous for previous in self._model_clients() if previous is not None):
+                    raise ValueError('Cannot reuse the active transport for a different session profile')
+        try:
+            if client is not None and self.intent_router is not None:
+                router = self.model_factory(selected, max_tokens=600)
+            if self.session_journal is not None:
                 self.session_journal.record_stopped()
-            except BaseException:
-                if client is not None:
-                    self.retired_model_clients.append(client)
-                raise
+        except BaseException:
+            # Synchronous history changes defer teardown to the owning session.
+            self.retired_model_clients.extend(c for c in (client, router) if c is not None)
+            raise
         if client is not None:
             self.retired_model_clients.append(self.client)
             self.client, self.model_config = client, selected
-            self.model_alias = state.model_selection['alias']
             if self.intent_router is not None:
                 self.retired_model_clients.append(self.intent_router.client)
-                self.intent_router.client = client
+                self.intent_router.client = router
         self.messages[:] = list(state.messages)
         self._reset_history_context()
         self.inbox.restore(state.pending_inputs)
         self.verification_history[:] = state.verification_history
         if self.task_manager is not None:
             self.task_manager.restore(state.active_task)
-        if state.info.model and hasattr(self.client, 'model'):
+        if hasattr(self, 'model_factory'):
+            self.model_alias = alias
+        elif state.info.model and hasattr(self.client, 'model'):
+            # Legacy injected conversations without a factory keep their original interface.
             self.client.model = state.info.model
-            if hasattr(self, 'model_config'):
-                from dataclasses import replace
-                self.model_config = replace(self.model_config, model_id=state.info.model)
             router_client = getattr(self.intent_router, 'client', None)
             if router_client is not None and hasattr(router_client, 'model'):
                 router_client.model = state.info.model

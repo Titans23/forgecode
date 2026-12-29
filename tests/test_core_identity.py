@@ -153,3 +153,16 @@ def test_shared_interfaces_preserve_host_defaults_and_capabilities():
     assert plugins.PluginTool(*args).permission_request({}).capability == 'repository.read'
     assert trajectory.journal_events is core_trajectory.journal_events
     assert trajectory.journal_to_openai is core_trajectory.journal_to_openai
+
+
+def test_public_event_entry_point_shares_the_existing_types_and_safe_projection():
+    from forge_core import events
+    from forge_core.runtime import state as core
+    for name in ('ModelStreamEvent', 'ConversationEvent', 'ModelTextDelta', 'ModelProviderState',
+                 'ModelResponseCompleted', 'ModelCallFailed', 'ToolExecutionCompleted',
+                 'WorkspaceChanged', 'VerificationCompleted', 'TurnCompleted'):
+        assert getattr(state, name) is getattr(events, name) is getattr(core, name)
+    assert event_dict is events.event_dict
+    assert 'not-visible' not in json.dumps(event_dict(events.ModelProviderState('test', {'secret': 'not-visible'})))
+    with pytest.raises(TypeError):
+        event_dict(make_dataclass('ModelTextDelta', ['text'])('lookalike'))

@@ -87,7 +87,12 @@ from forge.api import AgentDefinition, HarnessSession, SessionOptions
 from forge.config import ForgeConfig
 from forge.runtime.state import ModelTextDelta, ModelResponseCompleted, ModelToolCallCompleted, ToolCall
 from forge_core.runtime.state import ToolCall as CoreToolCall
-assert CoreToolCall is ToolCall
+from forge.runtime.providers import create_model_client
+from forge.runtime.model_client import ModelClient
+from forge_core.models import ModelClient as CoreClient
+assert callable(create_model_client) and ModelClient is CoreClient
+from forge_core.events import ModelTextDelta as PublicDelta, ModelResponseCompleted as PublicTerminal
+assert CoreToolCall is ToolCall and ModelTextDelta is PublicDelta and ModelResponseCompleted is PublicTerminal
 for name in ('forge', 'forge_core'):
     assert Path(importlib.util.find_spec(name).origin).is_relative_to(sys.prefix)
 for name in ('anthropic', 'openai', 'httpx', 'mcp', 'openpyxl', 'yaml', 'typer', 'prompt_toolkit'):
@@ -114,9 +119,19 @@ async def main():
     from forge.sessions.trajectory import journal_to_openai
     calc = AgentDefinition(name='calculator', base='core', plugins=(PluginSpec(sys.argv[2], trusted=True),))
     for agent in (AgentDefinition.core(), calc):
-        options = SessionOptions(agent=agent, data_root=Path(sys.argv[1]),
-                                 config=ForgeConfig(api_key='unused', model_id='offline'))
-        async with await HarnessSession.open(options, model_client_factory=lambda *a, **k: Model()) as session:
+        from forge.coding.model_strategy import CodingModelStrategy, gateway_for_plan
+        from forge_core.models import ModelRequest, ModelTarget, ProviderRegistry, Requirements
+        profile = ForgeConfig(api_key='unused', model_id='offline', provider='demo', base_url='https://offline.invalid')
+        options = SessionOptions(agent=agent, data_root=Path(sys.argv[1]), config=profile)
+        def factory(config, **kwargs):
+            if not agent.plugins:
+                return Model()
+            providers = ProviderRegistry()
+            providers.register('demo', lambda *args, **kw: Model())
+            strategy = CodingModelStrategy({}, {'default': ModelTarget('demo', 'offline', 'default')})
+            plan = strategy(ModelRequest('main', requirements=Requirements(tools=True)))
+            return gateway_for_plan(plan, {'default': config}, registry=providers)
+        async with await HarnessSession.open(options, model_client_factory=factory) as session:
             assert session.backend is None
             result = await session.run('hello')
             assert result.text == 'ok' and result.model_calls == (2 if agent.plugins else 1)

@@ -319,3 +319,165 @@ def activate(ctx, config):
         journals = '\n'.join(p.read_text(encoding='utf-8') for p in (tmp_path / 'data').rglob('*.jsonl'))
         assert 'A matching deny rule applies' in journals
     asyncio.run(run())
+
+
+def test_plan_is_pure_bounded_by_host_references_and_reusable(monkeypatch):
+    from forge_core.models import (ModelTarget, ModelRequest, Requirements, ModelCallError,
+                                    ModelCapabilities, ProviderRegistry)
+    from forge.coding.model_strategy import CodingModelStrategy, gateway_for_plan
+    from forge.config import ConfigurationError
+    targets = {k: ModelTarget(k, name, k) for k, name in [('local', 'first'), ('alternate', 'second')]}
+    strategy = CodingModelStrategy({'explore': 'local'}, targets,
+        fallbacks={'explore': ('alternate',)}, fallback_on=frozenset({'connection_error'}),
+        timeout_seconds=5, max_retries=0)
+    request = ModelRequest('explore', requirements=Requirements(tools=True, context_tokens=128))
+    plan = strategy(request)
+    assert plan.candidates == tuple(targets.values()) and plan == strategy(request)
+    assert strategy(replace(request, forbidden=frozenset({'second'}))).candidates == (targets['local'],)
+    with pytest.raises(ConfigurationError, match='prohibited'):
+        strategy(replace(request, forbidden=frozenset({'local'})))
+    assert CodingModelStrategy({}, targets)(ModelRequest('worker', 'local')).candidates == (targets['local'],)
+    made, closed = [], []
+    class Offline(Model):
+        async def stream(self, **kwargs):
+            if self.model == 'first':
+                raise ModelCallError('connection_error', 'offline', retryable=True)
+            yield ModelTextDelta('ok')
+            yield ModelResponseCompleted('end_turn')
+        async def aclose(self):
+            closed.append(self.model)
+    def create(config, *, max_tokens, max_retries):
+        assert max_retries == 0
+        made.append(config.model_id)
+        return Offline(config)
+    profiles = {key: ForgeConfig(api_key='not-a-real-secret', model_id=t.model, provider=key,
+                                base_url='https://offline.invalid') for key, t in targets.items()}
+    registry = ProviderRegistry()
+    for key in targets:
+        registry.register(key, create, capabilities=ModelCapabilities(context_window=4096))
+    with pytest.raises(ConfigurationError, match='authorized'):
+        gateway_for_plan(plan, {'local': profiles['alternate']}, registry=registry)
+    assert 'not-a-real-secret' not in repr(plan)
+    gateway = gateway_for_plan(plan, profiles, registry=registry)
+    assert not made
+    monkeypatch.setattr('forge_core.models.gateway.retry_delay', lambda *_: 0)
+    async def run():
+        events = [e async for e in gateway.stream([{'role': 'user', 'content': 'hi'}])]
+        assert events[-2:] == [ModelTextDelta('ok'), ModelResponseCompleted('end_turn')]
+        await gateway.aclose()
+    asyncio.run(run())
+    assert made == closed == ['first', 'second']
+
+
+def test_main_summary_review_and_session_selection_do_not_add_requests(tmp_path, monkeypatch):
+    monkeypatch.setenv('SECOND_KEY', 'second-fixture')
+    opts = options(tmp_path)
+    roles = {'main': 'second', 'summary': 'compression', 'review': 'reviewer'}
+    aliases = {**opts.models, **{name: dict(provider='openai_chat', model=name, api_key_env='SECOND_KEY')
+                                for name in ('compression', 'reviewer')}}
+    opts = replace(opts, agent=replace(opts.agent, role_models=roles), models=aliases)
+    made = []
+    def create(config, **kwargs):
+        made.append(Model(config))
+        return made[-1]
+    async def run():
+        async with await HarnessSession.open(opts, model_client_factory=create) as session:
+            c = session.conversation
+            assert [m.model for m in made] == ['beta']
+            assert (await session.run('ask')).model_calls == 1
+            assert c.summary_model_client() is c.summary_model_client()
+            assert c.summary_model_client().model == 'compression'
+            reviewer = c.create_role_client('review')
+            assert reviewer.model == 'reviewer'
+            await reviewer.aclose()
+            assert [m.model for m in made] == ['beta', 'compression', 'reviewer']
+        assert all(m.closed for m in made)
+    asyncio.run(run())
+
+
+def test_switch_failure_cannot_close_the_borrowed_active_transport(tmp_path, monkeypatch):
+    monkeypatch.setenv('SECOND_KEY', 'fixture')
+    opts = options(tmp_path)
+    client = Model(opts.config)
+    async def run():
+        async with await HarnessSession.open(opts, model_client_factory=lambda *a, **k: client) as session:
+            before = session.journal.path.read_bytes()
+            with pytest.raises(ValueError):
+                await session.set_model('small')
+            assert not client.closed and session.journal.path.read_bytes() == before
+            assert (await session.run('after')).text == 'alpha'
+        assert client.closed
+    asyncio.run(run())
+
+
+def test_fork_changes_model_without_mutating_or_disclosing_the_source(tmp_path):
+    opts = options(tmp_path)
+    async def run():
+        async with await HarnessSession.open(opts, model_client_factory=Model) as first:
+            await first.run('hello')
+            original = first.session_id
+            path = first.journal.path
+        before = path.read_bytes()
+        other = replace(opts, config=ForgeConfig(provider='openai_chat', model_id='beta', api_key='fixture'))
+        with pytest.raises(ValueError, match='provider'):
+            await HarnessSession.open(other, model_client_factory=Model, resume_identifier=original)
+        async with await HarnessSession.open(other, model_client_factory=Model, resume_identifier=original,
+                                             fork_session=True, model_override='gamma') as fork:
+            assert fork.session_id != original and path.read_bytes() == before
+            assert fork.conversation.client.model == 'gamma'
+            assert all('provider_state' not in row for row in fork.conversation.messages)
+            assert (await fork.run('again')).text == 'gamma'
+        assert path.read_bytes() == before
+    asyncio.run(run())
+
+
+def test_in_place_resume_rebinds_endpoint_instead_of_relabeling_a_client(tmp_path, monkeypatch):
+    monkeypatch.setenv('SIDE_KEY', 'fixture')
+    opts = options(tmp_path)
+    opts = replace(opts, models={'side': dict(provider='anthropic', model='same-family',
+                                             base_url='https://side.invalid', api_key_env='SIDE_KEY')})
+    made = []
+    def factory(config, **kwargs):
+        made.append(Model(config))
+        return made[-1]
+    async def run():
+        async with await HarnessSession.open(opts, model_client_factory=factory) as original:
+            await original.run('original')
+            original_id = original.session_id
+        async with await HarnessSession.open(opts, model_client_factory=factory) as current:
+            await current.set_model('side')
+            await current.run('temporary')
+            previous = current.conversation.client
+            current.conversation.session_resume(original_id)
+            assert previous.model == 'same-family'
+            assert current.conversation.model_alias == 'default'
+            assert current.conversation.model_config.base_url == opts.config.base_url
+            assert current.conversation.client is not previous
+            assert (await current.run('restored')).text == 'alpha'
+        assert all(c.closed for c in made)
+    asyncio.run(run())
+
+
+def test_failed_router_replacement_drains_only_new_clients(tmp_path, monkeypatch):
+    monkeypatch.setenv('SECOND_KEY', 'fixture')
+    root = tmp_path / 'project'
+    root.mkdir()
+    opts = replace(options(tmp_path), root=root, agent=AgentDefinition(tools=(), features=('tasks',)),
+                   profile=RunProfile(intent_routing=True))
+    made = []
+    def factory(config, **kwargs):
+        if config.model_id == 'beta' and kwargs.get('max_tokens') == 600:
+            raise RuntimeError('router unavailable')
+        made.append(Model(config))
+        return made[-1]
+    async def run():
+        async with await HarnessSession.open(opts, model_client_factory=factory) as session:
+            old, router = session.conversation.client, session.conversation.intent_router.client
+            before = session.journal.path.read_bytes()
+            with pytest.raises(RuntimeError, match='router unavailable'):
+                await session.set_model('second')
+            assert session.conversation.client is old and session.conversation.intent_router.client is router
+            assert not old.closed and not router.closed and made[-1].closed
+            assert session.journal.path.read_bytes() == before
+        assert all(c.closed for c in made)
+    asyncio.run(run())

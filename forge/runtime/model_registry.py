@@ -5,8 +5,6 @@ import json
 from urllib.parse import urlsplit
 
 from forge.config import ForgeConfig, ConfigurationError, model_environment
-
-
 from forge_core.models import ProviderError, ProviderRegistry as _CoreRegistry
 
 
@@ -65,14 +63,45 @@ def model_catalog(options):
 
 
 def initial_config(options):
-    environment = model_environment(options.root / '.env' if options.root else None, normalize_aliases=False)
-    alias = options.agent.role_models.get('main')
-    if alias and alias != 'default':
-        values = model_catalog(options)
-        if alias not in values:
-            raise ConfigurationError(f'Unknown model alias: {alias}')
-        return ModelSelection(**values[alias]).resolve(environment, options.config)
-    return options.config or ForgeConfig.from_env(model_environment(options.root / '.env' if options.root else None))
+    from forge.coding.model_strategy import role_plan
+    path = options.root / '.env' if options.root else None
+    default = options.config
+    if default is None and options.agent.role_models.get('main', 'default') in ('', 'default'):
+        default = ForgeConfig.from_env(model_environment(path))
+    aliases = model_catalog(options) if options.agent.role_models.get('main') else {}
+    target, = role_plan(options.agent, 'main', aliases, default).candidates
+    if target.credential_ref == 'default':
+        return default
+    return ModelSelection(**aliases[target.credential_ref]).resolve(
+        model_environment(path, normalize_aliases=False), default)
+
+
+def config_for_role(conversation, role):
+    from forge.coding.model_strategy import role_plan
+    active = (conversation.model_alias, conversation.model_config)
+    target, = role_plan(conversation.agent_definition, role, conversation.model_aliases,
+                        conversation.default_model_config, active=active).candidates
+    if (target.credential_ref, target.provider, target.model) == (
+            conversation.model_alias, conversation.model_config.provider, conversation.model_config.model_id):
+        return conversation.model_config
+    return config_for_alias(conversation, target.credential_ref)[0]
+
+
+def restored_profile(conversation, state):
+    """Recover a saved choice without mutating the active transport in place."""
+    from dataclasses import replace
+    if state.model_selection:
+        selected = ModelSelection(**state.model_selection['selection']).resolve(
+            conversation.model_environment, conversation.default_model_config)
+        alias = state.model_selection['alias']
+    else:
+        selected = conversation.default_model_config
+        alias = conversation.agent_definition.role_models.get('main') or 'default'
+        if state.info.model:
+            selected = replace(selected, model_id=state.info.model)
+    if state.info.provider and state.info.provider != selected.provider:
+        raise ConfigurationError('Stored provider differs from its model selection')
+    return alias, selected
 
 
 def config_for_alias(conversation, alias):
@@ -114,16 +143,24 @@ def portable_history(messages):
 
 async def select_model(conversation, alias):
     conversation._require_idle()
+    conversation._require_jobs_idle()
     if conversation._close_task is not None:
         raise RuntimeError('Session is closing')
     config, selection = config_for_alias(conversation, alias)
     if config == conversation.model_config and alias == conversation.model_alias:
         return {'alias': alias, 'provider': config.provider, 'model': config.model_id, 'changed': False}
-    client = conversation.model_factory(config)
+    from forge_core.runtime.startup import ModelStartup
+    previous_clients = {id(c) for c in conversation._model_clients() if c is not None}
+    pending = ModelStartup(conversation.model_factory)
+    client = pending.create(config)
     router_client = None
     try:
+        if id(client) in previous_clients and config != conversation.model_config:
+            raise ConfigurationError('A different model needs a separate transport')
         if conversation.intent_router is not None:
-            router_client = conversation.model_factory(config, max_tokens=600)
+            router_client = pending.create(config, max_tokens=600)
+            if id(router_client) in previous_clients and config != conversation.model_config:
+                raise ConfigurationError('A different router model needs a separate transport')
         from forge.runtime.capabilities import capabilities_for
         from forge.context.manager import context_stats, request_output_tokens
         history = portable_history(conversation.messages)
@@ -144,12 +181,13 @@ async def select_model(conversation, alias):
             'input_modalities': config.input_modalities}
         if conversation.session_journal:
             conversation.session_journal.append('model_selected', {'alias': alias, 'selection': public, 'messages': history})
-    except BaseException:
-        for candidate in (client, router_client):
-            close = getattr(candidate, 'aclose', None)
-            if close:
-                await close()
+    except BaseException as error:
+        pending.clients[:] = [c for c in pending.clients if id(c) not in previous_clients]
+        failures = await pending.close()
+        if failures:
+            error.cleanup_report = {'state': 'unknown', 'client_close_errors': failures}
         raise
+    pending.release()
     previous = conversation.client
     conversation.client, conversation.model_config = client, config
     conversation.messages[:] = history

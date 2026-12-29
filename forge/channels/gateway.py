@@ -15,7 +15,7 @@ from forge.channels.base import ChannelAdapter
 from forge.channels.config import ChannelConfig
 from forge.channels.models import ApprovalAction, InboundMessage, OutboundMessage
 from forge.permissions.policy import ApprovalResponse, PermissionRequest
-from forge.runtime.state import (
+from forge_core.events import (
     ModelCallCompleted,
     ModelCallFailed,
     ModelCallStarted,

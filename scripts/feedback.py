@@ -26,6 +26,8 @@ _ROUTES = {
     'forge/tools/search.py': ('tests/tools/test_filesystem_search.py', 'tests/tools/test_search_budget.py',
                               'tests/runtime/test_permission_boundaries.py'),
     'forge/config.py': ('tests/test_config.py', 'tests/test_model_selection.py', 'tests/test_cli.py'),
+    'forge/coding/model_strategy.py': ('tests/test_model_selection.py', 'tests/subagents/test_explore.py',
+                                       'tests/test_core_identity.py', 'tests/runtime/test_shared_usage.py'),
     'forge/runtime/model_registry.py': ('tests/test_model_selection.py', 'tests/runtime/test_model_boundary.py',
                                         'tests/runtime/test_native_providers.py', 'tests/runtime/test_transport_retry.py'),
     'forge/runtime/retry.py': ('tests/runtime/test_transport_retry.py', 'tests/runtime/test_native_providers.py',

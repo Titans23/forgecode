@@ -294,3 +294,44 @@ def test_restricted_backend_rejects_explore_with_another_execution_boundary(tmp_
         {'question': 'Must not escape the prepared boundary.'}), ToolRegistry([tool])))
     assert result.error.code == 'CAPABILITY_UNSATISFIED'
     assert client.calls == []
+
+
+@pytest.mark.parametrize('borrowed', [False, True])
+def test_composed_explore_obeys_role_and_preserves_parent_ownership(tmp_path, monkeypatch, borrowed):
+    from forge.api import AgentDefinition, HarnessSession, SessionOptions
+    from forge.config import ForgeConfig
+    root = tmp_path / 'project'
+    root.mkdir()
+    monkeypatch.setenv('EXPLORE_TEST_KEY', 'unused')
+    opts = SessionOptions(root=root, data_root=tmp_path / 'state',
+        config=ForgeConfig(api_key='fixture', model_id='main'),
+        agent=AgentDefinition(tools=('explore_repository',), features=(),
+                              role_models={} if borrowed else {'explore': 'fast'}),
+        models={'fast': dict(provider='openai_chat', model='research', api_key_env='EXPLORE_TEST_KEY')})
+    class Offline(FakeExploreClient):
+        closed = 0
+        async def aclose(self):
+            self.closed += 1
+
+    made, requests = [], []
+    def factory(config, **kwargs):
+        requests.append(config.model_id)
+        if made and borrowed:
+            return made[0]
+        instance = Offline(valid_report())
+        instance.model, instance.provider = config.model_id, config.provider
+        made.append(instance)
+        return instance
+
+    async def run():
+        async with await HarnessSession.open(opts, model_client_factory=factory) as session:
+            assert requests == ['main']
+            tool = session.conversation.registry.implementation('explore_repository')
+            result = await tool.run({'question': 'Trace the dispatcher.'})
+            assert result.success and result.metadata['read_only']
+            assert requests == ['main', 'main' if borrowed else 'research']
+            assert made[0].closed == 0
+            if not borrowed:
+                assert made[1].closed == 1 and not made[0].calls
+        assert all(c.closed == 1 for c in made)
+    asyncio.run(run())

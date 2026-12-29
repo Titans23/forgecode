@@ -1,5 +1,6 @@
 '''Architecture checks for the intentionally small model boundary.'''
 
+import ast
 from pathlib import Path
 
 
@@ -9,8 +10,11 @@ def test_anthropic_sdk_is_external_to_application() -> None:
 
     for path in forge_root.rglob('*.py'):
         source = path.read_text(encoding='utf-8')
-        if 'from anthropic' in source or 'import anthropic' in source:
-            unexpected_imports.append(path.relative_to(forge_root).as_posix())
+        for node in ast.walk(ast.parse(source)):
+            names = ([item.name for item in node.names] if isinstance(node, ast.Import) else
+                     [node.module] if isinstance(node, ast.ImportFrom) and node.module else [])
+            if any(name.partition('.')[0] in {'anthropic', 'openai'} for name in names):
+                unexpected_imports.append(path.relative_to(forge_root).as_posix())
 
     assert unexpected_imports == []
 

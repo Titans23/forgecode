@@ -32,6 +32,9 @@ def test_quick_and_related_plans_are_local_and_cover_real_targets():
     assert not any(t.startswith('tests/test_config.py::') for t in targets)
     assert 'tests/test_model_selection.py' in targets
     assert 'tests/runtime/test_transport_retry.py' in feedback.related(ROOT, ['forge/runtime/retry.py'])
+    strategy = 'forge/coding/model_strategy.py'
+    assert {'tests/test_model_selection.py', 'tests/subagents/test_explore.py'} <= set(feedback.related(ROOT, [strategy]))
+    assert feedback.ci_plan(ROOT, [('M', strategy)])['mode'] == 'full'
 
 
 @pytest.mark.parametrize('change', ['unknown.py', 'forge/permissions/policy.py', 'core-artifact.lock',

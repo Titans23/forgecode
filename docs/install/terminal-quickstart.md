@@ -71,6 +71,8 @@ forge config
 }
 ```
 
+角色选择按需生效。`main` 决定新会话的初始模型，`summary` 用于压缩，`explore` 用于显式加载的探索工具，`worker` 和显式注册的 `review` 等角色用于前台子 Agent。未指定子角色时沿用当前会话配置。配置角色不会自动启动审查、探索或额外的模型请求。
+
 `forge config models` 或 `/models` 列出别名；空闲时 `/model fast` 切换，SDK 对应 `await session.set_model('fast')`。切换不调用模型，原 Journal 保留，提供方私有续传状态不跨模型复用。含图像历史要求目标声明图像能力。Chat 网关可配置 `chat_token_field: "max_tokens"`，默认是 `max_completion_tokens`。
 
 默认上下文/输出容量为 262,144/65,536 tokens，可用 `MODEL_CONTEXT_WINDOW`、`MODEL_MAX_TOKENS` 覆盖，实际服务必须支持。压缩按窗口预留与近期历史工作，实际输出额度随可用窗口缩小；这些是单请求容量，不是累计用量预算。

@@ -149,6 +149,37 @@ def test_consumers_preserve_one_durable_lifecycle(tmp_path, consumer, outcome):
     asyncio.run(run())
 
 
+def test_public_json_and_read_only_exports_share_the_completed_turn(tmp_path):
+    from forge_core.events import event_dict
+    from forge.sessions.trajectory import journal_to_atif, journal_to_openai
+
+    async def run():
+        conversation, journal, store, model = conversation_fixture(tmp_path, 'completed')
+        try:
+            projected = [json.loads(json.dumps(event_dict(event), allow_nan=False))
+                         async for event in conversation.stream('Read note.txt')]
+            kinds = [event['type'] for event in projected]
+            assert kinds.count('ModelResponseCompleted') == kinds.count('ModelCallCompleted') == 2
+            assert kinds.index('ModelResponseCompleted') < kinds.index('ToolExecutionStarted')
+            assert kinds.count('ToolExecutionCompleted') == kinds.count('TurnCompleted') == 1
+            assert kinds[-1] == 'TurnCompleted' and 'ModelProviderState' not in kinds
+            result = projected[-1]['payload']['result']
+            assert result['model_calls'] == 2 and result['text'] == 'Read the note.'
+            assert (result['usage']['input_tokens'], result['usage']['output_tokens']) == (20, 4)
+            before = journal.path.read_bytes()
+            for _ in range(2):
+                assert not store.load(journal.session_id).indeterminate_tools
+                rows = journal_to_openai(journal.path)
+                assert len(rows) == 2 and rows[-1]['messages'][-1]['content'] == result['text']
+                assert rows[0]['messages'][-1]['tool_calls'][0]['id'] == 'read-once'
+                assert result['text'] in json.dumps(journal_to_atif(journal.path)['steps'])
+            assert model.calls == 2 and journal.path.read_bytes() == before
+            assert recorded_types(journal)['tool_completed'] == 1
+        finally:
+            await conversation.runtime_close()
+    asyncio.run(run())
+
+
 def test_closing_consumer_after_tool_result_keeps_committed_facts(tmp_path):
     async def run():
         conversation, journal, store, model = conversation_fixture(tmp_path, 'completed')

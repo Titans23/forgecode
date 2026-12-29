@@ -9,7 +9,8 @@ import asyncio
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
-from forge_core.api import HarnessSession as _CoreSession, event_dict as event_dict
+from forge_core.api import HarnessSession as _CoreSession
+from forge_core.events import event_dict as event_dict, TurnCompleted as TurnCompleted
 from forge.config import ForgeConfig, model_environment
 from forge.agents import AgentDefinition
 from forge.messages import UserInput as UserInput
@@ -17,7 +18,7 @@ from forge.permissions.policy import PermissionManager
 from forge.runtime.dependencies import RuntimeBindings
 from forge.runtime.startup import ModelStartup
 from forge.runtime.factory import create_runtime
-from forge.runtime.state import TurnCompleted as TurnCompleted, TurnResult as TurnResult
+from forge.runtime.state import TurnResult as TurnResult
 from forge.runtime.model_registry import ProviderRegistry, ModelSelection as ModelSelection, model_catalog
 from forge.sessions.trajectory import TrajectoryRecorder, sanitize as sanitize
 

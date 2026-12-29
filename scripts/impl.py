@@ -42,6 +42,8 @@ SYMBOLS = {
     'model': ('forge_core/models/gateway.py', ['ModelGateway.stream', 'ProviderClient.stream', '_attempts']),
     'providers': ('forge_core/models/registry.py', ['ProviderRegistry.create', 'ProviderRegistry.bind']),
     'model_host': ('forge/runtime/factory.py', ['create_model_client']),
+    'model_strategy': ('forge/coding/model_strategy.py', ['CodingModelStrategy.__call__', 'gateway_for_plan']),
+    'event_projection': ('forge_core/events/__init__.py', ['event_dict']),
     'journal': ('forge_core/sessions/store.py', ['SessionJournal.append', 'SessionJournal._append_locked', 'SessionStore.create', 'SessionStore.open', 'SessionStore.load']),
     'benchmark_catalog': ('benchmark/catalog.py', ['BenchmarkSpec']),
     'benchmark_runner': ('benchmark/harbor/run_forge.py', ['run_turn', 'main']),

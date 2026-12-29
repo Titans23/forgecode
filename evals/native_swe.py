@@ -20,7 +20,7 @@ from evals.swe_lite_environment import checked, install_task_environment, task_e
 from evals.swe_lite_grader import assessment
 from forge.api import HarnessSession, RunProfile, SessionOptions
 from forge.config import ForgeConfig
-from forge.runtime.providers import create_model_client
+from forge.runtime.factory import create_model_client
 from forge.sandbox.path_policy import PathPolicy, inspect_path
 from forge.sandbox.workspace_transfer import TransferLimits, WorkspaceSnapshot, decode_tree
 from forge.sessions.store import SessionStore
