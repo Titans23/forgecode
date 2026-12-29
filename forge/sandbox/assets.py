@@ -7,12 +7,12 @@ import sys
 SCHEMA = 'forge.bridge.runtime.v2'
 # The reviewed packaged inventory binds every byte, including both workspace
 # aliases. Update it with the component version after a two-platform rebuild.
-VERSION = '0.1.0.dev1'
+VERSION = '0.1.0'
 PROTOCOL = 'forge.dsh.jsonl.v1'
 TAGS = {'win32-x64': 'win_amd64', 'linux-x64': 'linux_x86_64'}
 MANIFEST_SHA256 = {
-    'win32-x64': '53d6c40bdd056b80def499fbe002f353bcac35a050356d230317e8f9e0090ecf',
-    'linux-x64': '0ab3a8160d930f5f7e92e531f6daa79b9b1e5ef1791bf444aa7fab8ca8b1cda9',
+    'win32-x64': '21a628ccb4a4299e2d8da0afeb5f971b5ff94b3ef25132d0bc651507b36fe685',
+    'linux-x64': 'f464fe7cd50dff78d95a0a1df1e314d38c7800be5f0a9b752d8530744aca80bd',
 }
 MANIFEST = 'sandbox_bridge/runtime-manifest.json'
 PTY = 'node_modules/node-pty/prebuilds/'
