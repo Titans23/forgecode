@@ -114,6 +114,10 @@ def main():
                     compiled.unlink()
                     compiled.with_suffix('.d.ts').unlink(missing_ok=True)
             subprocess.run([node, str(ROOT / 'node_modules/typescript/bin/tsc'), '-p', str(ROOT / project / 'tsconfig.json')], cwd=ROOT, check=True)
+            if project == 'packages/contracts':
+                subprocess.run([node, str(ROOT / project / 'emit.mjs')], cwd=ROOT, check=True)
+    if digest(ROOT / 'packages/contracts/dist/generated/schemas.json') != digest(ROOT / 'forge/application/_generated_contracts.json'):
+        raise ValueError('Compiled Bridge schemas differ from the application contract bundle')
     package_lock = json.loads((ROOT / 'package-lock.json').read_text(encoding='utf-8'))
     files = {'package.json', 'sandbox_bridge/package.json', 'packages/contracts/package.json'}
     for directory in (*dependency_paths(package_lock), 'sandbox_bridge/dist', 'packages/contracts/dist'):

@@ -8069,7 +8069,7 @@
     },
     {
       "path": "packages/contracts/dist/generated/schemas.json",
-      "sha256": "64d179b19ef943deb1cfbacb80ab25a75ac6d28419833bfdddd6b26f4de276dd"
+      "sha256": "55fc338a8726731321284029d67c7c1784aeb29624c2ae0bc6addc4b71d2829b"
     },
     {
       "path": "packages/contracts/dist/generated/types.d.ts",
@@ -8089,7 +8089,7 @@
     },
     {
       "path": "packages/contracts/package.json",
-      "sha256": "02f7ce2aad408daf1aa45854207efd9a8da1229794e41f237d8df53b7068d55f"
+      "sha256": "ee13f333b50b10d5d11125145a7c8f11bf9e362f74f3e91e49042a64672785dd"
     },
     {
       "path": "sandbox_bridge/dist/dispatcher.js",

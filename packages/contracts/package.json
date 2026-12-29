@@ -7,7 +7,7 @@
     "./core": { "types": "./dist/core.d.ts", "default": "./dist/core.js" } },
   "types": "./dist/index.d.ts",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node emit.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

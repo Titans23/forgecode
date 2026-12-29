@@ -94,3 +94,38 @@ const policy=JSON.parse(fs.readFileSync(0,'utf8'));validate('sandbox-policy',pol
         capture_output=True,text=True,encoding='utf-8',cwd=ROOT,timeout=30)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == policy
+
+
+def test_detached_contract_package_reads_its_own_schema_and_rejects_build_drift(tmp_path):
+    from hashlib import sha256
+    from scripts.check_contracts import generated_files
+    from forge.engine.methods import manifest_hash
+
+    package = ROOT / 'packages/contracts'
+    source = ROOT / 'forge/application/_generated_contracts.json'
+    assert not (package / 'src/generated/schemas.json').exists()
+    emitted = generated_files()
+    assert emitted == generated_files()
+    raw = source.read_bytes()
+    assert raw == emitted[source].encode() == (package / 'dist/generated/schemas.json').read_bytes()
+    assert sha256(raw).hexdigest() == manifest_hash()
+
+    # Copy only compiled consumers. They must work before a source tree exists.
+    detached = tmp_path / 'packages/contracts'
+    shutil.copytree(package / 'dist', detached / 'dist')
+    shutil.copy2(package / 'package.json', detached)
+    program = """import { METHODS, EVENTS, MANIFEST_HASH } from './dist/core.js';
+console.log(JSON.stringify([Object.keys(METHODS).sort(), Object.keys(EVENTS).sort(), MANIFEST_HASH]));"""
+    proc = subprocess.run([shutil.which('node'), '--input-type=module', '-e', program],
+                          cwd=detached, capture_output=True, text=True, check=True, timeout=20)
+    bundle = json.loads(raw)
+    assert json.loads(proc.stdout) == [sorted(bundle['methods']), sorted(bundle['events']), manifest_hash()]
+
+    shutil.copy2(package / 'emit.mjs', detached)
+    damaged = tmp_path / 'forge/application/_generated_contracts.json'
+    damaged.parent.mkdir(parents=True)
+    damaged.write_bytes(raw + b' ')
+    proc = subprocess.run([shutil.which('node'), 'emit.mjs'], cwd=detached,
+                          capture_output=True, text=True, timeout=20)
+    assert proc.returncode != 0 and 'schemas and generated types differ' in proc.stderr
+    assert (detached / 'dist/generated/schemas.json').read_bytes() == raw

@@ -128,7 +128,9 @@ def generated_files():
         else:
             outputs[path] = json.dumps(expected, ensure_ascii=False, indent=2) + '\n'
     return {**outputs, ROOT / 'forge/application/_generated_contracts.json': encoded,
-            ROOT / 'packages/contracts/src/generated/schemas.json': encoded,
+            ROOT / 'packages/contracts/src/generated/schemas.d.json.ts': (
+                HEADER + "declare const bundle: typeof import('../../../../forge/application/_generated_contracts.json');\n"
+                "export = bundle;\n"),
             ROOT / 'packages/contracts/src/generated/types.ts': ''.join(declarations)}
 
 
@@ -136,7 +138,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true')
     args = parser.parse_args()
-    drift = []
+    obsolete = ROOT / 'packages/contracts/src/generated/schemas.json'
+    drift = [obsolete.relative_to(ROOT).as_posix()] if obsolete.exists() else []
     outputs = generated_files()
     for path, content in outputs.items():
         if args.check:
