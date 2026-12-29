@@ -1,0 +1,4 @@
+# The private workspace exports compiled ESM, declarations and its own schemas.
+*
+!dist/
+!dist/**

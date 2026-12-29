@@ -110,6 +110,19 @@ def test_detached_contract_package_reads_its_own_schema_and_rejects_build_drift(
     assert raw == emitted[source].encode() == (package / 'dist/generated/schemas.json').read_bytes()
     assert sha256(raw).hexdigest() == manifest_hash()
 
+    # Check the actual npm file selection, including workspace ignore rules.
+    import tarfile
+    command = [shutil.which('npm'), 'pack', '--workspace', '@forgecode/contracts',
+               '--offline', '--ignore-scripts', '--pack-destination', str(tmp_path), '--json']
+    packed = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=True, timeout=60)
+    archive, = json.loads(packed.stdout)
+    with tarfile.open(tmp_path / archive['filename']) as tar:
+        files = {member.name for member in tar.getmembers() if member.isfile()}
+        assert all(name == 'package/package.json' or name.startswith('package/dist/') for name in files)
+        for entry in json.loads((package / 'package.json').read_bytes())['exports'].values():
+            assert all('package/' + name.removeprefix('./') in files for name in entry.values())
+        assert tar.extractfile('package/dist/generated/schemas.json').read() == raw
+
     # Copy only compiled consumers. They must work before a source tree exists.
     detached = tmp_path / 'packages/contracts'
     shutil.copytree(package / 'dist', detached / 'dist')
