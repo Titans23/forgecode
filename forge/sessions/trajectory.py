@@ -25,6 +25,12 @@ class TrajectoryRecorder(_shared.TrajectoryRecorder):
 
 
 def journal_to_atif(path: Path, *, secrets=()) -> dict:
-    from harbor.models.trajectories.trajectory import Trajectory
+    try:
+        from harbor.models.trajectories.trajectory import Trajectory
+    except ModuleNotFoundError as exc:
+        if exc.name != 'harbor':
+            raise
+        raise ValueError('ATIF validation requires Harbor. Install forge-code[evaluation] '
+                         'or export with --format openai.') from exc
     shared = _shared.journal_to_atif(path, secrets=secrets, exporter_version=__version__)
     return Trajectory.model_validate(shared).to_json_dict()

@@ -16,14 +16,14 @@
 
 | 使用场景 | 入口 | 安装与运行条件 |
 |---|---|---|
-| 查看目录、历史报告、对比、导出 | `python -m benchmark list/report/compare/export`，`python -m benchmark.harbor.summarize` | 基础 SDK 可读本地结果。用 `forge eval` 需 CLI。无需 Harbor 或 Docker |
+| 查看目录、历史报告、对比、导出 | `python -m benchmark list/report/compare/export`，`python -m benchmark.harbor.summarize` | 基础 SDK 可读本地结果、导出 OpenAI 格式。ATIF 校验需要 `evaluation`。用 `forge eval` 需 CLI。均无需 Docker |
 | 公开任务计划与执行 | `forge eval plan`、`run --plan`、`python -m benchmark.harbor.run_terminal`、`run_swebench`、历史 `run_aider` | 源码、锁定的 Core、`evaluation`。计划校验用 Harbor 任务类型，实际运行另需 Linux、Docker、指定模型及授权 |
 | 旧 RunSpec 和调度器 | `python -m benchmark.adapters`、旧应用评测 RPC | 本地描述、导出使用基础包，任务下载与官方验证使用 `evaluation` |
 | 工程夹具 | `python -m evals.runner --list` | 源码中的 `evals/cases`、`coding` 的 PyYAML。执行另需相应模型和工具环境 |
 | Native SWE、独立评分 | `python -m evals.native_swe_campaign`、`python -m evals.swe_lite_grader` | 冻结计划和任务缓存。独立评分只需任务 Python 与其 pytest，模型执行另装对应 provider |
 | 比较实验 | `python -m benchmark.comparison.workflow` | 源码、开发依赖与 `benchmark/comparison` 单独锁定的 Node 依赖 |
 
-`benchmark`、`evals` 的 Python 模块随 wheel 交付，方便旧结果读取和同仓开发。两者在 1.0.0 本地包中合计约 127 KiB 压缩内容，单独拆包还要同步锁和源码快照，因此仅按入口加载可选依赖。装有模块不表示具备执行条件。普通终端安装不包含 Harbor。已有开发环境同时使用终端和评测时可执行 `uv sync --locked --extra terminal --extra evaluation`。
+`benchmark`、`evals` 的 Python 模块随 wheel 交付，方便旧结果读取和同仓开发。两者在 1.0.0 本地包中合计约 129 KiB 压缩内容，单独拆包还要同步锁和源码快照，因此仅按入口加载可选依赖。装有模块不表示具备执行条件。普通终端安装不包含 Harbor。已有开发环境同时使用终端和评测时可执行 `uv sync --locked --extra terminal --extra evaluation`。
 
 ## 环境与直接运行
 

@@ -45,6 +45,16 @@ _STATUS_PREFIX = 'FORGECODE_BENCHMARK_STATUS='
 EVALUATION_EXECUTION = {'sandbox': 'full-access', 'approval': 'never', 'profile': 'evaluation'}
 
 
+def _primary_config(run_policy):
+    if run_policy is None:
+        return ForgeConfig.from_env(environ=os.environ)
+    key = os.environ.get('FORGECODE_API_KEY')
+    if not key or not key.strip():
+        raise ValueError('Missing frozen primary model credential')
+    # Only the primary resolution sees this override. Preserve role credentials.
+    return ForgeConfig.from_env(environ={**os.environ, 'FORGE_API_KEY': key})
+
+
 def result_payload(
     result: TurnResult,
     *,
@@ -126,7 +136,7 @@ async def run_turn(
         if policy is not None:
             policy=replace(policy,max_delivery_repairs=harness['max_delivery_repairs'])
         if runtime_bindings is None:
-            config=replace(ForgeConfig.from_env(environ=os.environ),max_tokens=parameters['max_output_tokens'],
+            config=replace(_primary_config(run_policy),max_tokens=parameters['max_output_tokens'],
                 context_window=harness['max_context_tokens'],reasoning_effort=parameters['reasoning_effort'],
                 **({key: frozen_configuration['model'][key] for key in ('chat_token_field', 'input_modalities')
                     if key in frozen_configuration.get('model', {})} if frozen_configuration.get('composition') else {}))

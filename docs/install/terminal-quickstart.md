@@ -202,6 +202,8 @@ forge eval export ./evaluation-run --format atif
 forge eval export ./evaluation-run --format openai
 ```
 
+`forge eval list --json`、本地报告和 OpenAI 轨迹导出不需要 Harbor。官方任务校验和 ATIF 导出需安装 `evaluation`，保留终端可执行 `uv sync --locked --extra terminal --extra evaluation`。各入口的依赖见[评测指南](../../benchmark/README.md#按需安装与入口)。
+
 运行实际模型或公共基准会产生费用；范围和环境准备须由调用方授权。`evals.runner` 的本地夹具默认原生 workspace-write，与普通 coding 的默认宿主模式不同。
 
 Journal 保存私有完整事实。导出 ATIF / OpenAI messages JSONL 会脱敏，并保留失败、取消、未完成请求和未知用量；SDK 对应 `journal_to_atif(path)`、`journal_to_openai(path)`，ATIF 格式校验需要 `evaluation` extra。ATIF 的 `reasoning_content` 保存模型实际输出的思考，system 步骤保留回合终态及结束原因，各步骤通过 `extra.turn_id` 关联回合。例如请求被取消、回合因调用方截止而结束，这两个事实分别保留。新建和恢复事件保留写入方版本。ATIF 区分 ForgeCode、ForgeCore 和混合来源，旧记录缺少版本时保持 unknown。导出器版本单独记录。

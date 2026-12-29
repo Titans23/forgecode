@@ -80,6 +80,85 @@ def isolated_environment(work, deps):
     return env
 
 
+# Execute the same real file tool and synthetic model stream in each isolated interpreter.
+EVALUATION_PROBE = """import asyncio, importlib.util, json, sys
+from dataclasses import asdict
+from pathlib import Path
+
+from forge.api import HarnessSession, RunProfile, SessionOptions
+from forge.config import ForgeConfig
+from forge.sessions.trajectory import journal_to_openai
+from forge_core.events import ModelResponseCompleted, ModelTextDelta, ModelToolCallCompleted, ModelUsageUpdate, TokenUsage, ToolCall
+from benchmark.adapters.protocol import classify_result
+from benchmark.harbor.summarize import export_trajectories
+
+root = Path(sys.argv[1])
+root.mkdir()
+project = root / 'repo'
+project.mkdir()
+(project / 'sample.txt').write_text('record-17', encoding='utf-8')
+
+
+class Offline:
+    model = 'scripted'
+    calls = 0
+
+    async def stream(self, **kwargs):
+        self.calls += 1
+        yield ModelUsageUpdate(TokenUsage(7, 2), usage_is_final=True)
+        if self.calls == 1:
+            yield ModelToolCallCompleted(ToolCall(0, 'read', 'read_file', {'path': 'sample.txt'}))
+            yield ModelResponseCompleted('tool_use')
+        else:
+            assert any(item.get('tool_use_id') == 'read' and 'record-17' in item['content']
+                       for row in kwargs['messages'] if isinstance(row['content'], list)
+                       for item in row['content'])
+            yield ModelTextDelta('record-17')
+            yield ModelResponseCompleted('end_turn')
+
+
+async def check():
+    options = SessionOptions(project, data_root=root / 'job/trial/agent/state',
+                             config=ForgeConfig(api_key='unused', model_id='scripted'), profile=RunProfile.evaluation())
+    async with await HarnessSession.open(options, model_client_factory=lambda *a, **k: Offline()) as session:
+        result = await session.run('Read sample.txt')
+    assert session.cleanup['state'] == 'clean'
+    journal = session.journal.path
+    before = journal.read_bytes()
+    rows = journal_to_openai(journal)
+    assert len(rows) == 2
+    tool = rows[0]['messages'][-1]['tool_calls'][0]['function']
+    assert tool['name'] == 'read_file'
+    assert result.model_calls == 2 and result.usage == TokenUsage(14, 4)
+    (root / 'experiment.json').write_text(json.dumps({'run_id': 'offline', 'dataset': 'fixture'}))
+    assert export_trajectories(root, root / 'export', format='openai')['usage'] == 'evaluation-only'
+    assert before == journal.read_bytes()
+    reward = int(result.text == (project / 'sample.txt').read_text())
+    grade = classify_result({'verifier_result': {'rewards': {'reward': reward}}}, {'status': result.status})
+    assert grade['grade_result'] == 'pass'
+    failed = classify_result({'exception_info': {'exception_type': 'VerifierError'}})
+    assert failed['category'] == 'grader_failure'
+    assert 'harbor' not in sys.modules
+    if importlib.util.find_spec('harbor'):
+        assert export_trajectories(root, root / 'atif', format='atif')['usage'] == 'evaluation-only'
+    else:
+        try:
+            export_trajectories(root, root / 'atif', format='atif')
+        except ValueError as exc:
+            assert 'forge-code[evaluation]' in str(exc)
+        else:
+            raise AssertionError('Missing ATIF validator was ignored')
+        assert not (root / 'atif').exists()
+    assert before == journal.read_bytes()
+    output = {'tool': tool, 'usage': asdict(result.usage), 'grade': grade['grade_result'],
+              'failure': failed['category'], 'model_api_calls': 0}
+    (root / 'facts.json').write_text(json.dumps(output, sort_keys=True), encoding='utf-8')
+    print(json.dumps(output, sort_keys=True))
+
+
+asyncio.run(check())"""
+
+
 def stage_evaluation(source, work):
     from benchmark.harbor.forgecode_agent import ForgeCodeHarborAgent
     from benchmark.harbor.snapshot import freeze_source
@@ -209,7 +288,15 @@ assert ToolCall is CoreToolCall
 for module in (forge, forge_core, benchmark.harbor):
     assert Path(module.__file__).is_relative_to(sys.prefix)
     print(module.__file__)""")
-    return {'status': 'passed', 'platform': sys.platform, 'core': lock, 'app': npm['wheel'], 'native': npm['native'],
+    facts = []
+    for name, interpreter in (('host', sys.executable), ('terminal', terminal), ('staged', evaluation)):
+        output = work / ('sample-' + name)
+        run(interpreter, '-IB', '-c', EVALUATION_PROBE, output)
+        facts.append(json.loads((output / 'facts.json').read_bytes()))
+    if not facts[0] == facts[1] == facts[2]:
+        raise ValueError('Evaluation tool, usage or grading facts diverged between installations')
+    return {'status': 'passed', 'platform': sys.platform, 'core': lock, 'app': npm['wheel'],
+            'offline_fixture': facts[0], 'native': npm['native'],
             'npm_sha256': npm['sha256'], 'sdk': sdk, 'source_sha256': frozen['content_sha256'],
             'scope': 'local packages and offline evaluation assembly', 'published': False}
 

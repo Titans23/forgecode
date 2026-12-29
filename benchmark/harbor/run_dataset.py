@@ -172,6 +172,9 @@ def effective_configuration(args) -> tuple[ForgeConfig | None, dict]:
             raise ValueError('Frozen plans require the selected ForgeCode agent and exact task list')
         credentials = model_environment(args.env_file, normalize_aliases=False)
         config = ModelSelection(**launch_plan['model']).resolve(credentials)
+        if ('FORGECODE_API_KEY' in launch_plan['credential_references']
+                and credentials.get('FORGECODE_API_KEY', '').strip() != config.api_key):
+            raise ValueError('FORGECODE_API_KEY is reserved for the frozen primary credential')
         roles = launch_plan['composition']['definition'].get('role_models', {})
         for alias in set(roles.values()) - {'default', ''}:
             ModelSelection(**launch_plan['models'][alias]).resolve(credentials)
@@ -370,7 +373,7 @@ def main(argv: Sequence[str] | None = None, *, default_dataset: str | None = Non
     if manifest.get('composition'):
         values = model_environment(args.env_file, normalize_aliases=False)
         for name in manifest['composition']['credential_references']:
-            if name in values:
+            if name in values and name != 'FORGECODE_API_KEY':
                 env[name] = values[name]
     print(f'Frozen evaluation: {output}', flush=True)
     return run_controller(command, cwd=output, env=env, output_dir=output,

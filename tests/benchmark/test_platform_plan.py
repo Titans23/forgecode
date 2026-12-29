@@ -251,3 +251,24 @@ def test_frozen_policy_and_roles_are_checked_before_launch(tmp_path, monkeypatch
     rewrite()
     with pytest.raises(ValueError, match='Unconfigured frozen role'):
         platform.load_plan(plan_dir)
+
+
+def test_frozen_primary_never_overwrites_or_borrows_another_role_key(tmp_path, monkeypatch):
+    from benchmark.harbor.forgecode_agent import ForgeCodeHarborAgent
+    from benchmark.harbor.run_forge import _primary_config
+    import os
+
+    agent = ForgeCodeHarborAgent(logs_dir=tmp_path, frozen_configuration=json.dumps({'run_policy': platform.RUN_POLICY}))
+    agent.set_phase_timeout(300)
+    command = agent._run_command('offline')
+    assert 'export ANTHROPIC_API_KEY=' not in command and 'export FORGE_API_KEY=' not in command
+    monkeypatch.setenv('FORGE_PROVIDER', 'openai_chat')
+    monkeypatch.setenv('FORGE_MODEL', 'fixture')
+    monkeypatch.setenv('FORGE_API_KEY', 'reviewer')
+    monkeypatch.setenv('ANTHROPIC_API_KEY', 'summary')
+    monkeypatch.setenv('FORGECODE_API_KEY', 'primary')
+    assert _primary_config(platform.RUN_POLICY).api_key == 'primary'
+    assert os.environ['FORGE_API_KEY'] == 'reviewer' and os.environ['ANTHROPIC_API_KEY'] == 'summary'
+    monkeypatch.delenv('FORGECODE_API_KEY')
+    with pytest.raises(ValueError, match='Missing frozen primary'):
+        _primary_config(platform.RUN_POLICY)

@@ -95,7 +95,7 @@ from forge_core.events import ModelTextDelta as PublicDelta, ModelResponseComple
 assert CoreToolCall is ToolCall and ModelTextDelta is PublicDelta and ModelResponseCompleted is PublicTerminal
 for name in ('forge', 'forge_core'):
     assert Path(importlib.util.find_spec(name).origin).is_relative_to(sys.prefix)
-for name in ('anthropic', 'openai', 'httpx', 'mcp', 'openpyxl', 'yaml', 'typer', 'prompt_toolkit'):
+for name in ('anthropic', 'openai', 'httpx', 'mcp', 'openpyxl', 'yaml', 'typer', 'prompt_toolkit', 'harbor'):
     assert importlib.util.find_spec(name) is None, name
 
 class Model:
@@ -141,6 +141,7 @@ async def main():
         assert rows[-1]['messages'][-1]['content'] == 'ok'
         if agent.plugins:
             assert rows[0]['messages'][-1]['tool_calls'][0]['function']['name'] == 'square'
+    assert not {'harbor', 'benchmark', 'evals'} & sys.modules.keys()
     print(json.dumps(sorted(name for name in sys.modules if name.startswith('forge.'))))
 
 asyncio.run(main())
@@ -151,6 +152,8 @@ asyncio.run(main())
         raise RuntimeError(f'Minimal core loaded optional modules: {unexpected}')
     run([uv, 'pip', 'install', *offline, '--python', first, core, str(wheel) + '[cli,validation]'])
     run([uv, 'pip', 'check', '--python', first])
+    catalog = json.loads(run([executable('first', 'forge'), 'eval', 'list', '--json'], environment=environment))
+    assert catalog == json.loads(run([first, '-IB', '-m', 'benchmark', 'list', '--json'], environment=environment))
     plugin = output / 'plugin'
     run([executable('first', 'forge'), 'plugin', 'init', plugin], environment=environment)
     definition = {'name': 'greeting', 'base': 'core', 'plugins': [{'source': str(plugin), 'trusted': False}]}

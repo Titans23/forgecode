@@ -351,6 +351,11 @@ class ForgeCodeHarborAgent(BaseInstalledAgent):
         # process tree and cleanup. No independent cumulative Harness timeout.
         watchdog_timeout = format(effective_seconds, 'g')
         baseline = '' if resume or self._frozen_configuration else _git_baseline_command()
+        # A role may use a different provider or account than the primary model.
+        legacy_keys = '' if (self._frozen_configuration or {}).get('run_policy') else (
+            'export ANTHROPIC_API_KEY="${FORGECODE_API_KEY}"; '
+            'export FORGE_API_KEY="${FORGECODE_API_KEY}"; '
+        )
         message_arg = (
             f'--message-file {shlex.quote(message_file)}'
             if message_file is not None
@@ -362,8 +367,7 @@ class ForgeCodeHarborAgent(BaseInstalledAgent):
             f'{baseline}'
             'export FORGE_DATA_DIR=/logs/agent/forgecode-state; '
             'export FORGE_SERVICE_HANDOFF_DIR=/logs/agent/forge-services; '
-            'export ANTHROPIC_API_KEY="${FORGECODE_API_KEY}"; '
-            'export FORGE_API_KEY="${FORGECODE_API_KEY}"; '
+            f'{legacy_keys}'
             'export FORGE_PROVIDER="${FORGECODE_PROVIDER:-anthropic}"; '
             'export FORGE_REASONING_EFFORT="${FORGECODE_REASONING_EFFORT:-}"; '
             'export MODEL_ID="${FORGECODE_MODEL}"; '
