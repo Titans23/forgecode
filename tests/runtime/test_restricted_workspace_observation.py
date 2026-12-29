@@ -3,6 +3,7 @@ import asyncio
 from hashlib import sha256
 import pytest
 
+from forge.runtime.state import ModelResponseCompleted
 from forge.runtime.completion import CompletionGate, TaskPolicy
 from forge.runtime.workspace import WorkspaceTracker
 
@@ -119,6 +120,7 @@ def test_confirmed_delivery_distinguishes_normal_task_from_explicit_acceptance(t
             yield ModelUsageUpdate(TokenUsage(10, 2))
             if self.calls == 1:
                 yield ModelToolCallCompleted(ToolCall(0, 'edit', 'write_file', {'path': 'target.py', 'content': 'new'}))
+                yield ModelResponseCompleted('tool_use')
             else:
                 yield ModelTextDelta('Created the requested file; no tests were requested or run.')
     store = SessionStore(root, data_root=tmp_path / 'sessions')

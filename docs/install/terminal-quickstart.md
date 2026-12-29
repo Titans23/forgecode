@@ -29,7 +29,7 @@ uv sync --locked --no-dev --extra terminal
 uv run --no-sync forge --version
 ```
 
-仅安装基础 SDK 时去掉 `--extra terminal`。要从 wheel 安装独立的宿主 CLI，可运行 `uv build --wheel`，再执行 `uv tool install --with .core-dist/forge_core-0.1.0.dev19-py3-none-any.whl 'dist/forge_code-1.0.0-py3-none-any.whl[terminal]'`。基础 wheel 不含 Node 资源。
+仅安装基础 SDK 时去掉 `--extra terminal`。要从 wheel 安装独立的宿主 CLI，可运行 `uv build --wheel`，再执行 `uv tool install --with .core-dist/forge_core-0.1.1-py3-none-any.whl 'dist/forge_code-1.0.0-py3-none-any.whl[terminal]'`。基础 wheel 不含 Node 资源。
 
 受限文件工具仍检查路径和写入范围。内置提供方运行受限命令、Git 和 `verify` 时需要 Node 22.13+ 和匹配的 `forge-code-native`。缺少组件或校验失败时命令不会启动。可用 `forge sandbox --system` 查看 `runtime`，该诊断不会授予目录权限。
 
@@ -213,7 +213,7 @@ Journal 保存私有完整事实。导出 ATIF / OpenAI messages JSONL 会脱敏
 
 在 `main` 上，`--ensure` 先核对 [core-artifact.lock](../../core-artifact.lock)、项目依赖和 uv 锁。缺少 wheel 时，它从锁定的 GitHub Release 下载构建清单和 wheel。已有文件校验失败时会停止。后续同步前可用 `--verify` 只读检查。
 
-离线安装时，先用 `python -I -B -S scripts/materialize_core.py --wheel /path/to/forge_core-0.1.0.dev19-py3-none-any.whl` 导入与锁匹配的本地制品。
+离线安装时，先用 `python -I -B -S scripts/materialize_core.py --wheel /path/to/forge_core-0.1.1-py3-none-any.whl` 导入与锁匹配的本地制品。
 
 ```sh
 python -I -B -S scripts/materialize_core.py --ensure
@@ -229,6 +229,8 @@ uv run --no-sync python scripts/impl.py audit
 uv lock --check
 uv run --no-sync python scripts/check_core_release.py --manifest /path/to/manifest.json --deps /path/to/third-party-wheels
 ```
+
+自定义模型继续通过同步工厂注入，`stream` 返回异步事件流。每次含工具的成功响应必须在工具参数完成后发送 `ModelResponseCompleted("tool_use")`。用量事件只用于记账。独立使用 ForgeCore 时可选择 `forge-core[anthropic]`、`forge-core[openai]`（含 DeepSeek）或 `forge-core[gemini]`，ForgeCode 终端沿用自己的安装选项。
 
 消费方 CI 从锁定版本的 Release 取得 `manifest.json` 和 wheel。两份附件均需就绪，不能由相邻源码目录代替。
 

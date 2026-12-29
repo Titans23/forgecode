@@ -84,6 +84,8 @@ def violations(root=ROOT):
         eager = set(eager_nodes(tree)) if relative.as_posix() in CORE_FILES else set()
         for node in ast.walk(tree):
             for module in import_targets(node, package):
+                if module.partition('.')[0] in {'anthropic', 'openai'} and relative.parts[0] != 'benchmark':
+                    failures.append(f'{relative}:{node.lineno}: forbidden dependency {module}')
                 if not module.startswith('forge.'):
                     continue
                 forbidden = (relative.as_posix() in independent or

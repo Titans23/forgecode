@@ -77,6 +77,17 @@ def _validate_archive(archive, version):
         'context/compactor.py',
         'models/__init__.py',
         'models/client.py',
+        'models/registry.py',
+        'models/rate_limit.py',
+        'models/health.py',
+        'models/errors.py',
+        'models/retry.py',
+        'models/gateway.py',
+        'models/providers/__init__.py',
+        'models/providers/openai.py',
+        'models/providers/anthropic.py',
+        'models/providers/gemini.py',
+        'events/__init__.py',
         'runtime/startup.py',
         'runtime/request_snapshot.py',
         'runtime/model_observation.py',
@@ -123,6 +134,15 @@ def _validate_archive(archive, version):
     meta = BytesParser().parsebytes(archive.read(f'{info}/METADATA'))
     if meta.get_all('Name') != ['forge-core'] or meta.get_all('Version') != [version]:
         raise ValueError('Core METADATA mismatch')
+    expected = {
+        'jsonschema==4.26.0', 'referencing>=0.37,<1',
+        "anthropic>=0.116,<0.117 ; extra == 'anthropic'",
+        "openai>=2.53,<3 ; extra == 'openai'",
+        *(f"httpx>=0.28,<1 ; extra == '{name}'" for name in ('anthropic', 'openai', 'gemini')),
+    }
+    if (sorted(meta.get_all('Provides-Extra', [])) != ['anthropic', 'gemini', 'openai']
+            or sorted(meta.get_all('Requires-Dist', [])) != sorted(expected)):
+        raise ValueError('Core dependency metadata mismatch')
     if archive.testzip() is not None:
         raise ValueError('Corrupt Core archive')
 

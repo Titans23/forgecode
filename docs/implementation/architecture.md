@@ -24,7 +24,7 @@ coding 的 `features` 可选择 tasks、repository、skills、hooks、mcp、chec
 消费方对照构建清单、项目依赖和 uv 锁。应用 wheel 内只声明 Core 精确版本并附带受审锁。Python 基础 wheel 通过独立临时目录构建，排除旧 `forge/_sandbox`。npm 完整归档另带平台专用的 `forge-code-native` wheel，缓存身份绑定三个制品、平台、Python、工具和约束，每次命中前复核归档内的制品。Harbor 冻结和上传阶段仅复制锁指定的单份 Core，锁和制品均计入快照指纹。旧单包快照沿用原安装逻辑。
 `forge_core` 定义消息、工具与流事件类型、观测上下文、严格 JSON、事件校验、用量计价和脱敏。旧模块显式重导出同一对象。
 事件目录与其引用的 schema 由 Core 维护，`scripts/check_contracts.py` 从安装包投影到应用及 TypeScript 契约。
-ForgeCore 负责 Journal v2 的读写、分支、追加锁、故障恢复和输入队列。共享组件还包括工具目录、授权规则、可信插件生命周期、模型流观察、上下文压缩、只读轨迹导出及唯一的回合循环。ForgeCode 负责宿主配置、编程任务、文件检查点、模型供应商、权限审批、仓库证据、调试采集、RPC、数据库和网络发送。插件回调在宿主进程内执行，工具的验证资格由受信任的注册信息决定。模型、CLI、coding、MCP、观测、渠道、验收和 benchmark 依赖按 extra 安装。Docker 不参与日常 SDK/CLI 安装和运行。
+ForgeCore 负责 Journal v2 的读写、分支、追加锁、故障恢复和输入队列。共享组件还包括工具目录、授权规则、可信插件生命周期、模型流观察、上下文压缩、只读轨迹导出及唯一的回合循环。ForgeCode 负责宿主配置、编程任务、文件检查点、模型别名与凭据解析、权限审批、仓库证据、调试采集、RPC、数据库和网络发送。插件回调在宿主进程内执行，工具的验证资格由受信任的注册信息决定。模型、CLI、coding、MCP、观测、渠道、验收和 benchmark 依赖按 extra 安装。Docker 不参与日常 SDK/CLI 安装和运行。
 
 ## 1. 内核与调用链
 
@@ -45,11 +45,11 @@ ForgeCore 负责 Journal v2 的读写、分支、追加锁、故障恢复和输�
 
 独立 SDK 从 `forge_core.api` 打开，要求私有 `data_root` 和注入的模型工厂，默认 Agent 为 core。旧 `forge.api` 保留默认 coding、工作区检查和模型、沙箱、权限切换。两者共享 `HarnessSession` 的流、队列、取消和关闭，以及 `runtime.factory` 的新建、恢复、分支和工具选择。中性会话的逻辑作用域沿用 `data_root/agents/<name>`。前台子会话继承父回合已授权工具、插件配置与绝对期限，用量归入父回合，借用的客户端和执行后端仍由父会话关闭。
 
-CLI/API 使用 `open_runtime → create_runtime → Conversation.stream → TurnRunner → ToolExecutor`。模型提供方按需导入。ModelStartup 持有构造中的客户端；失败时关闭，成功后把资源交给 Conversation。旧 Engine 不参与普通 CLI/SDK/benchmark 运行；旧 worker 子命令委托 `forge.workers`。共享 ID、JSON 编码和外部操作期限也不依赖旧控制面。
+CLI/API 使用 `open_runtime → create_runtime → Conversation.stream → TurnRunner → ToolExecutor`。模型提供方由 Core 按需导入。ModelStartup 持有构造中的客户端；失败时关闭，成功后把资源交给 Conversation。旧 Engine 不参与普通 CLI/SDK/benchmark 运行；旧 worker 子命令委托 `forge.workers`。共享 ID、JSON 编码和外部操作期限也不依赖旧控制面。
 
 聊天与编程入口共用 `forge_core.runtime` 中的 `Conversation.stream`、`TurnRunner._loop`、工具执行器及批调度。普通策略不访问仓库。ForgeCode 通过 `CodingPolicy` 管理工作区锁、任务上下文、验证证据与验收，通过 `CodingEffects` 管理路径、文件租约、检查点、临时后端和命令作业。Hook 修改参数后按最终调用重新校验、审批和判断并发资格。写租约在结果结算后释放。
 
-模型循环先提交用户消息和请求快照，再消费流。文本、思考和工具参数立即转发。完整响应通过协议检查后才执行调用。ToolExecutor 统一执行 prepare/dispatch/finish，不能通过其他路径绕过授权、版本检查、Journal 和清理。
+模型循环先提交用户消息和请求快照，再消费流。文本、思考和工具参数立即转发。工具请求必须收到有效的响应终止事件后才能执行，仅有用量或参数片段不构成成功终止。ToolExecutor 统一执行 prepare/dispatch/finish，不能通过其他路径绕过授权、版本检查、Journal 和清理。
 
 注册表按工具实现识别验证、交付审查和提交行为。同名业务插件不会自动触发这些协议，可信插件按来源分派。后台执行需要当前会话实际持有输出与取消工具，缺少任一控制时只提供前台参数。工具名仍用于模型协议、权限规则、日志和执行后端的固定接口。
 
@@ -75,11 +75,11 @@ CLI/API 使用 `open_runtime → create_runtime → Conversation.stream → Turn
 
 ### 模型与上下文
 
-ModelClient 和协议错误属于 `runtime.state`，不通过 Anthropic 实现获取通用类型。Anthropic、Chat Completions、Responses 和 Gemini 适配器输出相同事件；Chat 流解析在 `runtime/chat_stream.py`，输入转换与 OpenAI 轨迹导出共用实现。
+`forge_core.models` 提供 ModelClient、ProviderRegistry 和进程内 ModelGateway。每个宿主只使用本次授权的提供方和凭据。Core 的基础安装不含模型 SDK。旧模型入口转发到相同适配器。Anthropic、Chat Completions、Responses 和 Gemini 适配器输出相同事件；Chat 流解析在 `runtime/chat_stream.py`，输入转换与 OpenAI 轨迹导出共用实现。
 
 Anthropic 原始事件按顺序拼接 thinking、signature、text 和 tool_use。完整且通过校验的提供方状态随 Journal 保存，只向同模型/提供方续传；模型切换使用可移植消息投影。中断、截断或协议错误不发布可续传状态，历史丢失的数据不补造。
 
-传输默认最多两次重试，SDK 内部重试关闭。连接、超时、限流和服务端错误仅在尚未发布语义输出时自动重试；正文、思考或工具调用后不透明重放。有效 Retry-After 优先，超过 60 秒停止自动重试；否则使用可取消的抖动退避。显式协议修复/输出续写的次数独立限制，不恢复已取消副作用。
+Core 按请求记录同一逻辑调用下的各次传输和返回模型。可按作用域配置并发及速率限制，普通配置不新增限制。传输默认最多两次重试，SDK 内部重试关闭。连接、超时、限流和服务端错误仅在尚未发布语义输出时自动重试；正文、思考或工具调用后不透明重放。有效 Retry-After 优先，超过 60 秒停止自动重试；否则使用可取消的抖动退避。显式协议修复/输出续写的次数独立限制，不恢复已取消副作用。
 
 请求失败记录脱敏且有长度上限的 HTTP 状态、提供方请求 ID、错误类型/代码/参数/摘要，不转存请求正文或认证头。普通 coding 的检查上下文保留执行结果与时效事实，不因时效变化自动要求重跑；显式严格验收仍检查当前证据。
 

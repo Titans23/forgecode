@@ -4,6 +4,7 @@ from dataclasses import replace
 import json
 import sys
 import pytest
+from forge.runtime.state import ModelResponseCompleted
 from forge.runtime.agent_loop import Conversation
 from forge.runtime.completion import TaskPolicy, checker_revision_covers
 from forge.runtime.delivery import completion_report
@@ -112,6 +113,7 @@ def test_real_long_read_full_compaction_keeps_pairs_and_original_constraints(tmp
                     assert sorted(uses)==sorted(results)
                     assert constraint in str(messages)
                     yield ModelToolCallCompleted(ToolCall(0,'finish','finish_task',{'task_kind':'answer','status':'completed','summary':'Read actual file.'}))
+                yield ModelResponseCompleted('tool_use')
     async def run():
         client=Client();conversation=Conversation(client=client,context_root=tmp_path,registry=create_default_registry(tmp_path),
             context_config=CompactionConfig(auto_compact_characters=9000,keep_recent_tokens=1000))
@@ -138,6 +140,7 @@ def test_repair_zero_and_two_execute_different_paths_under_identical_limits(tmp_
             elif self.calls==4:yield ModelToolCallCompleted(ToolCall(0,'verify','verify',{
                 'command':'"'+sys.executable+'" -','stdin':"from pathlib import Path\nassert Path('delivery.txt').read_text()=='verified'\nprint('checked')\n"}))
             else:yield ModelTextDelta('Delivery complete.')
+            yield ModelResponseCompleted('tool_use' if self.calls in (2, 4) else 'end_turn')
     async def approve(request):return ApprovalResponse('allow_once','Controlled offline fixture execution')
     async def run():
         client=Client();conversation=Conversation(client=client,context_root=tmp_path,registry=create_default_registry(tmp_path),
@@ -220,6 +223,7 @@ def test_external_edit_expires_actual_verify_and_completion_event(tmp_path):
                 yield ModelToolCallCompleted(ToolCall(0, 'verify', 'verify', {
                     'command': '"'+sys.executable+'" -',
                     'stdin': "from pathlib import Path\nassert Path('delivery.txt').read_text()=='verified'\nprint('checked')\n"}))
+                yield ModelResponseCompleted('tool_use')
             else:
                 target.write_text('changed externally', encoding='utf-8')
                 yield ModelTextDelta('Delivery complete.')

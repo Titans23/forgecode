@@ -20,6 +20,7 @@ from forge.runtime.agent_loop import Conversation
 from forge.runtime.completion import CompletionGate, TaskPolicy
 from forge.runtime.executor import ToolExecutor
 from forge.runtime.router import RouteResult, TurnDecision
+from tests.model_fixtures import scripted_events
 from forge.runtime.state import (
     ModelTextDelta, ModelToolCallCompleted, ModelUsageUpdate,
     ModelReasoningDelta,
@@ -40,9 +41,7 @@ class ScriptedClient:
     async def stream(self, messages, tools=None, system=None):
         self.calls.append({'messages': messages, 'tools': tools, 'system': system})
         assert self.responses, 'Kernel requested an unplanned model response.'
-        for event in self.responses.pop(0):
-            if isinstance(event, BaseException):
-                raise event
+        for event in scripted_events(self.responses.pop(0)):
             yield event
 
 

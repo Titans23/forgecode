@@ -12,6 +12,7 @@ import pytest
 
 from evals.runner import EvalCase, PreparedFixture, load_case, run_case
 from tests.git_fixtures import restore_project
+from tests.model_fixtures import scripted_events
 from forge.runtime.state import (
     ModelStreamEvent,
     ModelTextDelta,
@@ -107,7 +108,7 @@ class FakeModelClient:
         tools: list[dict[str, Any]] | None = None,
         system: str | None = None,
     ) -> AsyncIterator[ModelStreamEvent]:
-        for event in self.responses.pop(0):
+        for event in scripted_events(self.responses.pop(0)):
             yield event
 
 

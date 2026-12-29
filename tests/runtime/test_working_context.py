@@ -2,6 +2,7 @@
 import asyncio
 import json
 
+from forge.runtime.state import ModelResponseCompleted
 from forge.permissions.policy import PermissionManager
 from forge.runtime.agent_loop import Conversation
 from forge.runtime.state import ModelTextDelta, ModelToolCallCompleted, ModelUsageUpdate, TokenUsage, ToolCall
@@ -40,6 +41,7 @@ def test_actual_loop_preserves_read_cache_freshness_and_search_after_covered_rea
                 yield ModelToolCallCompleted(ToolCall(0, 'grep', 'grep', {'path': 'sample.py', 'pattern': 'new_value'}))
             else:
                 yield ModelTextDelta('Read and search reflect the current file.')
+            yield ModelResponseCompleted('tool_use' if request <= 3 else 'end_turn')
 
     model = Model()
     registry = ToolRegistry([ReadFileTool(tmp_path), GrepTool(tmp_path)], workspace_tracker=WorkspaceTracker(tmp_path))

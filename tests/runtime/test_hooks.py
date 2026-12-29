@@ -15,6 +15,7 @@ from pydantic import Field
 from forge.hooks.manager import HookManager
 from forge.hooks.models import HookEvent, HookOutcome, HookSettings
 from forge.runtime.agent_loop import Conversation
+from tests.model_fixtures import scripted_events
 from forge.runtime.state import (
     ConversationEvent,
     ModelStreamEvent,
@@ -46,7 +47,7 @@ class FakeClient:
         self.calls.append(
             {'messages': messages, 'tools': tools, 'system': system}
         )
-        for event in self.responses.pop(0):
+        for event in scripted_events(self.responses.pop(0)):
             yield event
 
 

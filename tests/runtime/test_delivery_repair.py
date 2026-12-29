@@ -1,6 +1,7 @@
 import asyncio
 import pytest
 
+from forge.runtime.state import ModelResponseCompleted
 from forge.runtime.agent_loop import Conversation
 from forge.runtime.completion import TaskPolicy
 from forge.runtime.runner import TurnRunner
@@ -26,6 +27,7 @@ def test_model_receives_feedback_and_can_submit_honest_partial(tmp_path, declara
                 yield ModelToolCallCompleted(tool_call=ToolCall(index=0, id=f'finish-{self.calls}',
                     name='finish_task', arguments={'status': 'completed' if self.calls == 1 else 'partial',
                     'task_kind': 'change', 'summary': 'Done' if self.calls == 1 else 'Verification remains missing'}))
+                yield ModelResponseCompleted('tool_use')
     client = Client()
     conversation = Conversation(client=client, context_root=tmp_path,
         registry=create_default_registry(tmp_path),
@@ -88,6 +90,7 @@ def test_task_failure_gets_one_bounded_actionability_check(tmp_path, status):
             yield ModelToolCallCompleted(tool_call=ToolCall(index=0, id=f'finish-{self.calls}',
                 name='finish_task', arguments={'status': status, 'task_kind': 'change',
                 'summary': 'The supplied executable is missing.'}))
+            yield ModelResponseCompleted('tool_use')
     client = Client()
     conversation = Conversation(client=client, context_root=tmp_path,
         registry=create_default_registry(tmp_path),

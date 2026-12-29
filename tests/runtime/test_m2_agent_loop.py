@@ -13,6 +13,7 @@ from forge.permissions.policy import PermissionManager
 from forge.runtime.agent_loop import Conversation
 from forge.runtime.completion import TaskPolicy
 from forge.runtime.router import RouteResult, TurnDecision
+from tests.model_fixtures import scripted_events
 from forge.runtime.state import (
     CompletionBlocked,
     ConversationEvent,
@@ -72,7 +73,7 @@ class FakeModelClient:
         self.calls.append(
             {'messages': messages, 'tools': tools, 'system': system}
         )
-        for event in self.responses.pop(0):
+        for event in scripted_events(self.responses.pop(0)):
             yield event
 
 

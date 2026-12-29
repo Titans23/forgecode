@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from forge.runtime.state import ModelResponseCompleted
 from forge.runtime.agent_loop import Conversation
 from forge.runtime.state import (
     ModelTextDelta,
@@ -306,6 +307,7 @@ class SkillLoadingClient(CapturingClient):
         yield ModelUsageUpdate(
             usage=TokenUsage(input_tokens=10, output_tokens=2)
         )
+        yield ModelResponseCompleted('tool_use' if self.request_index == 1 else 'end_turn')
 
 
 def test_implicit_skill_loading_round_trip_uses_read_only_tool(

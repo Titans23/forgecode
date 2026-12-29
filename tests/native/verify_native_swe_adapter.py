@@ -8,6 +8,7 @@ import sys
 import subprocess
 
 from evals.native_swe import NativeTaskAdapter, run_native_case
+from forge.runtime.state import ModelResponseCompleted
 from forge.runtime.state import ModelToolCallCompleted, ModelUsageUpdate, TokenUsage, ToolCall
 
 
@@ -65,6 +66,7 @@ def test_real_flask_task_uses_base_only_agent_and_independent_native_verifier(tm
             yield ModelUsageUpdate(TokenUsage(10, 0))
             yield ModelToolCallCompleted(self.calls.pop(0))
             yield ModelUsageUpdate(TokenUsage(10, 2), usage_is_final=True)
+            yield ModelResponseCompleted('tool_use')
 
     client = ReferenceClient()
     outcome = asyncio.run(run_native_case(adapter, case, client=client))

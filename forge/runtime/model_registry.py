@@ -7,38 +7,19 @@ from urllib.parse import urlsplit
 from forge.config import ForgeConfig, ConfigurationError, model_environment
 
 
-class ProviderRegistry:
-    def __init__(self):
-        self._factories = {}
+from forge_core.models import ProviderError, ProviderRegistry as _CoreRegistry
 
-    def register(self, name, factory):
-        if name in self.names or not callable(factory):
-            raise ValueError(f'Duplicate or invalid provider: {name}')
-        self._factories[name] = factory
 
-    @property
-    def names(self):
-        return ('anthropic', 'openai_responses', 'openai_chat', 'deepseek', 'gemini', *self._factories)
-
+class ProviderRegistry(_CoreRegistry):
+    """Keep host error types and plugin factory signatures stable."""
     def create(self, config, *, max_tokens=None, max_retries=2):
-        if type(max_retries) is not int or max_retries < 0:
-            raise ValueError('max_retries must be a nonnegative integer')
         try:
-            if config.provider in self._factories:
-                return self._factories[config.provider](config, max_tokens=max_tokens, max_retries=max_retries)
-            if config.provider == 'anthropic':
-                from forge.runtime.model_client import AnthropicModelClient
-                return AnthropicModelClient.from_config(config, max_tokens=max_tokens, max_retries=max_retries)
-            if config.provider in {'openai_responses', 'openai_chat', 'deepseek'}:
-                from forge.runtime.providers import NativeModelClient
-                return NativeModelClient(config, max_tokens=max_tokens, max_attempts=max_retries + 1)
-            if config.provider == 'gemini':
-                from forge.runtime.gemini import GeminiModelClient
-                return GeminiModelClient(config, max_tokens=max_tokens, max_attempts=max_retries + 1)
-        except ModuleNotFoundError as error:
-            extra = 'anthropic' if config.provider == 'anthropic' else 'gemini' if config.provider == 'gemini' else 'openai'
-            raise ConfigurationError(f'Missing provider dependency; install forge-code[{extra}]') from error
-        raise ConfigurationError(f'Provider is not registered: {config.provider}')
+            return super().create(config, max_tokens=max_tokens, max_retries=max_retries)
+        except ProviderError as error:
+            message = str(error).replace('forge-core[', 'forge-code[')
+            if error.reason == 'unknown_provider':
+                message += f': {config.provider}'
+            raise ConfigurationError(message) from error
 
 
 @dataclass(frozen=True, slots=True)

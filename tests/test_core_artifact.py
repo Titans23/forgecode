@@ -82,7 +82,7 @@ def test_same_name_changed_bytes_missing_or_wrong_path(locked):
     assert installed.read_bytes() == b'bad cache'
 
 
-@pytest.mark.parametrize('mutation', ['traversal', 'metadata', 'missing', 'extra', 'duplicate', 'absolute', 'link'])
+@pytest.mark.parametrize('mutation', ['traversal', 'metadata', 'sdk', 'extras', 'missing', 'gateway', 'extra', 'duplicate', 'absolute', 'link'])
 def test_archive_checks_even_if_digest_matches(locked, mutation):
     from scripts.materialize_core import materialize
     from zipfile import ZipInfo
@@ -94,7 +94,13 @@ def test_archive_checks_even_if_digest_matches(locked, mutation):
         for name in source.namelist():
             if mutation == 'missing' and name.endswith('_events.json'):
                 continue
+            if mutation == 'gateway' and name.endswith('/models/gateway.py'):
+                continue
             data = source.read(name)
+            if mutation == 'sdk' and name.endswith('/METADATA'):
+                data = data.replace(b" ; extra == 'openai'", b"")
+            if mutation == 'extras' and name.endswith('/METADATA'):
+                data = data.replace(b"Provides-Extra: gemini", b"Provides-Extra: unexpected")
             if mutation == 'metadata' and name.endswith('/METADATA'):
                 data = b'Name: forge-core\nVersion: 9.0\n'
             output.writestr(name, data)

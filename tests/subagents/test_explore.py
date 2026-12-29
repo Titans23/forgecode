@@ -8,6 +8,7 @@ import pytest
 from pathlib import Path
 from typing import Any
 
+from tests.model_fixtures import scripted_events
 from forge.runtime.state import (
     ModelStreamEvent,
     ModelTextDelta,
@@ -72,7 +73,7 @@ class ScriptedExploreClient:
         self.calls.append(
             {'messages': messages, 'tools': tools, 'system': system}
         )
-        for event in self.responses.pop(0):
+        for event in scripted_events(self.responses.pop(0)):
             yield event
 
 

@@ -12,6 +12,7 @@ import pytest
 import evals.native_swe as native
 import evals.runner as runner
 from tests.git_fixtures import restore_project
+from forge.runtime.state import ModelResponseCompleted
 from forge.api import HarnessSession
 from forge.runtime.state import ModelToolCallCompleted, ModelUsageUpdate, TokenUsage, ToolCall
 
@@ -41,6 +42,7 @@ class ScriptedClient:
             call = replace(call, index=1)
         yield ModelToolCallCompleted(call)
         yield ModelUsageUpdate(TokenUsage(10, 2))
+        yield ModelResponseCompleted('tool_use')
 
 
 class FixtureAdapter(native.NativeTaskAdapter):

@@ -88,10 +88,7 @@ async def open_runtime(options, *, approval_handler=None, model_client_factory=N
         host = await PluginHost(workspace=options.root, data_root=data).load(options.agent.plugins)
     try:
         from forge.runtime.model_registry import initial_config
-        providers = ProviderRegistry()
-        if host:
-            for name, factory in host.providers.items():
-                providers.register(name, factory)
+        providers = ProviderRegistry(host.providers if host else None)
         options = replace(options, config=initial_config(options))
         from forge.runtime.factory import create_model_client
         result = await _open_runtime(options, approval_handler=approval_handler,

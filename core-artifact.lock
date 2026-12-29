@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/Titans23/forgecore",
-  "commit": "aa2d4084c89e4d195c216eaeab5cfda056b92869",
-  "version": "0.1.0.dev19",
-  "filename": "forge_core-0.1.0.dev19-py3-none-any.whl",
-  "sha256": "212f679ccb1f454cc4e07f701a8325350339722f4cdc804beca6d2d3da9c5db9"
+  "commit": "80723d4e1a37eac27593995a9affde76f42a71bd",
+  "version": "0.1.1",
+  "filename": "forge_core-0.1.1-py3-none-any.whl",
+  "sha256": "0b8deac5c952200f1ae9fb322b1d53a56a12492bcd93c5f7837b97bf15ac0a1d"
 }

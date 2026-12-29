@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from forge.protocol import ContractError, strict_loads
 from forge.permissions.policy import ApprovalResponse
 from forge.permissions.risk import classify_tool_call
-from forge.runtime.state import ModelTextDelta, ModelToolCallCompleted, ModelUsageUpdate, TokenUsage, ToolCall
+from forge.runtime.state import ModelResponseCompleted, ModelTextDelta, ModelToolCallCompleted, ModelUsageUpdate, TokenUsage, ToolCall
 
 
 class MemoryCredentials:
@@ -43,6 +43,8 @@ class ScriptedModelClient:
             yield ModelToolCallCompleted(ToolCall(index, call['id'], call['name'], call['arguments']))
         if response.get('error') == 'connection_lost':
             raise ConnectionError('Scripted test provider interruption')
+        if response.get('tool_calls'):
+            yield ModelResponseCompleted('tool_use')
 
     async def aclose(self):
         pass

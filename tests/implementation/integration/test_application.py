@@ -12,6 +12,7 @@ from forge.application.services import ApplicationServices
 from forge.config import ForgeConfig
 from forge.engine.persistence import Store, new_id
 from forge.runtime.dependencies import RuntimeBindings
+from tests.model_fixtures import scripted_events
 from forge.runtime.state import ModelTextDelta, ModelToolCallCompleted, ModelUsageUpdate, TokenUsage, ToolCall, TurnCompleted
 
 
@@ -28,7 +29,7 @@ class ScriptedClient:
     async def stream(self, messages, tools=None, system=None):
         self.calls.append({'messages': messages, 'tools': tools, 'system': system})
         assert self.responses, 'Unplanned model call'
-        for event in self.responses.pop(0):
+        for event in scripted_events(self.responses.pop(0)):
             yield event
 
     async def aclose(self):
