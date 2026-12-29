@@ -5,6 +5,14 @@ from scripts.check_architecture import violations
 
 
 @pytest.mark.parametrize(('path', 'source', 'forbidden'), [
+    ('coding/agent.py', 'from ..runtime import state', True),
+    ('cli.py', 'from forge.runtime.agent_loop import Conversation', True),
+    ('coding/policy.py', 'from forge_core.runtime import state', True),
+    ('coding/agent.py', 'from forge_core.models.providers.openai import NativeModelClient', True),
+    ('coding/model_strategy.py', 'from forge_core.models import providers', True),
+    ('coding/model_strategy.py', 'from forge_core.models.api import ModelPlan', False),
+    ('runtime/factory.py', 'from .model_registry import initial_model', True),
+    ('sessions/controls.py', 'from forge.runtime import retry', True),
     ('sandbox/backend.py', 'from forge.coding.agent import Conversation', True),
     ('runtime/runner.py', 'from forge.coding.agent import Conversation', True),
     ('coding/agent.py', 'import forge.coding.workspace', True),
@@ -71,7 +79,7 @@ def test_dependency_direction(tmp_path, path, source, forbidden):
     target = tmp_path / 'forge' / path
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(source + '\n', encoding='utf-8')
-    errors = violations(tmp_path)
+    errors = violations(tmp_path, check_layout=False)
     assert bool(errors) is forbidden
     if forbidden:
         assert len(errors) == 1
@@ -80,3 +88,13 @@ def test_dependency_direction(tmp_path, path, source, forbidden):
 
 def test_repository_dependencies_respect_boundaries():
     assert violations() == []
+
+
+def test_layout_rejects_missing_or_duplicate_owners(tmp_path):
+    runtime = tmp_path / 'forge/runtime'
+    runtime.mkdir(parents=True)
+    (runtime / 'agent_loop.py').write_text('class Conversation: pass\nclass ModelGateway: pass\n')
+    failures = violations(tmp_path)
+    assert 'coding/agent.py: missing definition Conversation' in failures
+    assert any('Conversation belongs in coding/agent.py' in err for err in failures)
+    assert any('ModelGateway belongs to ForgeCore' in err for err in failures)

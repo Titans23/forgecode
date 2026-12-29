@@ -22,6 +22,40 @@ OPTIONAL_DOMAINS = (
 )
 
 
+# These are implementation owners, not a list of directories to create.
+OWNERS = {
+    'Conversation': 'coding/agent.py', 'CodingComposition': 'coding/composition.py',
+    'CodingModelStrategy': 'coding/model_strategy.py', 'IntentRouter': 'coding/intent_router.py',
+    'CodingPolicy': 'coding/policy.py', 'CodingEffects': 'coding/effects.py',
+    'CodingCodec': 'coding/codec.py', 'CodingChildren': 'coding/children.py',
+    'CompletionGate': 'coding/completion.py', 'WorkspaceTracker': 'coding/workspace.py',
+    'completion_report': 'coding/delivery.py', 'verification_from_result': 'coding/verification.py',
+    'resolve_stored_check': 'coding/check_contracts.py', 'resource_facts': 'coding/environment.py',
+    'SessionControls': 'sessions/controls.py', 'ModelSelection': 'config.py',
+}
+CORE_ONLY = {'TurnRunner', 'ModelGateway', 'ModelPlan', 'ModelTarget', 'ModelCapabilities',
+             'ModelClient', 'TokenUsage', 'ToolCall', 'TurnCompleted', 'ModelTextDelta'}
+LEGACY = {
+    'agent_loop', 'model_registry', 'runner', 'state', 'model_client', 'providers', 'gemini',
+    'completion', 'verification', 'workspace', 'delivery', 'check_contracts', 'router', 'environment',
+    'chat_stream', 'deadline', 'model_observation', 'provider_errors', 'request_snapshot',
+    'retry', 'service_health', 'startup', 'tool_batch', 'turn_state',
+}
+COMPAT_FILES = {f'runtime/{name}.py' for name in LEGACY}
+LEGACY_IMPORTS = {f'forge.runtime.{name}' for name in LEGACY} | {
+    'forge_core.runtime.state', 'forge_core.runtime.chat_stream', 'forge_core.runtime.capabilities',
+}
+
+
+def misplaced_import(path, module):
+    if path in COMPAT_FILES:
+        return False
+    if module in LEGACY_IMPORTS:
+        return True
+    return (module == 'forge_core.models.providers' or module.startswith('forge_core.models.providers.')) and (
+        path != 'runtime/__init__.py' or module != 'forge_core.models.providers.chat_stream')
+
+
 def type_only(node):
     return isinstance(node, ast.If) and (
         isinstance(node.test, ast.Name) and node.test.id == 'TYPE_CHECKING'
@@ -59,7 +93,8 @@ def import_targets(node, package):
     if not isinstance(node, ast.ImportFrom):
         return []
     module = resolve_name('.' * node.level + (node.module or ''), package)
-    if module in {'forge', 'forge.tools', 'forge.runtime', 'forge.coding', 'forge.sessions', 'forge.context'}:
+    if module in {'forge', 'forge.tools', 'forge.runtime', 'forge.coding', 'forge.sessions', 'forge.context',
+                   'forge_core.runtime', 'forge_core.models', 'forge_core.models.providers'}:
         return [f'{module}.{alias.name}' for alias in node.names]
     return [module]
 
@@ -71,22 +106,38 @@ def optional_domain(module):
     return any(module == prefix or module.startswith(prefix + '.') for prefix in OPTIONAL_DOMAINS)
 
 
-def violations(root=ROOT):
+def violations(root=ROOT, *, check_layout=True):
     failures = []
+    missing = dict(OWNERS)
     independent = {'messages.py', 'tool_types.py', 'protocol.py'}
     paths = list((root / 'forge').rglob('*.py'))
+    paths.extend((root / 'evals').rglob('*.py'))
     for directory in ('', 'adapters', 'core', 'harbor', 'comparison'):
         paths.extend((root / 'benchmark' / directory).glob('*.py'))
     for path in paths:
         relative = path.relative_to(root / 'forge') if path.is_relative_to(root / 'forge') else path.relative_to(root)
         tree = ast.parse(path.read_text(encoding='utf-8-sig'))
+        name = relative.as_posix()
+        if check_layout and path.is_relative_to(root / 'forge'):
+            for item in tree.body:
+                if not isinstance(item, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
+                if item.name in CORE_ONLY:
+                    failures.append(f'{name}:{item.lineno}: {item.name} belongs to ForgeCore')
+                if item.name in OWNERS:
+                    if name == OWNERS[item.name]:
+                        missing.pop(item.name, None)
+                    else:
+                        failures.append(f'{name}:{item.lineno}: {item.name} belongs in {OWNERS[item.name]}')
         executable = set(runtime_nodes(tree)) if relative.as_posix() == 'runtime/runner.py' else set()
         package = '.'.join(path.relative_to(root).parts[:-1])
         eager = set(eager_nodes(tree)) if relative.as_posix() in CORE_FILES else set()
         for node in ast.walk(tree):
             for module in import_targets(node, package):
-                if module.partition('.')[0] in {'anthropic', 'openai'} and relative.parts[0] != 'benchmark':
+                if (misplaced_import(name, module)
+                        or module.partition('.')[0] in {'anthropic', 'openai'} and relative.parts[0] != 'benchmark'):
                     failures.append(f'{relative}:{node.lineno}: forbidden dependency {module}')
+                    continue
                 if not module.startswith('forge.'):
                     continue
                 forbidden = (relative.as_posix() in independent or
@@ -118,6 +169,8 @@ def violations(root=ROOT):
                     and module in {'forge.runtime.completion', 'forge.coding.completion'})
                 if forbidden:
                     failures.append(f'{relative}:{node.lineno}: forbidden dependency {module}')
+    if check_layout:
+        failures.extend(f'{path}: missing definition {symbol}' for symbol, path in missing.items())
     return failures
 
 

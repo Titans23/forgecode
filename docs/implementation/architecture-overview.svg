@@ -118,8 +118,8 @@
       <text class="body" x="1076" y="532">模型流式返回正文或工具调用</text>
       <text class="body" x="1076" y="559">ToolExecutor 校验与执行</text>
       <text class="body" x="1076" y="586">工具结果追加到下一次模型输入</text>
-      <a href="../../forge/runtime/runner.py">
-        <text class="source" x="1076" y="632">forge/runtime/runner.py</text>
+      <a href="https://github.com/Titans23/forgecore/blob/main/python/src/forge_core/runtime/runner.py">
+        <text class="source" x="1076" y="632">forge_core/runtime/runner.py</text>
       </a>
     </g>
     <g class="card">
@@ -129,8 +129,8 @@
       <text class="body" x="1554" y="532">TurnResult → 文本、状态和用量</text>
       <text class="body" x="1554" y="559">Journal 事件日志 → 恢复与导出</text>
       <text class="body" x="1554" y="586">独立验收见插件与评测流程</text>
-      <a href="../../forge/runtime/state.py">
-        <text class="source" x="1554" y="632">forge/runtime/state.py</text>
+      <a href="https://github.com/Titans23/forgecore/blob/main/python/src/forge_core/events/__init__.py">
+        <text class="source" x="1554" y="632">forge_core/events/__init__.py</text>
       </a>
     </g>
     <rect class="trace" x="96" y="668" width="1888" height="149" rx="13"/>
@@ -269,8 +269,8 @@
       <text class="body" x="120" y="1811">Journal 先记录回合与用户原文</text>
       <text class="body" x="120" y="1838">steering 在请求边界消费</text>
       <text class="body" x="120" y="1865">follow_up 等待下一回合</text>
-      <a href="../../forge/runtime/agent_loop.py">
-        <text class="source" x="120" y="1905">forge/runtime/agent_loop.py</text>
+      <a href="https://github.com/Titans23/forgecore/blob/main/python/src/forge_core/runtime/agent_loop.py">
+        <text class="source" x="120" y="1905">forge_core/runtime/agent_loop.py</text>
       </a>
     </g>
     <g class="card">
@@ -291,8 +291,8 @@
       <text class="body" x="1076" y="1811">正文、思考与参数增量实时发出</text>
       <text class="body" x="1076" y="1838">工具调用先暂存，并记录实际用量</text>
       <text class="body" x="1076" y="1865">同一回合可执行多个模型请求</text>
-      <a href="../../forge/runtime/model_observation.py">
-        <text class="source" x="1076" y="1905">forge/runtime/model_observation.py</text>
+      <a href="https://github.com/Titans23/forgecore/blob/main/python/src/forge_core/runtime/model_observation.py">
+        <text class="source" x="1076" y="1905">forge_core/runtime/model_observation.py</text>
       </a>
     </g>
     <g class="card">
@@ -302,8 +302,8 @@
       <text class="body" x="1554" y="1811">校验工具名称和参数块完整性</text>
       <text class="body" x="1554" y="1838">有效工具调用交给执行批次</text>
       <text class="body" x="1554" y="1865">中断响应保留片段与执行状态</text>
-      <a href="../../forge/runtime/runner.py">
-        <text class="source" x="1554" y="1905">forge/runtime/runner.py</text>
+      <a href="https://github.com/Titans23/forgecore/blob/main/python/src/forge_core/runtime/runner.py">
+        <text class="source" x="1554" y="1905">forge_core/runtime/runner.py</text>
       </a>
     </g>
     <g class="card">
@@ -313,8 +313,8 @@
       <text class="body" x="120" y="2104">用单调时钟判定到期，收尾本轮有限后台命令</text>
       <text class="body" x="120" y="2131">记录 caller_deadline_exceeded，主动取消单独传播</text>
       <text class="body" x="120" y="2158">执行事实与已知用量仍写入 Journal</text>
-      <a href="../../forge/runtime/deadline.py">
-        <text class="source" x="120" y="2190">forge/runtime/deadline.py</text>
+      <a href="https://github.com/Titans23/forgecore/blob/main/python/src/forge_core/runtime/deadline.py">
+        <text class="source" x="120" y="2190">forge_core/runtime/deadline.py</text>
       </a>
     </g>
     <g class="card">
@@ -323,8 +323,8 @@
       <text class="body" x="758" y="2077">ToolCall → ToolExecutor → ToolResult</text>
       <text class="body" x="758" y="2104">按调用顺序提交结果，覆盖普通失败与未派发调用</text>
       <text class="body" x="758" y="2131">完成声明可结束本轮，其余结果反馈模型后继续</text>
-      <a href="../../forge/runtime/tool_batch.py">
-        <text class="source" x="758" y="2190">forge/runtime/tool_batch.py</text>
+      <a href="https://github.com/Titans23/forgecore/blob/main/python/src/forge_core/runtime/tool_batch.py">
+        <text class="source" x="758" y="2190">forge_core/runtime/tool_batch.py</text>
       </a>
     </g>
     <g class="card">
@@ -334,8 +334,8 @@
       <text class="body" x="1396" y="2104">有限后台命令仍运行时，等待或停止后再完成</text>
       <text class="body" x="1396" y="2131">显式 strict 装配 TaskPolicy 与验收检查</text>
       <text class="body" x="1396" y="2158">TurnResult 保存状态、原因、文本与已知用量</text>
-      <a href="../../forge/runtime/completion.py">
-        <text class="source" x="1396" y="2190">forge/runtime/completion.py</text>
+      <a href="../../forge/coding/completion.py">
+        <text class="source" x="1396" y="2190">forge/coding/completion.py</text>
       </a>
     </g>
     <g class="card">
@@ -353,13 +353,13 @@
     <g class="card">
       <rect class="card-bg blue" x="734" y="2235" width="612" height="223" rx="13"/>
       <text class="card-title" x="758" y="2277">模型适配与失败重试</text>
-      <text class="body" x="758" y="2309">ProviderRegistry 按需加载 Anthropic、Gemini</text>
-      <text class="body" x="758" y="2335">和 OpenAI Chat Completions / Responses</text>
-      <text class="body" x="758" y="2361">网络、限流等仅在语义输出前自动重试，默认最多 2 次</text>
-      <text class="body" x="758" y="2387">Retry-After 超 60 秒停止自动重试</text>
+      <text class="body" x="758" y="2309">CodingModelStrategy 选择角色与候选模型</text>
+      <text class="body" x="758" y="2335">ModelGateway 校验能力并通过注册表选择适配器</text>
+      <text class="body" x="758" y="2361">网关统一限流与重试，底层传输关闭自动重试</text>
+      <text class="body" x="758" y="2387">仅在语义输出前按计划重试或切换候选</text>
       <text class="body" x="758" y="2413">同提供方同模型可续传，切换后使用可移植消息</text>
-      <a href="../../forge/runtime/model_registry.py">
-        <text class="source" x="758" y="2442">forge/runtime/model_registry.py</text>
+      <a href="https://github.com/Titans23/forgecore/blob/main/python/src/forge_core/models/gateway.py">
+        <text class="source" x="758" y="2442">forge_core/models/gateway.py</text>
       </a>
     </g>
     <g class="card">
@@ -370,8 +370,8 @@
       <text class="body" x="1396" y="2361">工具退出、单次命令超时和评测期限各有记录</text>
       <text class="body" x="1396" y="2387">Harness 按次记录用量，无累计调用或回合预算</text>
       <text class="body" x="1396" y="2413">正文和事件可在回合运行期间由调用方实时消费</text>
-      <a href="../../forge/runtime/turn_state.py">
-        <text class="source" x="1396" y="2442">forge/runtime/turn_state.py</text>
+      <a href="https://github.com/Titans23/forgecore/blob/main/python/src/forge_core/runtime/turn_state.py">
+        <text class="source" x="1396" y="2442">forge_core/runtime/turn_state.py</text>
       </a>
     </g>
   </g>
@@ -425,8 +425,8 @@
       <text class="body" x="120" y="2992">安全声明允许并行，独占调用和读写分组设屏障</text>
       <text class="body" x="120" y="3018">拒绝、取消或副作用不确定时停止补充调用</text>
       <text class="body" x="120" y="3044">已启动调用继续有界结算，结果按模型顺序返回</text>
-      <a href="../../forge/runtime/tool_batch.py">
-        <text class="source" x="120" y="3072">forge/runtime/tool_batch.py</text>
+      <a href="https://github.com/Titans23/forgecore/blob/main/python/src/forge_core/runtime/tool_batch.py">
+        <text class="source" x="120" y="3072">forge_core/runtime/tool_batch.py</text>
       </a>
     </g>
     <g class="card">
@@ -509,8 +509,8 @@
       <text class="body" x="120" y="3613">会话、回合、请求、工具调用和后台作业各有标识</text>
       <text class="body" x="120" y="3640">流式诊断分批持久化，重要执行事实同步记录</text>
       <text class="body" x="120" y="3667">终态、重试、取消和关闭时排空模型诊断缓冲</text>
-      <a href="../../forge/runtime/model_observation.py">
-        <text class="source" x="120" y="3699">forge/runtime/model_observation.py</text>
+      <a href="https://github.com/Titans23/forgecore/blob/main/python/src/forge_core/runtime/model_observation.py">
+        <text class="source" x="120" y="3699">forge_core/runtime/model_observation.py</text>
       </a>
     </g>
     <g class="card">
@@ -531,8 +531,8 @@
       <text class="body" x="1396" y="3613">按 SHA-256 校验载荷和模型快照</text>
       <text class="body" x="1396" y="3640">记录完整工具输出后才裁剪模型可见内容</text>
       <text class="body" x="1396" y="3667">模型对话窗口与运行记录各自保留需要的数据</text>
-      <a href="../../forge/runtime/request_snapshot.py">
-        <text class="source" x="1396" y="3699">forge/runtime/request_snapshot.py</text>
+      <a href="https://github.com/Titans23/forgecore/blob/main/python/src/forge_core/runtime/request_snapshot.py">
+        <text class="source" x="1396" y="3699">forge_core/runtime/request_snapshot.py</text>
       </a>
     </g>
     <g class="card">
@@ -564,8 +564,8 @@
       <text class="body" x="1396" y="3885">异常链与 stderr 诊断脱敏且有长度上限</text>
       <text class="body" x="1396" y="3912">进程退出、清理证据与输出是否完整一并记录</text>
       <text class="body" x="1396" y="3939">未知用量保持 unknown，已知部分可另计小计</text>
-      <a href="../../forge/runtime/provider_errors.py">
-        <text class="source" x="1396" y="3977">forge/runtime/provider_errors.py</text>
+      <a href="https://github.com/Titans23/forgecore/blob/main/python/src/forge_core/models/errors.py">
+        <text class="source" x="1396" y="3977">forge_core/models/errors.py</text>
       </a>
     </g>
   </g>
