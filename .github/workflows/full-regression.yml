@@ -1,8 +1,6 @@
 name: Partitioned regression
 on:
-  push:
-    branches: [main]
-  workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 concurrency:
@@ -14,7 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-22.04, ubuntu-24.04, windows-2025]
-        shard: [1, 2]
+        shard: [1, 2, 3]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 50
     steps:
@@ -37,7 +35,7 @@ jobs:
       - run: uv lock --check
       - run: uv sync --locked --all-groups --all-extras
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: uv run --no-sync python scripts/ci_run.py --layer portable --shard ${{ matrix.shard }} 2
+      - run: uv run --no-sync python scripts/ci_run.py --layer portable --shard ${{ matrix.shard }} 3
         env:
           FORGE_CI_OS: ${{ matrix.os }}
       - name: Retain actual reports on success or failure
@@ -65,4 +63,4 @@ jobs:
         with:
           pattern: portable-*
           path: .local/shards
-      - run: python3 -IBS scripts/ci_run.py --aggregate 2
+      - run: python3 -IBS scripts/ci_run.py --aggregate 3

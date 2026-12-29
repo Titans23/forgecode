@@ -107,6 +107,6 @@ Journal 是默认执行事实源，记录实际模型请求、思考、工具结
 | 维护内核与接口 | [当前架构](docs/implementation/architecture.md)、[开发约定](AGENTS.md) |
 | 查找维护文档与已验证范围 | [文档导航](docs/README.md)、[当前进展](docs/implementation/progress.json) |
 
-CI 分别运行契约、质量、跨平台回归、最小 SDK/插件交付和依赖检查。确定性测试、原生隔离验收与真实模型实验分开报告；完整原生隔离和新模型评测仍需单独验证。
+开发时可用 `uv run --no-sync python scripts/impl.py quick` 快检。提交后，CI 按改动范围检查文档、运行定向测试或执行完整回归。阶段验收要求同一提交的完整回归通过。详见[开发与验证](docs/install/terminal-quickstart.md#开发与验证)。原生隔离验收和真实模型实验单独进行。
 
 ForgeCode 自有代码采用 [MIT](LICENSE)；[第三方声明](THIRD_PARTY_NOTICES.md)保留 DSH、pi、依赖和基准的原有权利。

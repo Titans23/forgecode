@@ -15,9 +15,77 @@ def trusted_native_dispatch(environment):
     return environment.get('GITHUB_EVENT_NAME')=='workflow_dispatch' and environment.get('GITHUB_REPOSITORY')=='Titans23/forgecode' and environment.get('GITHUB_REF')=='refs/heads/main'
 
 
+def fast(root, env):
+    """Actual focused results, stored separately from full-suite evidence."""
+    from hashlib import sha256
+    from scripts.evidence_gate import dependency_hashes
+    from scripts.feedback import ci_plan, workflow_plan
+    from scripts.impl import run_selection
+
+    plan = workflow_plan(root, env)
+    probe = env.get('GITHUB_EVENT_NAME') == 'workflow_dispatch' and env.get('FORGE_FAST_PROBE') == 'true'
+    if probe:
+        plan = ci_plan(root, [('M', 'forge/cli.py')])
+    if plan['mode'] != 'fast':
+        raise ValueError('No verified focused change set')
+    head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+    if head != env['GITHUB_SHA']:
+        raise ValueError('Unexpected checkout for focused CI')
+    fingerprint = source_fingerprint(root)
+    locks = dependency_hashes(root)
+    scope = 'fast-probe' if probe else 'fast-ci'
+    result = run_selection(scope, plan['targets'])
+    if source_fingerprint(root) != fingerprint or dependency_hashes(root) != locks:
+        raise ValueError('Change during focused CI')
+    folder = Path(result['output'])
+    files = {p.name: sha256(p.read_bytes()).hexdigest() for p in
+             (folder / 'inventory.json', folder / 'junit.xml') if p.is_file()}
+    if result['status'] == 'pass' and len(files) != 2:
+        raise ValueError('Missing focused CI reports')
+    receipt = dict(scope=scope, plan=plan, git_commit=head, platform=sys.platform,
+                   source_inventory_hash=fingerprint, dependency_lock_hash=locks,
+                   run_id=env['GITHUB_RUN_ID'], attempt=env['GITHUB_RUN_ATTEMPT'],
+                   reports=files, status=result['status'], tests=result['tests'])
+    (folder / 'focused.json').write_text(json.dumps(receipt, indent=2), encoding='utf-8')
+    print(json.dumps(receipt))
+    return 0 if result['status'] == 'pass' else 1
+
+
+def conclude(jobs):
+    """Fail a missing, cancelled, skipped or failed required job, even on manual runs."""
+    plan = jobs['plan']
+    mode = plan['outputs']['mode']
+    required = {'docs': set(), 'fast': {'fast'},
+                'full': {'regression', 'dependency-security', 'sdk-and-customization'}}[mode]
+    if plan['outputs'].get('probe') == 'true':
+        required.add('fast')
+    expected = {'plan', 'fast', 'regression', 'dependency-security', 'sdk-and-customization'}
+    if set(jobs) != expected or any(job['result'] != ('success' if name in required | {'plan'} else 'skipped')
+                                     for name, job in jobs.items()):
+        raise ValueError('Incomplete or unexpected CI outcome')
+    return {'scope': mode + '-ci', 'status': 'pass', 'required': sorted(required)}
+
+
+def timing_summary(folder, result, output):
+    """Report measured workload separately from end-to-end job latency."""
+    lines = ['### Full regression', '', '| Platform | Tests | Test seconds per shard | Max above mean |',
+             '|---|---:|---|---:|']
+    for target, counts in result['platforms'].items():
+        times = []
+        for i in range(1, result['shards'] + 1):
+            path = folder / f'portable-{target}-{i}' / 'ci/run-portable.json'
+            rows = json.loads(path.read_bytes())['evidence']
+            times.append(sum(r['seconds']['execute'] for r in rows if r['suite'] in {'unit', 'portable'}))
+        skew = max(times) * len(times) / sum(times) - 1 if sum(times) else 0
+        values = ', '.join(f'{value:.1f}' for value in times)
+        lines.append(f'| {target} | {sum(counts.values())} | {values} | {skew:.1%} |')
+    with open(output, 'a', encoding='utf-8') as stream:
+        print('\n'.join(lines), file=stream)
+
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('--layer', choices=('portable', 'native', 'packaged'), default='portable')
+    p.add_argument('--layer', choices=('portable', 'fast', 'conclude', 'native', 'packaged'), default='portable')
     p.add_argument('--shard', type=int, nargs=2, metavar=('INDEX', 'COUNT'))
     p.add_argument('--aggregate', type=int, choices=(2, 3))
     a = p.parse_args()
@@ -27,10 +95,17 @@ def main():
         from scripts.evidence_gate import aggregate
         result = aggregate(ROOT, ROOT / '.local/shards', a.aggregate,
                            run_id=os.environ['GITHUB_RUN_ID'], attempt=os.environ['GITHUB_RUN_ATTEMPT'])
+        if os.environ.get('GITHUB_STEP_SUMMARY'):
+            timing_summary(ROOT / '.local/shards', result, os.environ['GITHUB_STEP_SUMMARY'])
         print(json.dumps(result))
         return 0
     if a.shard and (a.layer != 'portable' or not 1 <= a.shard[0] <= a.shard[1] <= 3):
         p.error('Invalid portable partition')
+    if a.layer == 'fast':
+        return fast(ROOT, os.environ)
+    if a.layer == 'conclude':
+        print(json.dumps(conclude(json.loads(os.environ['FORGE_RESULTS']))))
+        return 0
     if a.layer!='portable' and not trusted_native_dispatch(os.environ):
         print(json.dumps({'status':'blocked','reason':'Native/packaged CI requires trusted main manual dispatch; no privileged operations started'}));return 2
     if a.layer=='packaged':

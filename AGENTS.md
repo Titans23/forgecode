@@ -37,6 +37,15 @@ full suite on Windows, WSL and CI by default; expand it for shared-core changes
 or uncovered risks. Use JUnit timings to reduce duplicate setup, retaining
 persistence, permissions, cancellation, contracts and data-isolation coverage.
 
+Use scripts/impl.py quick or related --plan PATH during development. The
+portable workflow selects docs, focused checks or the complete regression.
+Record the actual scope and SHA. A focused pass cannot close a stage. At a
+stage boundary dispatch the complete portable workflow on the same main SHA
+if it has no current full run. Shared runtime, dependency, packaging, CI,
+unknown and destructive changes require the full path. Retry a failed
+partitioned matrix as a whole so evidence never crosses run attempts.
+Native acceptance and distribution rehearsal remain separate manual checks.
+
 For every independently verified checkpoint, commit the scoped changes and push
 to GitHub before starting the next checkpoint. Report the commit SHA/link,
 what changed, relevant validation and the actual CI state. Pending is not passed.

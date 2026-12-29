@@ -1,0 +1,73 @@
+name: Verify terminal distribution
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rehearsal:
+    if: github.ref == 'refs/heads/main' && github.repository == 'Titans23/forgecode'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.21.0'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+        with:
+          version: '0.12.5'
+          python-version: '3.12.13'
+      - run: uv python install 3.12.13
+      - name: Verify the pinned ForgeCore release before dependency resolution
+        run: uv run --no-project --python 3.12.13 python -I -B -S scripts/materialize_core.py --from-release
+      - run: uv run --no-project --python 3.12.13 python -I -B -S scripts/materialize_core.py --verify
+      - run: uv lock --check
+      - run: uv sync --locked --all-groups --all-extras
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check base, native, SDK delivery and evaluation staging offline
+        shell: pwsh
+        run: |
+          uv run --no-sync python scripts/check_core_release.py --output "$env:RUNNER_TEMP/rehearsal"
+      - name: Install into a private prefix and exercise the real launcher
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP/rehearsal"
+          $package = Get-Content "$dir/npm/npm-package-report.json" -Raw | ConvertFrom-Json
+          if ($package.status -ne 'pass' -or $package.published) { throw 'Invalid rehearsal result' }
+          if ((Get-FileHash -LiteralPath $package.archive).Hash -ne $package.sha256) { throw 'Package changed' }
+          $prefix = "$dir/installed"
+          npm install --prefix $prefix --no-audit --no-fund --foreground-scripts $package.archive
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:FORGE_NPM_PACKAGE_ROOT = "$prefix/node_modules/@titans23/forgecode"
+          uv run --no-sync python -m pytest tests/native/verify_installed_cli.py -q --basetemp "$dir/cli-case"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --test tests/implementation/node/npm-runtime.test.mjs
+      - name: Retain summaries only, without executables, private symbols or user data
+        if: always()
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP/rehearsal"
+          New-Item -ItemType Directory -Force .local/ci/release | Out-Null
+          foreach ($name in 'result.json', 'npm/npm-package-report.json', 'commands.log', 'npm/package-build.log', 'sdk/commands.log') {
+            if (Test-Path -LiteralPath "$dir/$name") {
+              Copy-Item -LiteralPath "$dir/$name" -Destination (Join-Path .local/ci/release ($name.Replace('/', '-')))
+            }
+          }
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-check-${{ matrix.os }}
+          include-hidden-files: true
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            .local/ci/release/
+            .local/implementation/*/*.json

@@ -286,12 +286,17 @@ def _test_command(output, targets, temporary, *, inventory):
 def feedback(mode, paths, *, plan=False):
     """Developer feedback never issues a gate evidence ID."""
     from scripts.feedback import QUICK, related
+    targets = list(QUICK) if mode == 'quick' else related(ROOT, paths)
+    if plan:
+        return {'mode': mode, 'targets': targets, 'ci_evidence': False, 'status': 'planned'}
+    return run_selection(mode, targets)
+
+
+def run_selection(mode, targets):
+    """A focused run never issues a full regression evidence ID."""
     from forge.core_artifact import verify_project_lock
     from scripts.materialize_core import materialize
-    targets = list(QUICK) if mode == 'quick' else related(ROOT, paths)
     report = {'mode': mode, 'targets': targets, 'ci_evidence': False}
-    if plan:
-        return {**report, 'status': 'planned'}
     verify_project_lock(ROOT)
     materialize(ROOT)
     output = _new_output()
@@ -303,7 +308,7 @@ def feedback(mode, paths, *, plan=False):
         try:
             code = subprocess.run(command, cwd=ROOT, stdout=stdout, stderr=stderr, timeout=1800).returncode
         except subprocess.TimeoutExpired:
-            stderr.write('Local test selection exceeded 1800 seconds.\n')
+            stderr.write('Focused test selection exceeded 1800 seconds.\n')
             code = 1
     status, counts = pytest_outcome(code, output / 'junit.xml', inventory_path=output / 'inventory.json')
     report.update(status=status, tests=counts, output=str(output))

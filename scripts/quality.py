@@ -32,6 +32,10 @@ def check_workflow(path):
     if events & {'pull_request_target','workflow_run'}:raise ValueError('Untrusted privileged workflow trigger: '+path.name)
     if workflow.get('permissions')!={'contents':'read'}:raise ValueError('Workflow token must be contents-read only')
     for job in workflow['jobs'].values():
+        if 'uses' in job:
+            ref = job['uses']
+            if not re.fullmatch(r'\./\.github/workflows/[\w-]+\.ya?ml', ref) or not (path.parent / Path(ref).name).is_file():
+                raise ValueError('Only a checked-in workflow can be called')
         body=json.dumps(job)
         privileged='self-hosted' in body or 'secrets.' in body
         if privileged:

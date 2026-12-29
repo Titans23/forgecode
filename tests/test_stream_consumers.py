@@ -179,6 +179,7 @@ def test_deepseek_text_reaches_terminal_before_stream_finishes(tmp_path):
     from forge.runtime.providers import NativeModelClient
     from forge.terminal import TerminalUI
     async def run():
+        stream_ready, send_first = asyncio.Event(), asyncio.Event()
         first_consumed, release = asyncio.Event(), asyncio.Event()
         class Stream(httpx.AsyncByteStream):
             async def __aiter__(self):
@@ -187,6 +188,8 @@ def test_deepseek_text_reaches_terminal_before_stream_finishes(tmp_path):
                         'created': 1, 'model': 'offline', 'choices': [] if usage else [
                             {'index': 0, 'delta': delta or {}, 'finish_reason': finish}],
                         **({'usage': usage} if usage else {})}) + '\n\n').encode()
+                stream_ready.set()
+                await send_first.wait()
                 yield chunk({'content': '第一段已到达'})
                 first_consumed.set()
                 await release.wait()
@@ -206,6 +209,10 @@ def test_deepseek_text_reaches_terminal_before_stream_finishes(tmp_path):
                 with terminal.stream_response() as view:
                     task = asyncio.create_task(render_streamed_turn(conversation, 'hello', view))
                     try:
+                        # Separate cold SDK initialization from delivery of the first SSE frame.
+                        await asyncio.wait_for(stream_ready.wait(), 30)
+                        assert '第一段已到达' not in output.getvalue()
+                        send_first.set()
                         await asyncio.wait_for(first_consumed.wait(), 3)
                         assert not task.done()
                         assert '第一段已到达' in output.getvalue()

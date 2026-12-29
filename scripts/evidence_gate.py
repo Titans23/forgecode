@@ -156,6 +156,8 @@ def load_evidence(root, evidence_id):
     if not re.fullmatch(r'[A-Za-z0-9_-]{1,100}',evidence_id):raise ValueError('Invalid evidence identity')
     path=owned_file(root,'.local/implementation/evidence/'+evidence_id+'.json')
     value=json.loads(path.read_bytes())
+    if value.get('scope') in {'fast-ci', 'fast-probe', 'docs-ci', 'local-feedback'}:
+        raise ValueError('A focused result cannot certify a complete suite')
     if value.get('shard'):
         raise ValueError('A single shard cannot certify a complete suite')
     if value.get('evidence_id')!=evidence_id:raise ValueError('Evidence identity mismatch')

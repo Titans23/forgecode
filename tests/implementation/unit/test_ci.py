@@ -55,13 +55,28 @@ def test_repository_workflows_have_no_pr_secret_paths():
     assert len(workflows)>=2
     for path in workflows:check_workflow(path)
     portable=yaml.load((ROOT/'.github/workflows/portable.yml').read_text(),Loader=yaml.BaseLoader)
-    assert set(portable['jobs']['portable']['strategy']['matrix']['os'])=={'ubuntu-22.04','ubuntu-24.04','windows-2025'}
+    full = yaml.load((ROOT/'.github/workflows/full-regression.yml').read_text(), Loader=yaml.BaseLoader)
+    assert set(full['on']) == {'workflow_call'}
+    assert portable['jobs']['regression']['uses'] == './.github/workflows/full-regression.yml'
+    assert set(full['jobs']['portable']['strategy']['matrix']['os']) == {'ubuntu-22.04','ubuntu-24.04','windows-2025'}
+    assert full['jobs']['portable']['strategy']['matrix']['shard'] == ['1', '2', '3']
+    assert full['jobs']['aggregate']['needs'] == 'portable'
+    assert '--aggregate 3' in json.dumps(full['jobs']['aggregate'])
+    assert 'build_bridge.py' not in json.dumps(portable['jobs']['fast'])
+    release = yaml.load((ROOT/'.github/workflows/release.yml').read_text(), Loader=yaml.BaseLoader)
+    assert set(release['on']) == {'workflow_dispatch'}
+    assert 'npm publish' not in json.dumps(release) and 'uv publish' not in json.dumps(release)
+    assert set(portable['jobs']['result']['needs']) == set(portable['jobs']) - {'result'}
     assert 'secrets.' not in (ROOT/'.github/workflows/portable.yml').read_text()
     assert any('impl.py verify --suite security' in s.get('run','') for s in portable['jobs']['dependency-security']['steps'])
     assert 'build_bridge.py' not in json.dumps(portable['jobs']['dependency-security'])
     for path in workflows:
         workflow=yaml.load(path.read_text(),Loader=yaml.BaseLoader)
         for job in workflow['jobs'].values():
+            if 'uses' in job:
+                assert job['uses'] == './.github/workflows/full-regression.yml'
+                assert (ROOT / job['uses']) in workflows
+                continue
             for step in job['steps']:
                 if not step.get('uses','').startswith('actions/upload-artifact@'):
                     continue
@@ -175,3 +190,40 @@ def test_default_ci_includes_all_portable_feature_test_files():
         if not any(relative == entry or relative.startswith(entry + '/') for entry in selected):
             missing.append(relative)
     assert missing == []
+
+
+@pytest.mark.parametrize('mode,required', [
+    ('docs', set()), ('fast', {'fast'}), ('full', {'regression', 'dependency-security', 'sdk-and-customization'})])
+def test_final_result_distinguishes_required_skipped_and_cancelled_jobs(mode, required):
+    from scripts.ci_run import conclude
+    jobs = {name: {'result': 'success' if name in required else 'skipped'}
+            for name in ('fast', 'regression', 'dependency-security', 'sdk-and-customization')}
+    jobs['plan'] = {'result': 'success', 'outputs': {'mode': mode}}
+    assert conclude(jobs)['scope'] == mode + '-ci'
+    for name in required | {'plan'}:
+        for status in ('failure', 'skipped', 'cancelled'):
+            with pytest.raises(ValueError):
+                conclude({**jobs, name: {**jobs[name], 'result': status}})
+    if mode == 'full':
+        jobs['plan']['outputs']['probe'] = 'true'
+        with pytest.raises(ValueError):
+            conclude(jobs)
+        jobs['fast']['result'] = 'success'
+        assert conclude(jobs)['scope'] == 'full-ci'
+
+
+def test_focused_mode_cannot_narrow_a_full_selection_or_use_the_wrong_checkout(monkeypatch):
+    from scripts import ci_run, feedback
+    env = {'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_SHA': '0' * 40}
+    with pytest.raises(ValueError, match='No verified'):
+        ci_run.fast(ROOT, env)
+    monkeypatch.setattr(feedback, 'workflow_plan', lambda *a: {'mode': 'fast'})
+    with pytest.raises(ValueError, match='checkout'):
+        ci_run.fast(ROOT, env)
+
+
+def test_shard_cannot_substitute_for_a_complete_local_suite(tmp_path, monkeypatch):
+    ids = fresh_records(tmp_path, monkeypatch)
+    path = tmp_path / '.local/implementation/evidence/fresh-unit.json'
+    write(path, {**json.loads(path.read_bytes()), 'shard': [1, 3]})
+    assert evaluate_gate(tmp_path, 'ci', ids)['status'] == 'fail'

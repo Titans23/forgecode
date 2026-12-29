@@ -262,9 +262,13 @@ def pytest_collection_finish(session):
 if __name__ == '__main__':
     repo = Path(__file__).resolve().parents[1]
     plan = workflow_plan(repo, os.environ)
-    if plan['mode'] == 'docs':
-        check_docs(repo)
+    check_docs(repo)
     print(json.dumps(plan))
     if os.environ.get('GITHUB_OUTPUT'):
         with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as stream:
             print('mode=' + plan['mode'], file=stream)
+            from hashlib import sha256
+            print('evaluation=' + ('true' if 'tests/benchmark' in plan['targets'] or
+                                     any(t.startswith('tests/benchmark/') for t in plan['targets']) else 'false'), file=stream)
+            print('area=' + sha256(json.dumps(plan['targets']).encode()).hexdigest()[:16], file=stream)
+            print('probe=' + ('true' if os.environ.get('FORGE_FAST_PROBE') == 'true' else 'false'), file=stream)

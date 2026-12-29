@@ -242,7 +242,23 @@ uv run --no-sync python scripts/check_core_release.py --manifest /path/to/manife
 | 预览按变更路径选择的用例，不运行测试 | `uv run --no-sync python scripts/impl.py related --plan forge/runtime/retry.py` |
 | 按一个或多个变更路径运行关联回归 | `uv run --no-sync python scripts/impl.py related forge/runtime/retry.py` |
 
-`related` 对未知路径、共享执行内核以及权限、持久化等跨模块变更扩大到完整 Python 回归。可先用 `--plan` 预览范围。两种本地入口都保留测试 ID 清单和 JUnit，不签发 CI 凭证。清单中的分组用于估计开销，不参与跳过或裁剪测试。原生平台和真实外部评测仍单独验收。
+`related` 对未知路径、共享执行内核以及权限、持久化等跨模块变更扩大到完整 Python 回归。可先用 `--plan` 预览范围。两种本地入口都保留测试 ID 清单和 JUnit，不签发 CI 凭证。本地清单记录实际收集的测试。原生平台和真实外部评测仍单独验收。
+
+### GitHub Actions 检查范围
+
+打开 `Portable contracts and integration` 的 `plan` 查看变更路径和选用理由，用 `result` 确认本次验证范围。
+
+| 范围 | 触发与检查 |
+|---|---|
+| `docs-ci` | 仅修改已登记的使用文档。检查本地链接和任务清单 |
+| `fast-ci` | 单个已登记模块及直接测试。Windows 与 Ubuntu 24.04 执行 Quick、相关回归和静态检查 |
+| `full-ci` | 共享模块、权限、模型、持久化、制品锁、CI、删除、未知范围或跨模块改动。三个平台执行完整回归，另验 SDK 交付及依赖 |
+
+阶段结束时如该提交没有完整结果，在 `main` 手动运行上述工作流并核对 SHA。每周一 UTC 03:17 也会完整回归。勾选 `observe_fast` 可额外测量 CLI 定向检查，不会缩小验收范围。分组失败时查看对应的 `portable-平台-编号` 附件。重跑请选择全部作业，避免混用不同尝试的证据。
+
+按同一平台整理 JUnit 耗时可用 `python scripts/test_partition.py --run unit.xml portable.xml`，多次运行可重复传入 `--run`。每组传入该次全部分片，分片时间之和代表测试工作量。端到端延迟从工作流开始和结束时间计算。
+
+`Verify terminal distribution` 仅在主分支手动演练打包和安装，不发布。真实原生验收仍从受保护的 `native-manual.yml` 启动。
 
 `scripts/impl.py verify` 在 `.local/implementation` 保留 JUnit、日志和证据索引。普通测试成功且源码未变化时，只清理本轮创建的临时工作区。失败、跳过或中断时保留现场。原生验收和历史目录单独管理。历史测试数量不能证明当前版本通过。
 
