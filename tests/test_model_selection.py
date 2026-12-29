@@ -275,6 +275,8 @@ def activate(ctx, config):
         opts = SessionOptions(agent=definition, data_root=tmp_path / 'data',
             config=ForgeConfig(provider='company', model_id='internal', api_key='fixture', base_url='https://offline.invalid'))
         async with await HarnessSession.open(opts) as session:
+            from forge_core.models import ModelGateway
+            assert isinstance(session.conversation.client, ModelGateway)
             state = session.conversation.plugin_host.services['state']
             assert (await session.run('hello')).text == 'internal answer'
         assert state == {'closed': True, 'client_closed': True}
@@ -480,4 +482,59 @@ def test_failed_router_replacement_drains_only_new_clients(tmp_path, monkeypatch
             assert not old.closed and not router.closed and made[-1].closed
             assert session.journal.path.read_bytes() == before
         assert all(c.closed for c in made)
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("provider", ["anthropic", "deepseek", "openai_chat", "openai_responses", "gemini"])
+def test_default_factory_uses_gateway_for_every_builtin_without_request(provider, monkeypatch):
+    from forge.runtime.factory import create_model_client
+    from forge_core.models import ModelGateway, ProviderRegistry
+    config = ForgeConfig(api_key='fixture', model_id='demo', provider=provider, base_url='https://offline.invalid')
+    actual = ProviderRegistry.create
+    made = []
+    def create(registry, profile, **opts):
+        made.append((profile.provider, opts))
+        return actual(registry, profile, **opts)
+    monkeypatch.setattr(ProviderRegistry, 'create', create)
+    async def run():
+        client = create_model_client(config, max_tokens=600, max_retries=1)
+        assert isinstance(client, ModelGateway) and client.provider == provider
+        assert client.max_tokens == 600 and client.plan.max_retries == 1
+        assert made == [(provider, {'max_tokens': 600, 'max_retries': 0})]
+        await client.aclose()
+    asyncio.run(run())
+
+
+def test_main_switch_and_summary_use_gateway_but_explicit_factory_wins(tmp_path, monkeypatch):
+    from forge_core.models import ModelGateway, ProviderRegistry, RequestLimiter
+    from contextlib import asynccontextmanager
+    monkeypatch.setenv('SECOND_KEY', 'fixture')
+    opts = options(tmp_path)
+    opts = replace(opts, agent=replace(opts.agent, role_models={'main': 'second', 'summary': 'default'}))
+    created, admitted = [], []
+    class Limiter(RequestLimiter):
+        @asynccontextmanager
+        async def permit(self):
+            admitted.append(True)
+            async with super().permit():
+                yield
+    def create(registry, config, **kwargs):
+        assert kwargs['max_retries'] == 0
+        created.append(Model(config))
+        return created[-1]
+    monkeypatch.setattr(ProviderRegistry, 'create', create)
+
+    async def run():
+        async with await HarnessSession.open(opts, model_limiter=Limiter(concurrency=1)) as session:
+            main = session.conversation.client
+            assert isinstance(main, ModelGateway) and main.plan.candidates[0].credential_ref == 'second'
+            assert (await session.run('hello')).model_calls == 1
+            assert isinstance(session.conversation.summary_model_client(), ModelGateway)
+            await session.set_model('default')
+            assert isinstance(session.conversation.client, ModelGateway)
+        assert all(m.closed for m in created) and len(admitted) == 1
+        before = len(created)
+        async with await HarnessSession.open(opts, model_client_factory=Model) as session:
+            assert type(session.conversation.client) is Model
+        assert len(created) == before
     asyncio.run(run())

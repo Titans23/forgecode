@@ -62,18 +62,23 @@ def model_catalog(options):
     return result
 
 
-def initial_config(options):
+def initial_model(options):
     from forge.coding.model_strategy import role_plan
     path = options.root / '.env' if options.root else None
     default = options.config
     if default is None and options.agent.role_models.get('main', 'default') in ('', 'default'):
         default = ForgeConfig.from_env(model_environment(path))
     aliases = model_catalog(options) if options.agent.role_models.get('main') else {}
-    target, = role_plan(options.agent, 'main', aliases, default).candidates
+    plan = role_plan(options.agent, 'main', aliases, default)
+    target, = plan.candidates
     if target.credential_ref == 'default':
-        return default
+        return default, plan
     return ModelSelection(**aliases[target.credential_ref]).resolve(
-        model_environment(path, normalize_aliases=False), default)
+        model_environment(path, normalize_aliases=False), default), plan
+
+
+def initial_config(options):
+    return initial_model(options)[0]
 
 
 def config_for_role(conversation, role):

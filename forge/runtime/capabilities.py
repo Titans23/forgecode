@@ -1,5 +1,5 @@
 """Explicit adapter capabilities; model capabilities remain unknown unless supplied."""
-from forge_core.runtime.capabilities import (
+from forge_core.models.capabilities import (
     ModelCapabilities as ModelCapabilities,
 )
 

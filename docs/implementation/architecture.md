@@ -79,9 +79,11 @@ CLI/API 使用 `open_runtime → create_runtime → Conversation.stream → Turn
 
 `forge_core.events` 与旧导入共享类型。模型适配器产生文本、推理、工具参数、用量与响应终止事件。TurnRunner 按顺序结算工具，完整回合只发布一次 `TurnCompleted`。工作区和验证事实来自编程端。Core 将各次尝试、失败和取消写入 Journal，连续分片可以合并。CLI、渠道和 JSON 只消费公开事件，旧 RPC 保留独立的快照、游标和确认机制。只读回放不重新调用模型或执行工具。
 
-`forge_core.models` 提供 ModelClient、ProviderRegistry 和进程内 ModelGateway。每个宿主只使用本次授权的提供方和凭据。Core 的基础安装不含模型 SDK。旧模型入口转发到相同适配器。Anthropic、Chat Completions、Responses 和 Gemini 适配器输出相同事件；Chat 流解析在 `runtime/chat_stream.py`，输入转换与 OpenAI 轨迹导出共用实现。
+`forge_core.models` 提供 ModelClient、ProviderRegistry 和进程内 ModelGateway。每个宿主只使用本次授权的提供方和凭据。Core 的基础安装不含模型 SDK。旧模型入口转发到相同适配器。Anthropic、Chat Completions、Responses 和 Gemini 适配器输出相同事件；Chat 流解析在 Core 的 `models/providers/chat_stream.py`，输入转换与 OpenAI 轨迹导出共用实现。
 
 Anthropic 原始事件按顺序拼接 thinking、signature、text 和 tool_use。完整且通过校验的提供方状态随 Journal 保存，只向同模型/提供方续传；模型切换使用可移植消息投影。中断、截断或协议错误不发布可续传状态，历史丢失的数据不补造。
+
+普通会话和插件提供方通过 Core 的 `models/api.py` 建立 `ModelGateway`，先按授权和能力筛选，再通过注册表构造传输。应用显式注入的工厂优先。模型事件定义在 `events/model.py`，会话事件定义在 `events/conversation.py`，旧路径重导出相同类型。
 
 Core 按请求记录同一逻辑调用下的各次传输和返回模型。可按作用域配置并发及速率限制，普通配置不新增限制。传输默认最多两次重试，SDK 内部重试关闭。连接、超时、限流和服务端错误仅在尚未发布语义输出时自动重试；正文、思考或工具调用后不透明重放。有效 Retry-After 优先，超过 60 秒停止自动重试；否则使用可取消的抖动退避。显式协议修复/输出续写的次数独立限制，不恢复已取消副作用。
 

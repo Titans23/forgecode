@@ -12,4 +12,7 @@ from forge_core.messages import (
     image_block as image_block,
     normalize_input as normalize_input,
     input_text as input_text,
+    build_assistant_message as build_assistant_message,
+    build_tool_result_message as build_tool_result_message,
+    serialize_tool_result as serialize_tool_result,
 )

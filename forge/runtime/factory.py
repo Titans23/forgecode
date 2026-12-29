@@ -21,10 +21,22 @@ if TYPE_CHECKING:
     from forge.runtime.completion import TaskPolicy
 
 
-def create_model_client(*args, **kwargs):
-    from forge.runtime.model_registry import ProviderRegistry
-    config = args[0] if args else kwargs.pop('config', None)
-    return ProviderRegistry().create(config or ForgeConfig.from_env(), **kwargs)
+def create_model_client(config=None, *, max_tokens=None, max_retries=2, registry=None,
+                        limiter=None, plan=None):
+    """Build the session gateway. Explicit client factories bypass this host default."""
+    from forge_core.models import ProviderError, create_model_client as open_model, gateway_for_plan
+    from forge.config import ConfigurationError
+    config = config or ForgeConfig.from_env()
+    try:
+        if plan is None:
+            return open_model(config, registry=registry, max_tokens=max_tokens,
+                              max_retries=max_retries, limiter=limiter)
+        target, = plan.candidates
+        return gateway_for_plan(plan, {target.credential_ref: config}, registry=registry,
+                                max_tokens=max_tokens, limiter=limiter).prepare()
+    except ProviderError as error:
+        message = str(error).replace('forge-core[', 'forge-code[')
+        raise ConfigurationError(message) from error
 
 
 def create_runtime(

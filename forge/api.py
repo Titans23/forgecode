@@ -79,7 +79,7 @@ class SessionOptions:
 
 
 async def open_runtime(options, *, approval_handler=None, model_client_factory=None,
-                       runtime_factory=create_runtime, **resume):
+                       runtime_factory=create_runtime, model_limiter=None, **resume):
     """Load only explicitly trusted plugins, then assemble the existing runtime."""
     host = None
     if options.agent.plugins:
@@ -88,12 +88,21 @@ async def open_runtime(options, *, approval_handler=None, model_client_factory=N
         data = Path(options.data_root or os.environ.get('FORGE_DATA_DIR') or Path.home() / '.forge').resolve()
         host = await PluginHost(workspace=options.root, data_root=data).load(options.agent.plugins)
     try:
-        from forge.runtime.model_registry import initial_config
-        providers = ProviderRegistry(host.providers if host else None)
-        options = replace(options, config=initial_config(options))
-        from forge.runtime.factory import create_model_client
+        from forge.runtime.model_registry import initial_model
+        config, plan = initial_model(options)
+        options = replace(options, config=config)
+        if model_client_factory is None:
+            from forge.runtime.factory import create_model_client
+            providers = ProviderRegistry(host.providers if host else None)
+
+            def model_client_factory(profile, **kwargs):
+                # A fork, role override or model switch must bind its own target.
+                selected = plan if profile is config else None
+                return create_model_client(profile, registry=providers, plan=selected,
+                                           limiter=model_limiter, **kwargs)
+
         result = await _open_runtime(options, approval_handler=approval_handler,
-            model_client_factory=model_client_factory or (providers.create if host and host.providers else create_model_client),
+            model_client_factory=model_client_factory,
             runtime_factory=runtime_factory, plugin_host=host, **resume)
         if not hasattr(result[0], 'session_options'):
             result[0].session_options = options

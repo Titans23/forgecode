@@ -703,7 +703,7 @@ requires-dist = [
     { name = "anthropic", marker = "extra == 'anthropic'", specifier = ">=0.116,<0.117" },
     { name = "click", marker = "extra == 'cli'", specifier = ">=8.1,<9" },
     { name = "forge-code", extras = ["anthropic", "openai", "cli", "mcp", "coding", "validation"], marker = "extra == 'terminal'" },
-    { name = "forge-core", path = ".core-dist/forge_core-0.1.1-py3-none-any.whl" },
+    { name = "forge-core", path = ".core-dist/forge_core-0.1.2-py3-none-any.whl" },
     { name = "harbor", marker = "extra == 'evaluation'", specifier = "==0.18.0" },
     { name = "httpx", marker = "extra == 'gemini'", specifier = ">=0.28,<1" },
     { name = "httpx", marker = "extra == 'observability'", specifier = ">=0.28,<1" },
@@ -732,14 +732,14 @@ dev = [
 
 [[package]]
 name = "forge-core"
-version = "0.1.1"
-source = { path = ".core-dist/forge_core-0.1.1-py3-none-any.whl" }
+version = "0.1.2"
+source = { path = ".core-dist/forge_core-0.1.2-py3-none-any.whl" }
 dependencies = [
     { name = "jsonschema" },
     { name = "referencing" },
 ]
 wheels = [
-    { filename = "forge_core-0.1.1-py3-none-any.whl", hash = "sha256:0b8deac5c952200f1ae9fb322b1d53a56a12492bcd93c5f7837b97bf15ac0a1d" },
+    { filename = "forge_core-0.1.2-py3-none-any.whl", hash = "sha256:afcf9168a8065092f4523bbd87965612be0deebfe9921ecab30745c47b187a97" },
 ]
 
 [package.metadata]

@@ -20,7 +20,7 @@ forge config setup
 
 升级到其他标签时执行 `git fetch --tags`、`git checkout <版本标签>`、`npm run setup`。开发者使用 `main`，准备命令见 [使用指南](docs/install/terminal-quickstart.md#开发与验证)。
 
-开发版 SDK 使用 Python 3.12+。在 `main` 上运行 `npm run setup` 会自动准备锁定的 [ForgeCore 预览版](https://github.com/Titans23/forgecore/releases/tag/v0.1.1)。单独使用 SDK 时，在同步依赖前运行以下命令。
+开发版 SDK 使用 Python 3.12+。本地联调使用尚未发布的 ForgeCore 0.1.2。首次安装先用 `python -I -B -S scripts/materialize_core.py --wheel <已核验的本地wheel路径>` 导入与锁一致的制品。远程版本使用其提交中锁定的发行制品。单独使用 SDK 时，在同步依赖前运行以下命令。
 
 ```sh
 python -I -B -S scripts/materialize_core.py --ensure

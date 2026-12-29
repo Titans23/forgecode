@@ -2,7 +2,8 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from forge_core.models import ModelGateway, ModelPlan, ModelRequest, ModelTarget, ProviderRegistry
+from forge_core.models import ModelPlan, ModelRequest, ModelTarget, ProviderError
+from forge_core.models.api import gateway_for_plan as _bind_plan
 
 from forge.config import ConfigurationError
 
@@ -53,11 +54,9 @@ def role_plan(agent, role, aliases, default, *, active=None):
 
 def gateway_for_plan(plan: ModelPlan, profiles, *, registry=None, limiter=None):
     """Bind only host-approved profiles. The strategy cannot supply endpoints or keys."""
-    providers = registry if registry is not None else ProviderRegistry()
-    grants = {}
-    for target in plan.candidates:
-        config = profiles.get(target.credential_ref)
-        if config is None or (config.provider, config.model_id) != (target.provider, target.model):
-            raise ConfigurationError('Model plan does not match the authorized profile')
-        grants[target] = providers.bind(config)
-    return ModelGateway(plan, grants, limiter=limiter)
+    try:
+        return _bind_plan(plan, profiles, registry=registry, limiter=limiter)
+    except ProviderError as error:
+        if error.reason != 'model_not_authorized':
+            raise
+        raise ConfigurationError(str(error)) from error

@@ -83,7 +83,8 @@ def test_terminal_requires_class_identity(queued):
     ('observability.export_queue', 'observability.options'),
     ('hooks.models', 'hooks'), ('permissions.context', 'permissions.context'),
     ('runtime.startup', 'runtime.startup'), ('runtime.request_snapshot', 'runtime.request_snapshot'),
-    ('runtime.chat_stream', 'runtime.chat_stream'), ('runtime.capabilities', 'runtime.capabilities'),
+    ('runtime.chat_stream', 'models.providers.chat_stream'), ('runtime.capabilities', 'models.capabilities'),
+    ('runtime.state', 'events.model'), ('runtime.state', 'events.conversation'),
     ('runtime.model_observation', 'runtime.model_observation'), ('runtime.turn_state', 'runtime.turn_state'),
     ('observability.context_snapshots', 'observability.context_snapshots'),
     ('sessions.trajectory', 'observability.sanitize'),
@@ -101,6 +102,10 @@ def test_public_values_are_reexports(legacy, shared):
                   'protocol': {'EVENTS'}, 'observability.events': {'active'}}.get(shared, ()))
     names.update({'permissions.context': {'tool_approval_context'}, 'runtime.turn_state': {'parent_turn'},
                   'runtime.model_observation': {'request_observer', 'wire_observer'}}.get(shared, ()))
+    if shared == 'runtime.state':
+        names.update({'ModelClient', 'ModelProtocolError', 'ModelCallError', 'ModelResponseError',
+                      'ModelOutputTruncatedError', 'build_assistant_message', 'build_tool_result_message',
+                      'serialize_tool_result'})
     assert names
     for key in names:
         assert getattr(old, key) is getattr(core, key), key

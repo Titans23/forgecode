@@ -1,5 +1,5 @@
 """Compatibility entry points for the Core OpenAI and DeepSeek adapters."""
-from forge_core.runtime.chat_stream import chat_messages as chat_messages
+from forge_core.models.providers.chat_stream import chat_messages as chat_messages
 
 from forge.config import ForgeConfig as ForgeConfig
 
