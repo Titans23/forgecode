@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
 
-from forge.protocol import ContractError
+from forge_core.protocol import ContractError
 from forge_core.identifiers import encoded, new_id, utc_now
 from forge.sessions.store import SessionError, SessionStore
 from forge_core.storage_paths import private_storage_path

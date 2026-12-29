@@ -9,7 +9,7 @@ history=typer.Typer(help='Readonly legacy scan, verified backup, explicit hash c
 
 def run_history(operation,data_dir,profile_id,project=None,source=None,confirmation=None,legacy_id=None,offset=0):
     from forge.application.legacy_import import LegacyImporter
-    from forge.protocol import ContractError
+    from forge_core.protocol import ContractError
     from sqlite3 import Error as DatabaseError
     try:
         importer = LegacyImporter(profile_id=profile_id, data_dir=data_dir)

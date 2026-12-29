@@ -48,12 +48,21 @@ def native(tmp_path_factory):
     return native_wheel(json.loads((ROOT / MANIFEST).read_bytes()), tmp_path_factory.mktemp('native')).read_bytes()
 
 
+def add_control_files(wheel, *, omit=None, replace=None):
+    for pattern in ('application/*.py', 'application/_generated_contracts.json', 'engine/*.py', 'engine/migrations/*.sql'):
+        for path in (ROOT / 'forge').glob(pattern):
+            name = path.relative_to(ROOT).as_posix()
+            if name != omit:
+                wheel.writestr(name, b'changed' if name == replace else path.read_bytes())
+
+
 def archive(tmp_path, additional=(), *, change=None, native=b'fixture'):
     output = tmp_path / 'package.tgz'
     pin = (ROOT / 'core-artifact.lock').read_bytes()
     lock = json.loads(pin)
     sdk = io.BytesIO()
-    with zipfile.ZipFile(sdk, 'w') as wheel:
+    with zipfile.ZipFile(sdk, 'w', compression=zipfile.ZIP_DEFLATED) as wheel:
+        add_control_files(wheel)
         wheel.writestr('forge_code-1.0.0.data/data/share/forge-code/core-artifact.lock', pin)
         wheel.writestr('forge_code-1.0.0.dist-info/METADATA',
                        'Name: forge-code\nVersion: 1.0.0\nRequires-Dist: forge-core==' + lock['version'] + '\n')
@@ -164,3 +173,17 @@ def test_native_component_must_match_the_application_pin(tmp_path, native, key, 
     path.write_text(json.dumps({**manifest, key: value}))
     with pytest.raises(ContractError, match=reason):
         verify_runtime(tmp_path)
+
+
+@pytest.mark.parametrize('path', [
+    'forge/application/_generated_contracts.json', 'forge/application/legacy_import.py',
+    'forge/engine/migrations/015_legacy_imports.sql', 'forge/engine/__main__.py',
+])
+@pytest.mark.parametrize('change', ['omit', 'replace'])
+def test_combined_wheel_requires_current_history_and_rpc_inputs(tmp_path, path, change):
+    from scripts.check_wheel import check
+    wheel = tmp_path / 'fixture.whl'
+    with zipfile.ZipFile(wheel, 'w') as artifact:
+        add_control_files(artifact, **{change: path})
+    with pytest.raises(ValueError, match='History'):
+        check(wheel)

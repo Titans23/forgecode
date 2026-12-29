@@ -10,12 +10,9 @@ import sqlite3
 import tempfile
 from uuid import NAMESPACE_URL, uuid5
 
-from forge.file_selection import file_identity, selected_file
-from forge.protocol import ContractError, canonical_hash
-from forge.engine.journal_projection import journal_facts
-from forge.engine.persistence import DirectoryLock, Store, sync_directory, validate_data_directory
+from forge.file_selection import DirectoryLock, file_identity, selected_file, sync_directory, validate_data_directory
+from forge_core.protocol import ContractError, canonical_hash
 from forge_core.identifiers import encoded, new_id, utc_now
-from forge.sessions.store import SESSION_ID_PATTERN, SessionStore
 from forge_core.storage_paths import private_storage_path
 
 
@@ -81,6 +78,9 @@ class LegacyImporter:
             yield connection
 
     def scan(self, project, source):
+        from forge.engine.journal_projection import journal_facts
+        from forge.sessions.store import SESSION_ID_PATTERN, SessionStore
+
         project=Path(project).resolve(strict=True)
         source=Path(os.path.abspath(source))
         if not project.is_dir() or source.resolve(strict=True)!=source or not source.is_dir():
@@ -187,10 +187,14 @@ class LegacyImporter:
         preview['backup_key'] = self._backup(preview)
         if self.store is not None:
             return self._import_verified(project, preview)
+        # The write-capable store is only needed after both source and backup match.
+        from forge.engine.persistence import Store
         with Store(self.data_dir, _history_import=True) as store:
             return LegacyImporter(store, profile_id=self.profile_id)._import_verified(project, preview)
 
     def _import_verified(self, project, preview):
+        from forge.sessions.store import SessionStore
+
         imported=[];reused=[]
         with self.store.transaction():
             workspace = self.store._register_workspace(project)

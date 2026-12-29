@@ -438,3 +438,49 @@ def test_failed_history_projection_rolls_back_workspace_and_retries_once(tmp_pat
         assert journal.path.read_bytes() == original
     finally:
         store.close()
+
+
+def test_history_reader_is_independent_of_online_engine_and_does_not_parse_rpc_catalog(tmp_path):
+    importer, store, project, native, _ = legacy_source(tmp_path)
+    try:
+        preview = importer.prepare(project, native.directory)
+        key, = importer.import_confirmed(project, native.directory, confirmation_sha256=preview['sha256'])['imported_ids']
+        data = store.data_dir
+    finally:
+        store.close()
+    source = """
+import sys
+from pathlib import Path
+class BlockEngine:
+    def find_spec(self, fullname, *args):
+        if fullname in {'forge.engine', 'forge.protocol', 'forge.application.services'}:
+            raise AssertionError(fullname)
+sys.meta_path.insert(0, BlockEngine())
+from forge.application.legacy_import import LegacyImporter
+reader = LegacyImporter(data_dir=Path(sys.argv[1]), profile_id='compatibility-profile')
+assert reader.list()[0]['id'] == sys.argv[2]
+assert reader.inspect(sys.argv[2])['readonly']
+"""
+    subprocess.run([sys.executable, '-IB', '-c', source, str(data), key], cwd=tmp_path, check=True, timeout=30)
+
+
+def test_invalid_confirmation_and_damaged_backup_never_construct_a_writer(tmp_path, monkeypatch):
+    from forge.application.legacy_import import LegacyImporter
+    from forge.protocol import ContractError
+    _, store, project, native, journal = legacy_source(tmp_path)
+    store.close()
+    directory = tmp_path / 'history-only'
+    importer = LegacyImporter(data_dir=directory, profile_id='test-preview')
+    monkeypatch.setattr('forge.engine.persistence.Store', lambda *a, **k: pytest.fail('writer opened'))
+    original = journal.path.read_bytes()
+    plan = importer.prepare(project, native.directory)
+    with pytest.raises(ContractError) as wrong:
+        importer.import_confirmed(project, native.directory, confirmation_sha256='0' * 64)
+    assert wrong.value.kind == 'STALE_REVISION'
+    backup = importer.backup_root.parent / plan['backup_key'] / plan['entries'][0]['source_key'] / journal.path.name
+    backup.write_bytes(b'incomplete')
+    with pytest.raises(ContractError) as damaged:
+        importer.import_confirmed(project, native.directory, confirmation_sha256=plan['sha256'])
+    assert damaged.value.kind == 'MANIFEST_MISMATCH'
+    assert not (directory / 'engine.sqlite3').exists()
+    assert journal.path.read_bytes() == original

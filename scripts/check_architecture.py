@@ -50,6 +50,14 @@ LEGACY_IMPORTS = {f'forge.runtime.{name}' for name in LEGACY} | {
 }
 
 
+# History may read archived state without assembling an online service.
+HISTORY_FILES = {
+    'application/__init__.py', 'engine/__init__.py', 'application/legacy_import.py',
+    'engine/journal_projection.py', 'engine/persistence.py',
+}
+HISTORY_MODULES = {'forge.' + name[:-3].replace('/', '.') for name in HISTORY_FILES}
+
+
 def misplaced_import(path, module):
     if path in COMPAT_FILES:
         return False
@@ -101,7 +109,7 @@ def import_targets(node, package):
     if not isinstance(node, ast.ImportFrom):
         return []
     module = resolve_name('.' * node.level + (node.module or ''), package)
-    if module in {'forge', 'forge.tools', 'forge.runtime', 'forge.coding', 'forge.sessions', 'forge.context',
+    if module in {'forge', 'forge.application', 'forge.engine', 'forge.tools', 'forge.runtime', 'forge.coding', 'forge.sessions', 'forge.context',
                    'forge.permissions', 'forge.observability', 'forge_core.runtime', 'forge_core.models',
                    'forge_core.models.providers'}:
         return [f'{module}.{alias.name}' for alias in node.names]
@@ -140,7 +148,7 @@ def violations(root=ROOT, *, check_layout=True):
                         failures.append(f'{name}:{item.lineno}: {item.name} belongs in {OWNERS[item.name]}')
         executable = set(runtime_nodes(tree)) if relative.as_posix() == 'runtime/runner.py' else set()
         package = '.'.join(path.relative_to(root).parts[:-1])
-        eager = set(eager_nodes(tree)) if relative.as_posix() in CORE_FILES else set()
+        eager = set(eager_nodes(tree)) if name in CORE_FILES or name in HISTORY_FILES else set()
         for node in ast.walk(tree):
             for module in import_targets(node, package):
                 if (misplaced_import(name, module)
@@ -152,6 +160,8 @@ def violations(root=ROOT, *, check_layout=True):
                 if not module.startswith('forge.'):
                     continue
                 forbidden = (relative.as_posix() in independent or
+                    name in HISTORY_FILES and module.split('.')[1] in {'engine', 'application'}
+                    and (module not in HISTORY_MODULES or node in eager) or
                     relative.parts[0] not in {'engine', 'application'}
                     and module.split('.')[1] in {'engine', 'application'}
                     and not (name == 'compatibility_cli.py' and node not in eager

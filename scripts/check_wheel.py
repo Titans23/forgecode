@@ -11,6 +11,27 @@ from forge.sandbox.assets import (MANIFEST, TAGS, VERSION, host_target, native_f
                                   packaged_inventory, validate_inventory)
 
 
+def check_control_plane(archive, names):
+    """The combined distribution must match the reviewed history/RPC build inputs."""
+    root = Path(__file__).resolve().parents[1]
+    sources = {p.relative_to(root).as_posix(): p
+               for package in ('application', 'engine')
+               for p in (root / 'forge' / package).glob('*.py')}
+    sources['forge/application/_generated_contracts.json'] = root / 'forge/application/_generated_contracts.json'
+    migrations = sorted((root / 'forge/engine/migrations').glob('*.sql'))
+    if (not any(p.name == '015_legacy_imports.sql' for p in migrations)
+            or any(not p.name.startswith(f'{i:03d}_') for i, p in enumerate(migrations, 1))):
+        raise ValueError('History migration sequence is incomplete')
+    sources.update((p.relative_to(root).as_posix(), p) for p in migrations)
+    actual = {name for name in names if name.startswith(('forge/application/', 'forge/engine/'))
+              and not name.endswith('/')}
+    if actual != set(sources):
+        raise ValueError('History and RPC wheel inventory differs from build inputs')
+    for name, path in sources.items():
+        if archive.read(name) != path.read_bytes():
+            raise ValueError(f'History or RPC wheel content changed: {name}')
+
+
 def check_base(archive):
     names = set(archive.namelist())
     if len(names) != len(archive.namelist()):
@@ -27,6 +48,7 @@ def check_base(archive):
            or name.endswith(('.node', '.pdb', '.js', '.mjs', '.cjs', 'package-lock.json'))
            for name in names):
         raise ValueError('Python wheel contains native or Node assets')
+    check_control_plane(archive, names)
 
 
 def check_native(archive, filename):
