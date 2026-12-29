@@ -575,3 +575,11 @@ def test_run_case_preserves_trajectory_when_model_fails(
     assert outcome.trajectory is not None
     assert Path(outcome.trajectory).is_file()
     assert client.closed and outcome.cleanup['state'] == 'clean'
+
+
+def test_missing_yaml_explains_local_case_extra(monkeypatch, tmp_path):
+    import sys
+    from evals.runner import load_case
+    monkeypatch.setitem(sys.modules, 'yaml', None)
+    with pytest.raises(ValueError, match=r'forge-code\[coding\]'):
+        load_case(tmp_path / 'missing.yaml')

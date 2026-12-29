@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 from typing import Sequence
 
+from benchmark import require_harbor
 from benchmark.catalog import BENCHMARKS, get_benchmark, ready_benchmarks
 
 
@@ -56,6 +57,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == 'plan':
+        require_harbor()
         from benchmark.harbor.platform import make_plan
         print(json.dumps(make_plan(args.configuration, args.output), ensure_ascii=True, indent=2))
         return 0
@@ -73,13 +75,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps(value, ensure_ascii=True, indent=2))
         return 0
     if args.command in {'status', 'cancel', 'drain', 'report'}:
-        from benchmark.harbor.controller import controller_status, cancel_run, drain_run
-        from benchmark.harbor.summarize import evaluation_report
         if not args.run_dir.is_dir():
             raise SystemExit('Run directory does not exist.')
-        value = (cancel_run(args.run_dir) if args.command == 'cancel' else
-                 drain_run(args.run_dir) if args.command == 'drain' else
-                 controller_status(args.run_dir) if args.command == 'status' else evaluation_report(args.run_dir))
+        if args.command == 'report':
+            from benchmark.harbor.summarize import evaluation_report
+            value = evaluation_report(args.run_dir)
+        else:
+            from benchmark.harbor.controller import controller_status, cancel_run, drain_run
+            value = {'cancel': cancel_run, 'drain': drain_run, 'status': controller_status}[args.command](args.run_dir)
         print(json.dumps(value, ensure_ascii=True, indent=2))
         return 0
     if args.command == 'list':
@@ -99,6 +102,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.plan:
             if args.benchmark or args.runner_args:
                 raise SystemExit('A frozen plan cannot be combined with arbitrary runner overrides')
+            require_harbor()
             from benchmark.harbor.platform import run_plan
             result = run_plan(args.plan, output=args.output, execute=args.execute, trust_plugins=args.trust_plugins)
             print(json.dumps(result, ensure_ascii=True, indent=2))

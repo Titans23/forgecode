@@ -21,7 +21,6 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-import yaml
 
 from forge.api import HarnessSession, RunProfile, SessionOptions
 from forge.config import ForgeConfig, model_environment
@@ -141,6 +140,12 @@ class EvalOutcome:
 
 def load_case(path: Path) -> EvalCase:
     '''Load and validate one YAML case without executing it.'''
+    try:
+        import yaml
+    except ModuleNotFoundError as error:
+        if error.name != 'yaml':
+            raise
+        raise ValueError('YAML cases require PyYAML. Install forge-code[coding] or forge-code[evaluation].') from error
     data = yaml.safe_load(path.read_text(encoding='utf-8'))
     if not isinstance(data, dict):
         raise ValueError(f'Evaluation case must be a YAML mapping: {path}')
@@ -695,7 +700,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f'{case.id}\t{path.name}')
         return 0
     if not cases:
-        print('No evaluation cases found.')
+        print('No YAML cases found. Run from the source checkout with evals/cases and forge-code[coding].')
         return 2
 
     outcomes = asyncio.run(

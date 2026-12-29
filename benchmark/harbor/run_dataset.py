@@ -68,7 +68,7 @@ def harbor_executable() -> str:
     candidate = Path(sys.executable).with_name('harbor.exe' if os.name == 'nt' else 'harbor')
     if candidate.is_file():
         return str(candidate)
-    raise RuntimeError('Harbor executable is not available in this environment.')
+    raise RuntimeError('Missing Harbor executable. Install forge-code[evaluation] in this environment.')
 
 
 def build_parser(
@@ -276,6 +276,9 @@ def main(argv: Sequence[str] | None = None, *, default_dataset: str | None = Non
         parser.error('Timeout multiplier must be in (0, 1]; official benchmark deadlines cannot be extended.')
     if (args.prepare_only or args.prepared_images) and (args.agent == 'oracle' or args.force_build):
         parser.error('Prepared images require the ForgeCode agent and prebuilt official task images.')
+    if not args.dry_run or args.launch_plan:
+        from benchmark import require_harbor
+        require_harbor()
     try:
         config, manifest = effective_configuration(args)
     except ValueError as error:
@@ -288,7 +291,8 @@ def main(argv: Sequence[str] | None = None, *, default_dataset: str | None = Non
                           'ready': all(checks.values()), 'model_calls': 0}, indent=2))
         return 0
     if not all(checks.values()):
-        parser.error('Unmet prerequisites: ' + ', '.join(key for key, ready in checks.items() if not ready))
+        hint = '' if checks['harbor_command'] else '. Install forge-code[evaluation] in this environment.'
+        parser.error('Unmet prerequisites: ' + ', '.join(key for key, ready in checks.items() if not ready) + hint)
     if config and not local_provider_available(config.base_url):
         parser.error('The configured local model provider is not listening.')
     from benchmark.adapters.materialize import materialize_dataset, reuse_taskset

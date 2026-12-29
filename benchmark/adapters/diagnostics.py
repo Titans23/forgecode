@@ -17,7 +17,7 @@ def doctor():
         if installed!='0.18.0':
             result['issues'].append('Validated adapter requires Harbor 0.18.0')
     except (PackageNotFoundError,RuntimeError):
-        result['issues'].append('Harbor executable or pinned package unavailable')
+        result['issues'].append('Harbor executable or pinned package unavailable. Install forge-code[evaluation]')
     docker=shutil.which('docker')
     if docker:
         try:

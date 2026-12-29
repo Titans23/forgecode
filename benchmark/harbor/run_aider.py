@@ -172,7 +172,7 @@ def _harbor_executable() -> str:
     candidate = Path(sys.executable).with_name('harbor.exe')
     if candidate.is_file():
         return str(candidate)
-    raise RuntimeError('Harbor executable is not available in this environment.')
+    raise SystemExit('Missing Harbor executable. Install forge-code[evaluation] in this environment.')
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -230,6 +230,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.install_retry_delay_seconds < 1:
         parser.error('--install-retry-delay-seconds must be positive')
 
+    from benchmark import require_harbor
+    require_harbor()
+    executable = _harbor_executable()
     values = _configured_values(args.env_file)
     model = args.model or values.get('MODEL_ID')
     base_url = args.base_url or values.get('ANTHROPIC_BASE_URL')
@@ -243,7 +246,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(f'Applied Ubuntu mirror override to {changed} task Dockerfile(s).')
     command = build_command(
-        harbor=_harbor_executable(),
+        harbor=executable,
         env_file=args.env_file,
         output_dir=args.output_dir,
         cache_dir=args.cache_dir,
