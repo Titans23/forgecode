@@ -922,9 +922,13 @@ def test_config_command_explains_missing_api_key(
 def test_cli_exposes_only_supported_integrations():
     result = runner.invoke(app, ['--help'])
     assert result.exit_code == 0
+    from click import unstyle
     from typer.main import get_command
-    registered = get_command(app).commands
-    assert '--access' in result.output
+    command = get_command(app)
+    registered = command.commands
+    # Rich may style the first dash independently when CI enables terminal colors.
+    assert '--access' in unstyle(result.output)
+    assert any('--access' in param.opts for param in command.params)
     for command in ('feishu', 'gateway', 'integrations', 'sandbox'):
         assert command not in registered
         assert runner.invoke(app, [command, '--help']).exit_code != 0
