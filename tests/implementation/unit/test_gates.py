@@ -54,7 +54,6 @@ def gate_repo(tmp_path, monkeypatch, *, xml='<testcase classname="test_example" 
     progress = {'tasks':{'F00':{'implementation_status':'implemented','verification':{'unit':declared},
         'evidence_ids':['first'],'blocked_reasons':[]}}}
     write(impl.DOCS/'progress.json', progress)
-    write(impl.DOCS/'backlog.json', {'tasks':[{'id':'F00','depends_on':[],'verification_suites':['unit']}]})
     case = {'id':'N23','owner_task':'F00','status':'pass','release_required':True,
         'implementation_test_refs':['tests/test_example.py'],'required_platforms':['portable'],
         'platform_verification':{'portable':{'status':'pass','evidence_ids':['first']}}}

@@ -6,7 +6,8 @@ import subprocess
 import sys
 import pytest
 import yaml
-from scripts.quality import check_dependency_graph, check_workflow, scan_secrets
+from scripts.quality import check_workflow, scan_secrets
+from scripts.feedback import check_dependency_graph, read_progress
 from scripts.ci_run import trusted_package_dispatch
 from scripts.evidence_gate import source_fingerprint, evaluate_gate
 from tests.implementation.unit.test_gates import gate_repo, write
@@ -24,15 +25,29 @@ def workflow_file(tmp_path, *, events=None, native=False, protected=False, pinne
 
 
 def test_task_dependency_cycle_and_unknown_dependency_are_rejected():
-    with pytest.raises(ValueError,match='cycle'):check_dependency_graph([{'id':'a','depends_on':['b']},{'id':'b','depends_on':['a']}])
-    with pytest.raises(ValueError,match='Unknown'):check_dependency_graph([{'id':'a','depends_on':['missing']}])
-    check_dependency_graph([{'id':'a','depends_on':[]},{'id':'b','depends_on':['a']}])
+    with pytest.raises(ValueError, match='cycle'):
+        check_dependency_graph({'a': {'depends_on': ['b']}, 'b': {'depends_on': ['a']}})
+    with pytest.raises(ValueError, match='Unknown'):
+        check_dependency_graph({'a': {'depends_on': ['missing']}})
+    check_dependency_graph({'a': {'depends_on': []}, 'b': {'depends_on': ['a']}})
 
 
-def test_real_task_cards_and_dependencies_are_acyclic():
-    tasks=json.loads((ROOT/'docs/implementation/backlog.json').read_bytes())['tasks']
-    check_dependency_graph(tasks)
-    assert all((ROOT/'docs/implementation/tasks'/(t['id']+'.md')).is_file() for t in tasks)
+@pytest.mark.parametrize('invalid', ['duplicate', 'current_task', 'chapters', 'verification_suites'])
+def test_progress_rejects_invalid_task_definitions(tmp_path, invalid):
+    progress = read_progress(ROOT)
+    docs = tmp_path / 'docs/implementation'
+    docs.mkdir(parents=True)
+    (docs / 'architecture.md').write_bytes((ROOT / 'docs/implementation/architecture.md').read_bytes())
+    if invalid == 'current_task':
+        progress['current_task'] = 'missing'
+    elif invalid in ('chapters', 'verification_suites'):
+        progress['tasks']['F00'][invalid] = [99] if invalid == 'chapters' else []
+    data = json.dumps(progress)
+    if invalid == 'duplicate':
+        data = data.replace('"F00":', '"F00": {}, "F00":', 1)
+    (docs / 'progress.json').write_text(data, encoding='utf-8')
+    with pytest.raises(ValueError):
+        read_progress(tmp_path)
 
 
 @pytest.mark.parametrize('events',[{'pull_request':{}},{'pull_request_target':{}},{'workflow_run':{}}])

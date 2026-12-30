@@ -247,6 +247,8 @@ uv run --no-sync python scripts/check_core_release.py --manifest /path/to/manife
 
 ### 选择本地检查
 
+用 `uv run --no-sync python scripts/impl.py status` 查看当前优先事项、可执行和等待依赖的任务。[任务与进展](../implementation/progress.json)记录任务范围、章节、依赖和对应的测试套件。`verify --task F00` 运行仓库审计套件。`current_task` 表示维护重点，`implemented` 只记录实现状态。
+
 | 场景 | 命令 |
 |---|---|
 | 检查配置、锁、类型、事件、权限、会话恢复和一次工具回合 | `uv run --no-sync python scripts/impl.py quick` |
@@ -299,4 +301,4 @@ uv run --no-sync python scripts/check_sdk_install.py --output .local/implementat
 
 ### 5 分钟 Harness 演示
 
-`uv run --no-sync python examples/harness_demo.py --output <新目录> --allow-host` 在新建的临时项目内执行固定宿主命令，演示修复、证据失效与 Journal 重建。只在允许本机执行时运行。演示不调用付费模型。历史实验及冻结输入见 [T01](../implementation/tasks/T01.md)。
+`uv run --no-sync python examples/harness_demo.py --output <新目录> --allow-host` 在新建的临时项目内执行固定宿主命令，演示修复、证据失效与 Journal 重建。只在允许本机执行时运行。演示不调用付费模型。历史实验及冻结输入见 [T01 历史记录](../../benchmark/harbor/README.md#t01-历史实验与冻结输入)。

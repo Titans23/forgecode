@@ -6,24 +6,14 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tomllib
 import yaml
 
 ROOT=Path(__file__).resolve().parents[1]
-
-
-def check_dependency_graph(tasks):
-    graph={t['id']:t['depends_on'] for t in tasks}
-    if len(graph)!=len(tasks):raise ValueError('Duplicate task identity')
-    active=set();done=set()
-    def visit(name):
-        if name not in graph:raise ValueError('Unknown dependency: '+name)
-        if name in active:raise ValueError('Task dependency cycle: '+name)
-        if name in done:return
-        active.add(name)
-        for dependency in graph[name]:visit(dependency)
-        active.remove(name);done.add(name)
-    for name in graph:visit(name)
+sys.path.insert(0, str(ROOT))
+from scripts.feedback import read_progress
+from scripts.impl import SUITES
 
 
 def check_workflow(path):
@@ -63,16 +53,11 @@ def scan_secrets(path):
 
 def check_project(root):
     docs=root/'docs/implementation'
-    tasks=json.loads((docs/'backlog.json').read_bytes())['tasks']
-    progress=json.loads((docs/'progress.json').read_bytes())['tasks']
-    check_dependency_graph(tasks)
-    if set(progress)!={t['id'] for t in tasks}:raise ValueError('Progress/backlog task identities differ')
-    spec=(docs/'architecture.md').read_text(encoding='utf-8')
-    for task in tasks:
-        card=docs/'tasks'/(''+task['id']+'.md')
-        if not card.is_file():raise ValueError('Task card missing: '+task['id'])
-        for chapter in task.get('chapters',[]):
-            if not re.search(r'^## '+str(chapter)+r'\.',spec,re.M):raise ValueError('Task references missing specification chapter')
+    progress = read_progress(root)['tasks']
+    for key, state in progress.items():
+        unknown = set(state['verification_suites']) - SUITES.keys()
+        if unknown:
+            raise ValueError(f'Unknown verification suite for {key}: {sorted(unknown)}')
     for case in json.loads((docs/'acceptance-registry.json').read_bytes())['cases']:
         if case['owner_task'] not in progress:raise ValueError('Unknown acceptance owner')
         if progress[case['owner_task']]['implementation_status']=='implemented' and not case['implementation_test_refs']:raise ValueError('Implemented case lacks real test refs: '+case['id'])
@@ -105,7 +90,7 @@ def check_project(root):
     workflows=list((root/'.github/workflows').glob('*.yml'))
     if not workflows:raise ValueError('Real CI workflows are missing')
     for path in workflows:check_workflow(path)
-    return {'python_syntax_files':syntax,'workflows':len(workflows),'task_cards':len(tasks),'secret_findings':0}
+    return {'python_syntax_files':syntax,'workflows':len(workflows),'tasks':len(progress),'secret_findings':0}
 
 
 def main():

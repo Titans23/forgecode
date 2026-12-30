@@ -27,5 +27,5 @@
 | 公共评测、判分、导出轨迹 | [评测指南](../benchmark/README.md) |
 | 核对历史成绩和原始输入 | [Terminal-Bench 历史结果](../benchmark/README.md#历史结果) · [Aider 与 T01 归档](../benchmark/harbor/README.md) |
 | 运行检查、构建和交付演练 | [开发与验证](install/terminal-quickstart.md#开发与验证) · [协作约定](../AGENTS.md) |
-| 查找任务、验证范围和剩余工作 | [任务索引](implementation/backlog.json) · [进展](implementation/progress.json) |
+| 查找任务、验证范围和剩余工作 | [任务与进展](implementation/progress.json) · [历史实验与冻结输入](../benchmark/harbor/README.md#t01-历史实验与冻结输入) |
 | 核对分发许可 | [第三方声明](../THIRD_PARTY_NOTICES.md) · [独立对比实验](../benchmark/README.md#确定性-pi-对照) |

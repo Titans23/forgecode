@@ -6,8 +6,8 @@ and session data. Do not create another routine checkout.
 Use FastCtx read, grep and glob with absolute paths when available; otherwise
 use rg. Use apply_patch for semantic edits.
 
-Read docs/implementation/architecture.md and progress.json, then the relevant
-task card and backlog dependencies. Audit real interfaces before changing them.
+Read docs/implementation/architecture.md and docs/implementation/progress.json.
+Check the active task, its dependencies and verification suites in progress.json. Audit real interfaces before changing them.
 Keep the existing Python Harness and CLI; do not resume retired desktop plans.
 
 Current priority is T03: a lightweight extensible Python Harness with verified
@@ -56,7 +56,8 @@ If pushing fails, retain the local commit and report the concrete blocker.
 Keep documentation small:
 - README and docs/install/terminal-quickstart.md explain installation and use.
 - architecture.md explains the current design; progress.json tracks current work.
-- Task cards describe scope and dependencies, not chronological work logs.
+- Keep task scope, dependencies and verification suites together in progress.json.
+  Use Git for change history.
 - Update existing instructions when behavior changes. Do not create per-run
   acceptance reports, handoff diaries, authorization copies or summary documents.
 - Generated test/audit reports belong under ignored .local/implementation or CI

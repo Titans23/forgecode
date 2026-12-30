@@ -15,15 +15,31 @@ def test_case_registry_references_real_tests():
 
 def test_unknown_and_unimplemented_task_commands_cannot_pass(monkeypatch, capsys):
     impl = load_impl()
-    # Isolate the binding registry so registering the next task cannot recursively
-    # launch this same suite. The unknown-ID check still exercises the real CLI.
-    monkeypatch.setattr(impl, 'TASK_SUITES', {})
-    monkeypatch.setattr(sys, 'argv', ['impl.py', 'verify', '--task', 'F00'])
-    assert impl.main() == 1
-    assert 'bindings are not implemented' in capsys.readouterr().out
+    original = impl.read_progress(impl.ROOT)
+    progress = json.loads(json.dumps(original))
+    progress['tasks']['F00']['verification_suites'] = ['unavailable']
+    monkeypatch.setattr(impl, 'read_progress', lambda root: progress)
+    assert impl.main(['verify', '--task', 'F00']) == 1
+    assert 'Invalid verification suites' in capsys.readouterr().err
     result = subprocess.run([sys.executable, str(impl.ROOT / 'scripts/impl.py'), 'verify', '--task', 'F99'],
                             cwd=impl.ROOT, capture_output=True, text=True, timeout=15)
     assert result.returncode == 3
+
+
+def test_task_selection_keeps_the_reviewed_scope_without_launching_nested_pytest(monkeypatch, capsys):
+    impl = load_impl()
+    calls = []
+    def record(suite, task):
+        calls.append((suite, task))
+        return {'status': 'blocked'}
+    monkeypatch.setattr(impl, 'verify', record)
+    portable = ['audit', 'contracts', 'quality', 'unit', 'portable']
+    for task, suites in [('F00', ['audit']), ('T01', portable), ('T02', portable[:3] + ['regression']),
+                         ('T03', portable)]:
+        calls.clear()
+        assert impl.main(['verify', '--task', task]) == 2
+        assert json.loads(capsys.readouterr().out)['task_id'] == task
+        assert calls == [(suite, task) for suite in suites]
 
 
 def test_implementation_gate_requires_all_tasks_and_untampered_evidence(tmp_path, monkeypatch):

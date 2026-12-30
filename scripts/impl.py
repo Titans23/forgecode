@@ -25,6 +25,7 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts.evidence_gate import source_fingerprint, evaluate_gate
+from scripts.feedback import read_progress
 DOCS = ROOT / 'docs' / 'implementation'
 SYMBOLS = {
     'cli': ('forge/cli.py', ['main', 'create_session_runtime', 'render_streamed_turn']),
@@ -59,9 +60,6 @@ SUITES = {
     'regression': ['tests'],
     'contracts': [], 'quality': [], 'security': [],
 }
-TASK_SUITES = {'F00': ['audit'], 'T01': ['audit', 'contracts', 'quality', 'unit', 'portable'],
-               'T03': ['audit', 'contracts', 'quality', 'unit', 'portable'],
-               'T02': ['audit', 'contracts', 'quality', 'regression']}
 CASE_TESTS = {
     'T-API': ['tests/test_api.py'], 'T-CLI': ['tests/test_cli.py'],
     'T-FILE-POLICY': ['tests/sessions/test_sandbox_modes.py', 'tests/runtime/test_dsh_access.py'],
@@ -191,19 +189,17 @@ def audit() -> dict:
             'code_map': symbol_map(root), 'development': doctor()}
 
 
-def task_status(backlog: dict, progress: dict) -> dict:
+def task_status(progress: dict) -> dict:
     ready, waiting = [], {}
-    for task in backlog['tasks']:
-        if progress.get('active_scope') == 'terminal-harness' and task.get('scope') != 'terminal-harness':
+    tasks = progress['tasks']
+    for key, task in tasks.items():
+        if task['implementation_status'] == 'implemented':
             continue
-        if progress['tasks'][task['id']]['implementation_status'] == 'implemented':
-            continue
-        missing = [dep for dep in task['depends_on']
-                   if progress['tasks'][dep]['implementation_status'] != 'implemented']
+        missing = [dep for dep in task['depends_on'] if tasks[dep]['implementation_status'] != 'implemented']
         if missing:
-            waiting[task['id']] = missing
+            waiting[key] = missing
         else:
-            ready.append(task['id'])
+            ready.append(key)
     return {'current_task': progress.get('current_task'), 'ready_tasks': ready,
             'waiting_tasks': waiting, 'gates': progress.get('gates', {})}
 
@@ -453,7 +449,7 @@ def main(argv: list[str] | None = None) -> int:
     verify_parser = subs.add_parser('verify', help='Run registered real tests and save evidence')
     selection = verify_parser.add_mutually_exclusive_group(required=True)
     selection.add_argument('--suite', choices=sorted(SUITES))
-    selection.add_argument('--task', choices=[task['id'] for task in json.loads((DOCS / 'backlog.json').read_text(encoding='utf-8'))['tasks']])
+    selection.add_argument('--task', metavar='ID', help='Run the suites registered for this task in progress.json')
     args = parser.parse_args(argv)
     try:
         if args.command in ('quick', 'related'):
@@ -469,19 +465,21 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == 'doctor':
             report = doctor(args.check_network)
         elif args.command == 'status':
-            report = task_status(json.loads((DOCS / 'backlog.json').read_text(encoding='utf-8')),
-                                 json.loads((DOCS / 'progress.json').read_text(encoding='utf-8')))
+            report = task_status(read_progress(ROOT))
         elif args.command == 'contracts':
             result = subprocess.run([sys.executable, str(ROOT / 'scripts/check_contracts.py'), *(['--check'] if args.check else [])], cwd=ROOT)
             return result.returncode
         elif args.command == 'gate':
             report = gate(args.name, args.evidence_id)
         else:
-            if args.task:
-                if args.task not in TASK_SUITES:
-                    print(json.dumps({'status': 'fail', 'task_id': args.task, 'reason': 'Task test bindings are not implemented'}))
-                    return 1
-                evidence = [verify(suite, args.task) for suite in TASK_SUITES[args.task]]
+            if args.task is not None:
+                tasks = read_progress(ROOT)['tasks']
+                if args.task not in tasks:
+                    parser.error(f'Unknown task: {args.task}')
+                suites = tasks[args.task]['verification_suites']
+                if not suites or any(s not in SUITES for s in suites):
+                    raise ValueError(f'Invalid verification suites for {args.task}')
+                evidence = [verify(suite, args.task) for suite in suites]
                 states = [item['status'] for item in evidence]
                 report = {'status': 'fail' if 'fail' in states else 'blocked' if 'blocked' in states else 'pass',
                           'task_id': args.task, 'evidence': evidence}

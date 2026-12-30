@@ -136,6 +136,58 @@ def workflow_plan(root, env):
         return ci_plan(root, [])
 
 
+def _unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError('Duplicate field or task ID in progress.json')
+    return fields
+
+
+def read_progress(root):
+    """The status command and both CI checks consume the same task graph."""
+    directory = root / 'docs/implementation'
+    progress = json.loads((directory / 'progress.json').read_bytes(), object_pairs_hook=_unique_fields)
+    tasks = progress.get('tasks')
+    if not isinstance(tasks, dict) or not tasks or progress.get('current_task') not in tasks:
+        raise ValueError('Missing tasks or unknown current task')
+    chapters = set(re.findall(r'^## (\d+)\.', (directory / 'architecture.md').read_text('utf-8'), re.M))
+    for key, task in tasks.items():
+        if not isinstance(task, dict) or not task.get('title') or not task.get('implementation_status'):
+            raise ValueError(f'Incomplete task: {key}')
+        for field in ('depends_on', 'verification_suites', 'evidence_ids'):
+            values = task.get(field)
+            if (not isinstance(values, list) or any(not isinstance(v, str) or not v.strip() for v in values)
+                    or len(set(values)) != len(values)):
+                raise ValueError(f'Invalid {field} for {key}')
+        if not task['verification_suites']:
+            raise ValueError(f'Missing verification suites for {key}')
+        refs = task.get('chapters')
+        if not isinstance(refs, list) or not refs or any(str(n) not in chapters for n in refs):
+            raise ValueError(f'Invalid architecture chapter for {key}')
+    check_dependency_graph(tasks)
+    return progress
+
+
+def check_dependency_graph(tasks):
+    active, done = set(), set()
+
+    def visit(key):
+        if key not in tasks:
+            raise ValueError(f'Unknown dependency: {key}')
+        if key in active:
+            raise ValueError(f'Task dependency cycle: {key}')
+        if key in done:
+            return
+        active.add(key)
+        for dependency in tasks[key]['depends_on']:
+            visit(dependency)
+        active.remove(key)
+        done.add(key)
+
+    for key in tasks:
+        visit(key)
+
+
 def check_docs(root):
     """Check local destinations without executing documents or following external links."""
     from urllib.parse import unquote, urlsplit
@@ -152,10 +204,7 @@ def check_docs(root):
             target = (path.parent / unquote(dest.path)).resolve()
             if dest.scheme or dest.netloc or not target.is_relative_to(root) or not target.exists():
                 raise ValueError(f'Invalid local reference in {name}: {ref}')
-    tasks = json.loads((root / 'docs/implementation/backlog.json').read_bytes())['tasks']
-    progress = json.loads((root / 'docs/implementation/progress.json').read_bytes())
-    if {t['id'] for t in tasks} != set(progress['tasks']):
-        raise ValueError('Task names differ in progress and backlog')
+    read_progress(root)
 
 
 def related(root, changes):

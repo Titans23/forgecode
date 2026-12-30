@@ -1,87 +1,49 @@
 {
   "schema_version": "forge.implementation.progress.v1",
   "active_scope": "extensible-harness",
-  "development_checkout": "D:/projects/forgecode",
-  "development_branch": "main",
   "current_task": "T03",
-  "product_version": "1.0.0",
-  "release_tag": "v1.0.0",
-  "scope": "Python Harness, coding CLI, trusted plugins, reusable agents, frozen evaluation and Journal exports.",
-  "capabilities": {
-    "shared_package": "core-artifact.lock binds the standalone ForgeCore wheel. Verify it before syncing. See architecture.md for module ownership.",
-    "core": "Shared sessions, Journal, model gateway, events, compaction, tool execution, usage and cancellation.",
-    "coding": "Host configuration, model strategy, workspace and task policies, jobs, verification and delivery.",
-    "defaults": "Ordinary coding uses host access and never prompts for escalation. Strict completion requires explicit configuration.",
-    "plugins": "Trusted Python extensions, controller-owned checks and portable delivery.",
-    "evaluation": "Frozen task and source inventory, declared model credentials and independent grading. See benchmark/README.md.",
-    "trajectories": "Journal v2 with read-only ATIF and OpenAI exports, including incomplete and cancelled attempts.",
-    "execution": "File modes deny processes without explicit one-call host approval. No OS isolation is provided.",
-    "legacy": "History queries and RPC share the application wheel. Ordinary CLI and SDK runs do not start the Engine."
+  "tasks": {
+    "F00": {
+      "title": "仓库与接口审计",
+      "depends_on": [],
+      "chapters": [0, 1],
+      "implementation_status": "implemented",
+      "verification_suites": ["audit"],
+      "evidence_ids": []
+    },
+    "T01": {
+      "title": "终端、会话、权限与历史兼容",
+      "depends_on": ["F00"],
+      "chapters": [0, 1, 2, 3],
+      "implementation_status": "implemented",
+      "verification_suites": ["audit", "contracts", "quality", "unit", "portable"],
+      "evidence_ids": []
+    },
+    "T02": {
+      "title": "单一工作区与遗留清理",
+      "depends_on": ["F00", "T01"],
+      "chapters": [0, 1, 2, 3],
+      "implementation_status": "implemented",
+      "verification_suites": ["audit", "contracts", "quality", "regression"],
+      "evidence_ids": []
+    },
+    "T03": {
+      "title": "可扩展 Agent、插件验收与跨环境交付",
+      "depends_on": ["F00", "T01"],
+      "chapters": [0, 1, 2, 3],
+      "implementation_status": "implemented",
+      "verification_suites": ["audit", "contracts", "quality", "unit", "portable"],
+      "evidence_ids": []
+    }
   },
   "last_verified_baseline": {
     "commit": "a188fef883e3ccf13970b58847061ab488e8278c",
-    "product_version": "1.0.0",
     "ci": "success",
-    "url": "https://github.com/Titans23/forgecode/actions/runs/51522521428",
-    "scope": "All six CI jobs passed for this exact commit: Windows and Ubuntu portable regression, SDK/plugin delivery, and dependency checks. Native isolation acceptance and live model experiments remain separate."
+    "url": "https://github.com/Titans23/forgecode/actions/runs/51522521428"
   },
-  "release_validation": {
-    "local_integration": "ForgeCore 0.1.3 is a local candidate. Clean consumers need the exact wheel. Pi comparison is a separate manual workflow.",
-    "status": "offline_checks_passed_ci_per_commit",
-    "workflow": "https://github.com/Titans23/forgecode/actions/workflows/portable.yml",
-    "local_checks": "The application and pinned Core have been verified locally with Windows and Linux installation rehearsals. No registry publication or remote CI claim.",
-    "scope": "CI acceptance belongs to the exact commit/tag workflow run. Historical baseline checks do not certify new source; local checks do not imply remote CI passed."
-  },
-  "historical_release_evidence": {
-    "source": "benchmark/harbor/README.md#历史-aider-评测",
-    "report_commit": "a9f290f3b00270ef787f6ed4a9b2ed87dc1722bb",
-    "boundary": "Historical v0.1.1 reported scores, feedback protocol, missing raw-trial evidence and the 448-test statement are maintained together in the linked record. They are not current-source acceptance."
-  },
-  "historical_work": {
-    "snapshot_commit": "880826c",
-    "progress_url": "https://github.com/Titans23/forgecode/blob/880826c/docs/implementation/progress.json",
-    "boundary": "Previous native/live experiments retain their exact source, authorization, budget, attempts and results. No automatic rerun or transfer of old model authorization.",
-    "frozen_inputs": [
-      "docs/implementation/evidence/F20-20261006T223459Z-harbor-report.json",
-      "docs/implementation/evidence/human-authorization-20261007.json"
-    ]
-  },
-  "tasks": {
-    "T03": {
-      "implementation_status": "implemented",
-      "verification": {
-        "baseline_ci": "success_43398515261",
-        "release_checks": "per_commit",
-        "live_models": "not_run_for_harness_repair",
-        "public_benchmark_rerun": "not_run_for_harness_repair"
-      },
-      "evidence_ids": [],
-      "blocked_reasons": []
-    },
-    "F00": {
-      "implementation_status": "implemented",
-      "verification": {},
-      "evidence_ids": [],
-      "blocked_reasons": []
-    },
-    "T01": {
-      "implementation_status": "implemented",
-      "verification": {},
-      "evidence_ids": [],
-      "blocked_reasons": []
-    },
-    "T02": {
-      "implementation_status": "implemented",
-      "verification": {},
-      "evidence_ids": [],
-      "blocked_reasons": []
-    }
-  },
-  "next_recommended_task": null,
+  "history": "benchmark/harbor/README.md#t01-历史实验与冻结输入",
   "remaining_work": [
-    "External isolation must be supplied and verified independently when required.",
-    "Domain-specific Personal/Robot integrations and new-model/public benchmark scores need their own evidence.",
-    "npm/PyPI registry publication is separate from the source release/tag; no registry publication is implied."
-  ],
-  "verification_policy": "See docs/install/terminal-quickstart.md and AGENTS.md. Stage acceptance requires a complete portable workflow for the exact SHA. Keep installation and live evaluation separate."
+    "当前开发版需要与 core-artifact.lock 匹配的本地制品。制品发布与提交级 CI 分别核验。",
+    "系统级隔离与领域适配需要独立验证。真实模型与公共基准实验需要另行授权。"
+  ]
 }

@@ -90,11 +90,11 @@ def test_network_failure_is_blocked(monkeypatch):
 
 def test_status_reports_only_dependency_ready_tasks():
     impl = load_impl()
-    report = impl.task_status(
-        {'tasks': [{'id': 'F00', 'depends_on': []}, {'id': 'F01', 'depends_on': ['F00']},
-                   {'id': 'F02', 'depends_on': ['F01']}]},
-        {'tasks': {'F00': {'implementation_status': 'implemented'},
-                   'F01': {'implementation_status': 'todo'}, 'F02': {'implementation_status': 'todo'}}})
+    report = impl.task_status({'tasks': {
+        'F00': {'implementation_status': 'implemented', 'depends_on': []},
+        'F01': {'implementation_status': 'todo', 'depends_on': ['F00']},
+        'F02': {'implementation_status': 'todo', 'depends_on': ['F01']},
+    }})
     assert report['ready_tasks'] == ['F01']
     assert report['waiting_tasks'] == {'F02': ['F01']}
 
