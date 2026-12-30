@@ -2,10 +2,12 @@
 
 import asyncio
 from dataclasses import replace
+import io
 import json
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 
 import pytest
 
@@ -51,6 +53,10 @@ class FixtureAdapter(native.NativeTaskAdapter):
         # Native real-repository acceptance exercises the actual installer.
         if phase == 'agent-setup':
             self.agent_workspace = prepared.workspace
+        else:
+            assert phase == 'grader-setup' and self.client.closed
+            assert prepared.workspace != self.agent_workspace
+            self.verifier_workspace = prepared.workspace
         return Path(sys.executable)
 
     async def grade(self, *args):
@@ -67,9 +73,8 @@ def _create_source(source):
     return subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=source, text=True).strip()
 
 
-def task(tmp_path):
+def make_adapter(tmp_path, commit):
     cache = tmp_path / 'cache'
-    commit = restore_project(cache / 'sources/acme__sample.git', _create_source)
     suite = tmp_path / 'suite.json'
     node = 'tests/test_hidden.py::test_fixed'
     suite.write_text(json.dumps({'FAIL_TO_PASS': [node], 'PASS_TO_PASS': [], 'aliases': {},
@@ -85,6 +90,13 @@ def task(tmp_path):
     adapter = FixtureAdapter({'environments': {'fixture': {}}}, spec, row, cache, tmp_path / 'out',
                              sandbox='full-access')
     adapter.grader_started = False
+    adapter.verifier_workspace = None
+    return adapter
+
+
+def task(tmp_path):
+    commit = restore_project(tmp_path / 'cache/sources/acme__sample.git', _create_source)
+    adapter = make_adapter(tmp_path, commit)
     limits = dict(verifier_timeout_seconds=30, intent_routing=False)
     case = adapter.case(1, limits).model_copy(update={'test_command': native.shell_command(
         [sys.executable, '-m', 'compileall', '-q', 'src'])})
@@ -92,10 +104,11 @@ def task(tmp_path):
 
 
 def test_native_case_preserves_explicit_behavior_requirements(tmp_path):
-    adapter, _ = task(tmp_path)
+    adapter = make_adapter(tmp_path, '0' * 40)
     limits = dict(verifier_timeout_seconds=600, intent_routing=False,
                   require_task_verification=True, require_positive_verification=True, max_delivery_repairs=2)
     case = adapter.case(1, limits)
+    assert not adapter.cache.exists()
     assert case.require_task_verification and case.require_positive_verification
     assert case.max_delivery_repairs == 2
     interpreter = case.test_command.split(' -m compileall', 1)[0]
@@ -116,6 +129,22 @@ def client_for(adapter, case, *, content='new\n', leak=False):
     return adapter.client
 
 
+def assert_replay(tmp_path, case, artifact, expected):
+    # Match PreparedFixture's archive bytes (including checkout line endings).
+    # Replay only the frozen fixture file, without a third Git initialization.
+    root = tmp_path / 'replay'
+    (root / 'src').mkdir(parents=True)
+    path = root / 'src/value.txt'
+    archive = subprocess.check_output(['git', 'archive', '--format=tar', case.base_commit, '--', 'src/value.txt'],
+                                      cwd=case.base_commit_repository)
+    with tarfile.open(fileobj=io.BytesIO(archive), mode='r:') as source:
+        path.write_bytes(source.extractfile('src/value.txt').read())
+    assert set(artifact['files']) == {'src/value.txt'}
+    baseline = native.source_snapshot(root, 'src')
+    baseline.apply(native.reconstruct_candidate(baseline, artifact, base_commit=case.base_commit))
+    assert path.read_text() == expected
+
+
 @pytest.mark.parametrize('scenario', ['correct', 'wrong', 'leak'])
 def test_shared_runner_independent_grading_and_invalid_attempts(tmp_path, scenario):
     adapter, case = task(tmp_path)
@@ -126,21 +155,14 @@ def test_shared_runner_independent_grading_and_invalid_attempts(tmp_path, scenar
     assert outcome.passed == (scenario == 'correct'), outcome.to_dict()
     assert outcome.agent_seconds is not None and outcome.total_seconds >= outcome.agent_seconds
     artifact = json.loads(Path(outcome.independent_grading['candidate']['path']).read_text())
-    if scenario != 'leak':
-        with runner.PreparedFixture(native.ROOT, case) as replay:
-            baseline = native.source_snapshot(replay.workspace, adapter.scope)
-            baseline.apply(native.reconstruct_candidate(baseline, artifact, base_commit=case.base_commit))
-            assert (replay.workspace / 'src/value.txt').read_text() == ('wrong\n' if scenario == 'wrong' else 'new\n')
     if scenario == 'leak':
         assert not outcome.independent_grading['input_audit']['valid']
-        assert not (adapter.logs / 'test.patch').exists()
+        assert not (adapter.logs / 'test.patch').exists() and adapter.verifier_workspace is None
     else:
-        assert adapter.grader_started
+        assert_replay(tmp_path, case, artifact, 'wrong\n' if scenario == 'wrong' else 'new\n')
+        assert adapter.grader_started and not adapter.verifier_workspace.exists()
         assert outcome.independent_grading['cleanup']['state'] == 'clean'
         assert outcome.hidden_tests.success == (scenario != 'wrong')
-        if scenario == 'budget':
-            assert outcome.model_calls == 2 and 'budget' in outcome.stop_reason
-            assert outcome.task_status != 'completed'
     assert not adapter.agent_workspace.exists()
 
 
@@ -182,10 +204,7 @@ def test_cancelled_agent_never_starts_independent_grader(tmp_path):
     assert not report['request_evidence']['usage_complete']
     artifact = json.loads(Path(report['independent_grading']['candidate']['path']).read_text())
     assert artifact['files']['src/value.txt']['after_sha256'] is not None
-    with runner.PreparedFixture(native.ROOT, case) as replay:
-        baseline = native.source_snapshot(replay.workspace, adapter.scope)
-        baseline.apply(native.reconstruct_candidate(baseline, artifact, base_commit=case.base_commit))
-        assert (replay.workspace / 'src/value.txt').read_text() == 'partial\n'
+    assert_replay(tmp_path, case, artifact, 'partial\n')
 
 
 def test_candidate_roundtrip_preserves_additions_deletions_and_content_hashes(tmp_path):
@@ -204,6 +223,8 @@ def test_candidate_roundtrip_preserves_additions_deletions_and_content_hashes(tm
                                       base_commit='frozen-base', scope='src')
     initial(destination)
     replay = native.source_snapshot(destination, 'src')
+    with pytest.raises(ValueError, match='baseline or scope'):
+        native.reconstruct_candidate(replay, artifact, base_commit='another-base')
     replay.apply(native.reconstruct_candidate(replay, artifact, base_commit='frozen-base'))
     assert (destination / 'src/value.txt').read_bytes() == b'new'
     assert not (destination / 'src/remove.txt').exists()

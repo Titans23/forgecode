@@ -13,19 +13,53 @@ from forge.plugin_cli import initialize
 from forge.validation import check_agent, receipt_status
 
 
-def fixture(tmp_path):
+def greeting_cases():
+    return {'cases': [{'id': 'greeting', 'tool': 'greet', 'arguments': {'name': 'Ada'}, 'expect': {'content': 'Hello, Ada!'}},
+                      {'id': 'schema', 'tool': 'greet', 'arguments': {}, 'expect': {'error': 'invalid_arguments'}}]}
+
+
+def fixture(tmp_path, *, minimal=False):
     root = tmp_path / 'hello'
-    initialize(root, name='hello')
+    if minimal:
+        # Only exercise plugin activation, cancellation and teardown. Nothing to discover.
+        root.mkdir()
+        (root / 'forge-plugin.json').write_text(json.dumps({
+            'id': 'hello', 'api_version': 1, 'entry_point': 'plugin.py:activate',
+            'requires': [], 'files': ['plugin.py']}))
+    else:
+        initialize(root, name='hello')
     agent = AgentDefinition(name='hello', base='core', plugins=(PluginSpec(str(root), trusted=True),))
-    cases = {'cases': [{'id': 'greeting', 'tool': 'greet', 'arguments': {'name': 'Ada'}, 'expect': {'content': 'Hello, Ada!'}},
-                       {'id': 'schema', 'tool': 'greet', 'arguments': {}, 'expect': {'error': 'invalid_arguments'}}]}
-    return root, agent, cases
+    return root, agent, greeting_cases()
+
+
+def install_passing_self_test(root):
+    (root / 'tests/test_plugin.py').write_text(
+        'import unittest\nclass Test(unittest.TestCase):\n def test_own(self): self.assertTrue(True)\n')
+
+
+def assert_composition_expiration(receipt, agent, cases, monkeypatch):
+    from forge import validation
+
+    # Vary only composition. Reuse this check's SDK inputs for the comparisons,
+    # never a plugin digest or a validation result across candidates.
+    fixed = receipt['bindings']
+    hashes = {'forge': fixed['sdk'], 'forge_core': fixed['core']}
+    with monkeypatch.context() as patch:
+        patch.setattr(validation, '_source_hash', lambda package: hashes[package.__name__])
+        patch.setattr(validation, 'dependency_versions', lambda definition: fixed['dependencies'])
+        changed = replace(agent, role_models={'main': 'different-model'})
+        assert receipt_status(receipt, changed, cases) == {'interface': 'passed', 'business': 'passed'}
+        stale = {'interface': 'passed', 'business': 'stale'}
+        assert receipt_status(receipt, replace(agent, system_prompt='new business instructions'), cases) == stale
+        changed = replace(agent, plugins=(replace(agent.plugins[0], config={'limit': 100}),))
+        assert receipt_status(receipt, changed, cases) == stale
+        assert receipt_status(receipt, agent, {'cases': cases['cases'][:1]}) == stale
 
 
 def test_independent_business_check_and_layered_expiration(tmp_path, monkeypatch):
     root, agent, cases = fixture(tmp_path)
     monkeypatch.setenv('COMPANY_SECRET', 'must-not-enter-candidate')
-    (root / 'tests/test_plugin.py').write_text('import unittest\nclass Test(unittest.TestCase):\n def test_own(self): self.assertTrue(True)\n')
+    install_passing_self_test(root)
     path = root / 'plugin.py'
     good = path.read_text()
     path.write_text('import os\nassert "COMPANY_SECRET" not in os.environ\n' + good.replace('Hello, ', 'Wrong, '))
@@ -37,13 +71,9 @@ def test_independent_business_check_and_layered_expiration(tmp_path, monkeypatch
         path.write_text(good)
         correct = await check_agent(agent, cases, work_dir=tmp_path / 'checks')
         assert correct['status'] == 'passed', correct
-        assert receipt_status(correct, replace(agent, role_models={'main': 'different-model'}), cases) == {'interface': 'passed', 'business': 'passed'}
+        assert_composition_expiration(correct, agent, cases, monkeypatch)
         other_environment = {**correct, 'environment': {'python': 'different-version', 'platform': 'different-platform'}}
         assert receipt_status(other_environment, agent, cases) == {'interface': 'stale', 'business': 'stale'}
-        changed = replace(agent, system_prompt='new business instructions')
-        assert receipt_status(correct, changed, cases) == {'interface': 'passed', 'business': 'stale'}
-        changed = replace(agent, plugins=(replace(agent.plugins[0], config={'limit': 100}),))
-        assert receipt_status(correct, changed, cases) == {'interface': 'passed', 'business': 'stale'}
         path.write_text(good + '\n# changed implementation\n')
         assert receipt_status(correct, agent, cases) == {'interface': 'stale', 'business': 'stale'}
         assert not list((tmp_path / 'checks').iterdir())
@@ -80,11 +110,7 @@ def test_import_rejects_traversal_before_creating_destination(tmp_path):
 
 
 def test_timeout_and_unload_failure_do_not_pass(tmp_path):
-    root, agent, cases = fixture(tmp_path)
-    (root / 'tests/test_plugin.py').unlink()
-    manifest = json.loads((root / 'forge-plugin.json').read_text())
-    manifest['files'].remove('tests/test_plugin.py')
-    (root / 'forge-plugin.json').write_text(json.dumps(manifest))
+    root, agent, cases = fixture(tmp_path, minimal=True)
     (root / 'plugin.py').write_text('def activate(ctx, config):\n def close(): raise OSError("cleanup")\n ctx.effect(close)\n')
     async def run():
         result = await check_agent(agent, {'cases': []}, work_dir=tmp_path / 'checks')
@@ -124,8 +150,7 @@ class Test(unittest.TestCase):
 
 
 def test_cancel_case_and_plugin_completion_extension(tmp_path):
-    root, agent, cases = fixture(tmp_path)
-    (root / 'tests/test_plugin.py').write_text('import unittest\n')
+    root, agent, _ = fixture(tmp_path, minimal=True)
     (root / 'plugin.py').write_text('''import asyncio
 def activate(ctx, config):
  async def wait(args):
@@ -137,6 +162,8 @@ def activate(ctx, config):
         checked = await check_agent(agent, {'cases': [{'id': 'cancel', 'tool': 'wait', 'arguments': {},
             'cancel_after_ms': 100, 'expect': {'cancelled': True}}]}, work_dir=tmp_path / 'checks')
         assert checked['status'] == 'passed', checked
+        assert checked['self_tests'][0]['status'] == 'unverified'
+        assert checked['process_cleanup']['state'] == 'clean'
         rejected = replace(agent, plugins=(replace(agent.plugins[0], config={'reject': True}),))
         checked = await check_agent(rejected, {'cases': []}, work_dir=tmp_path / 'checks')
         assert checked['status'] == 'failed'
@@ -145,9 +172,8 @@ def activate(ctx, config):
 
 def test_restricted_development_stops_before_writing_or_requesting_a_model(tmp_path):
     from forge.plugin_cli import app
-    _, _, cases = fixture(tmp_path)
     path = tmp_path / 'cases.json'
-    path.write_text(json.dumps(cases))
+    path.write_text(json.dumps(greeting_cases()))
     candidate = tmp_path / 'uncreated'
     result = CliRunner().invoke(app, ['develop', 'greet', '--cases', str(path),
                                       '--directory', str(candidate), '--execute'])
@@ -167,7 +193,7 @@ def test_development_repairs_real_plugin_in_original_budget(tmp_path):
     from forge.development import develop_plugin
     from forge.runtime.state import ModelToolCallCompleted, ModelResponseCompleted, ToolCall
     root, agent, cases = fixture(tmp_path)
-    (root / 'tests/test_plugin.py').write_text('import unittest\nclass Test(unittest.TestCase):\n def test_own(self): self.assertTrue(True)\n')
+    install_passing_self_test(root)
     command = [sys.executable, '-m', 'unittest', 'discover', '-s', 'tests']
     verify = {'command': subprocess.list2cmdline(command) if os.name == 'nt' else shlex.join(command)}
     steps = [('replace_text', {'path': 'plugin.py', 'old_text': 'Hello, ', 'new_text': 'Wrong, '}),
@@ -195,6 +221,8 @@ def test_development_repairs_real_plugin_in_original_budget(tmp_path):
     assert result['status'] == 'passed', result
     assert model.calls == result['turn']['model_calls'] == 6
     assert result['plugin_enabled'] is False and result['validation']['business']['status'] == 'passed'
+    assert result['cleanup']['state'] == result['validation']['process_cleanup']['state'] == 'clean'
+    assert result['validation']['self_tests'][0]['status'] == 'passed'
 
 
 def test_development_requires_separate_host_opt_in(tmp_path, monkeypatch):
