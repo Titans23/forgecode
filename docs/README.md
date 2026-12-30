@@ -16,7 +16,7 @@
 | 阅读目的 | 文档 |
 |---|---|
 | 了解项目定位和应用示例 | [为什么还要做 ForgeCode？](why-forgecode.html) |
-| 浏览模块及其调用关系 | [架构总图](implementation/architecture-overview.svg) |
+| 浏览模块及其调用关系 | [架构总图](architecture-overview.svg) |
 | 逐步跟随一次请求查看代码节选 | [离线架构 Wiki](architecture-guide.html) |
 | 核对当前实现、数据边界和兼容约束 | [架构说明](implementation/architecture.md) · [共享契约](../contracts/v1/README.md) |
 

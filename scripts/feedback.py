@@ -54,7 +54,7 @@ _FAST = {name: _ROUTES[name] for name in (
 _FAST['forge/cli.py'] = tuple(dict.fromkeys(t.split('::')[0] for t in _ROUTES['forge/cli.py']))
 _DOCS = {'README.md', 'docs/README.md', 'docs/install/terminal-quickstart.md',
          'docs/implementation/architecture.md', 'benchmark/README.md',
-         'docs/architecture-guide.html', 'docs/why-forgecode.html'}
+         'docs/architecture-guide.html', 'docs/architecture-overview.svg', 'docs/why-forgecode.html'}
 _TEST_AREAS = {'tests/tools', 'tests/skills', 'tests/context', 'tests/tasks'}
 _FOCUSED_TESTS = {'tests/test_cli.py', 'tests/test_plugins.py', 'tests/test_stream_consumers.py',
                   'tests/test_customization.py', 'tests/test_terminal.py',
@@ -196,8 +196,14 @@ def check_docs(root):
         if path.resolve() != path:
             raise ValueError('Unexpected redirect: ' + name)
         text = path.read_text(encoding='utf-8')
-        pattern = r'(?:href|src)="([^"]+)"' if path.suffix == '.html' else r'\]\(([^)]+)\)'
-        for ref in re.findall(pattern, text):
+        if path.suffix == '.svg':
+            from xml.etree import ElementTree
+            refs = [value for item in ElementTree.fromstring(text).iter()
+                    for key, value in item.attrib.items() if key.rsplit('}', 1)[-1] in ('href', 'src')]
+        else:
+            pattern = r'(?:href|src)="([^"]+)"' if path.suffix == '.html' else r'\]\(([^)]+)\)'
+            refs = re.findall(pattern, text)
+        for ref in refs:
             dest = urlsplit(ref)
             if dest.scheme in ('http', 'https', 'mailto') or not dest.path:
                 continue

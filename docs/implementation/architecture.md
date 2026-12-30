@@ -1,6 +1,6 @@
 # ForgeCode 架构
 
-[架构总图](architecture-overview.svg)展示请求路径。[架构 Wiki](../architecture-guide.html)提供离线代码节选。实际操作见[使用指南](../install/terminal-quickstart.md)，当前工作与验证范围见 [progress.json](progress.json)。
+[架构总图](../architecture-overview.svg)展示请求路径。[架构 Wiki](../architecture-guide.html)提供离线代码节选。实际操作见[使用指南](../install/terminal-quickstart.md)，当前工作与验证范围见 [progress.json](progress.json)。
 
 ## 0. 定位与组合
 

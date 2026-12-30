@@ -137,6 +137,16 @@ def test_docs_check_rejects_missing_local_references(tmp_path, monkeypatch):
         feedback.check_docs(tmp_path)
 
 
+def test_architecture_diagram_links_are_checked_as_docs(tmp_path, monkeypatch):
+    name = 'docs/architecture-overview.svg'
+    assert feedback.ci_plan(ROOT, [('M', name)])['mode'] == 'docs'
+    monkeypatch.setattr(feedback, '_DOCS', {name})
+    (tmp_path / 'docs').mkdir()
+    (tmp_path / name).write_text("<svg><a href='missing.md'/></svg>")
+    with pytest.raises(ValueError, match='local reference'):
+        feedback.check_docs(tmp_path)
+
+
 def test_workflow_plan_expands_unverified_events(tmp_path, monkeypatch):
     payload = tmp_path / 'event.json'
     env = {'GITHUB_EVENT_PATH': str(payload), 'GITHUB_EVENT_NAME': 'push'}
