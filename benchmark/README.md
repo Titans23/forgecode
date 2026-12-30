@@ -19,19 +19,20 @@
 | 查看目录、历史报告、对比、导出 | `python -m benchmark list/report/compare/export`，`python -m benchmark.harbor.summarize` | 基础 SDK 可读本地结果、导出 OpenAI 格式。ATIF 校验需要 `evaluation`。用 `forge eval` 需 CLI。均无需 Docker |
 | 公开任务计划与执行 | `forge eval plan`、`run --plan`、`python -m benchmark.harbor.run_terminal`、`run_swebench`、历史 `run_aider` | 源码、锁定的 Core、`evaluation`。计划校验用 Harbor 任务类型，实际运行另需 Linux、Docker、指定模型及授权 |
 | 旧 RunSpec 和调度器 | `python -m benchmark.adapters`、旧应用评测 RPC | 本地描述、导出使用基础包，任务下载与官方验证使用 `evaluation` |
-| 工程夹具 | `python -m evals.runner --list` | 源码中的 `evals/cases`、`coding` 的 PyYAML。执行另需相应模型和工具环境 |
+| 工程夹具 | `python -m evals.runner --list` | 源码中的 `evals/cases`、`coding` 的 PyYAML。默认文件模式会在准备工作区前拒绝执行。仅对可信夹具显式选择宿主模式 |
 | Native SWE、独立评分 | `python -m evals.native_swe_campaign`、`python -m evals.swe_lite_grader` | 冻结计划和任务缓存。独立评分只需任务 Python 与其 pytest，模型执行另装对应 provider |
 | 比较实验 | `python -m benchmark.comparison.workflow` | 源码、开发依赖与 `benchmark/comparison` 单独锁定的 Node 依赖 |
 
-`benchmark`、`evals` 的 Python 模块随 wheel 交付，方便旧结果读取和同仓开发。两者在 1.0.0 本地包中合计约 129 KiB 压缩内容，单独拆包还要同步锁和源码快照，因此仅按入口加载可选依赖。装有模块不表示具备执行条件。普通终端安装不包含 Harbor。已有开发环境同时使用终端和评测时可执行 `uv sync --locked --extra terminal --extra evaluation`。
+普通终端不包含 Harbor。已安装 ForgeCode 的环境可按需读取旧报告。运行公共任务需要配套源码、模型依赖和官方评测环境。
 
 ## 环境与直接运行
 
-在 WSL/Linux 源码目录准备独立环境，不复用 Windows `.venv`：
+先按[安装指南](../docs/install/terminal-quickstart.md#准备-forgecore)准备对应提交的 Core wheel。在 Linux 或 WSL 源码目录中使用独立的虚拟环境，并按模型协议保留所需 extra。
 
 ```bash
 export UV_PROJECT_ENVIRONMENT="$HOME/.local/share/forgecode/evaluation/.venv"
-uv sync --locked --extra evaluation --python 3.12.13
+python3 -I -B -S scripts/materialize_core.py --verify
+uv sync --locked --extra terminal --extra evaluation --python 3.12.13
 docker version
 uv run --no-sync harbor --version
 ```
@@ -118,8 +119,9 @@ catalog 须包含 `name`、`version` 和 `task_ids`；任务包应已存在于 `
 ```sh
 forge eval plan ./config.json --output ./frozen-plan
 forge eval run --plan ./frozen-plan
-forge eval run --plan ./frozen-plan --execute --output ./run
 ```
+
+核对任务、镜像、凭据引用和费用授权后，使用 `forge eval run --plan ./frozen-plan --execute --output ./run` 启动实际评测。
 
 包含 Python 插件时另加 `--trust-plugins`。当前计划入口固定并发 1、一次尝试、零任务级自动重试；需要自选并发时使用前面的数据集入口，其运行同样会冻结条件。旧 RunSpec/RPC 调度仍保留历史准入约束，不作为当前 CLI 入口。
 

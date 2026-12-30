@@ -93,7 +93,7 @@
       <rect class="card-bg blue" x="96" y="428" width="454" height="220" rx="13"/>
       <text class="card-title" x="120" y="470">使用入口</text>
       <text class="body" x="120" y="505">终端 CLI 与 Python SDK</text>
-      <text class="body" x="120" y="532">通用渠道接口 与兼容 RPC</text>
+      <text class="body" x="120" y="532">通用渠道接口与兼容 RPC</text>
       <text class="body" x="120" y="559">Harbor 公共评测与本地夹具</text>
       <text class="body" x="120" y="586">指令、Agent 配置与运行参数</text>
       <a href="../../forge/launch.py">
@@ -183,7 +183,7 @@
     <g class="card">
       <rect class="card-bg lavender" x="1052" y="987" width="454" height="164" rx="13"/>
       <text class="card-title" x="1076" y="1027">通用渠道接口</text>
-      <text class="body" x="1076" y="1060">WebSocket 接收消息，按会话复用</text>
+      <text class="body" x="1076" y="1060">宿主注入渠道适配器，按会话复用</text>
       <text class="body" x="1076" y="1088">注入 create_session_runtime 工厂</text>
       <a href="../../forge/channels/gateway.py">
         <text class="source" x="1076" y="1135">forge/channels/gateway.py</text>
@@ -391,7 +391,7 @@
       <text class="body" x="120" y="2735">运行前置 Hook，并按 PermissionManager 判定授权</text>
       <text class="body" x="120" y="2762">允许一次扩大权限时，为本次操作建立临时后端</text>
       <text class="body" x="120" y="2789">新目录规则可使写入等待一次新的模型请求</text>
-      <a href="../../forge/runtime/executor.py">
+      <a href="../architecture-guide.html#module/tools">
         <text class="source" x="120" y="2824">forge/runtime/executor.py</text>
       </a>
     </g>
@@ -402,7 +402,7 @@
       <text class="body" x="758" y="2735">路径快照、实际写入与观察使用同一执行后端</text>
       <text class="body" x="758" y="2762">MCP／Python 插件按注册的工具契约调用</text>
       <text class="body" x="758" y="2789">后台命令进入 CommandJobs，启动回执表示受理</text>
-      <a href="../../forge/runtime/executor.py">
+      <a href="../architecture-guide.html#module/tools">
         <text class="source" x="758" y="2824">forge/runtime/executor.py</text>
       </a>
     </g>
@@ -520,7 +520,7 @@
       <text class="body" x="758" y="3613">数据根依次取 data_root、FORGE_DATA_DIR、~/.forge</text>
       <text class="body" x="758" y="3640">sequence 与 parent_uuid 检查追加点，阻止分叉写入</text>
       <text class="body" x="758" y="3667">每次持久化追加刷新文件并执行 fsync</text>
-      <a href="../../forge/sessions/store.py">
+      <a href="../architecture-guide.html#module/sessions">
         <text class="source" x="758" y="3699">forge/sessions/store.py</text>
       </a>
     </g>
@@ -542,7 +542,7 @@
       <text class="body" x="120" y="3885">resume 续接会话，fork 建立新历史</text>
       <text class="body" x="120" y="3912">已提交工具副作用保留，恢复仅重建会话状态</text>
       <text class="body" x="120" y="3939">显式 checkpoint 恢复文件仍检查授权与版本</text>
-      <a href="../../forge/sessions/store.py">
+      <a href="../architecture-guide.html#module/sessions">
         <text class="source" x="120" y="3977">forge/sessions/store.py</text>
       </a>
     </g>
@@ -553,7 +553,7 @@
       <text class="body" x="758" y="3885">脱敏导出实际片段、用量、调用关联与所有回合终态</text>
       <text class="body" x="758" y="3912">后台作业保留 origin_turn_id、活跃或移交状态</text>
       <text class="body" x="758" y="3939">导出读取事件投影，原始记录仍可用于审计</text>
-      <a href="../../forge/sessions/trajectory.py">
+      <a href="../architecture-guide.html#module/evaluation">
         <text class="source" x="758" y="3977">forge/sessions/trajectory.py</text>
       </a>
     </g>
@@ -587,7 +587,7 @@
       <text class="card-title" x="120" y="4211">开发候选</text>
       <text class="code" x="120" y="4243">forge plugin init / develop</text>
       <text class="body" x="120" y="4269">自然语言需求加固定独立用例</text>
-      <text class="body" x="120" y="4295">选择 --execute 才调用配置模型</text>
+      <text class="body" x="120" y="4295">模型开发需 --execute --allow-host</text>
       <text class="body" x="120" y="4321">开发复用 strict coding 回合</text>
       <text class="body" x="120" y="4347">候选代码、自测和 Agent 配置可迭代</text>
       <a href="../../forge/development.py">
@@ -638,7 +638,7 @@
       <text class="body" x="120" y="4604">安装包通过 forge.plugins.v1 入口点加载</text>
       <text class="body" x="120" y="4630">按依赖顺序启动，失败撤销并逆序关闭</text>
       <text class="body" x="120" y="4656">插件 Python 以受信任宿主代码执行</text>
-      <a href="../../forge/plugins.py">
+      <a href="../architecture-guide.html#module/plugins">
         <text class="source" x="120" y="4683">forge/plugins.py</text>
       </a>
     </g>
@@ -649,7 +649,7 @@
       <text class="body" x="758" y="4582">插件工具仍经 schema 校验、授权和 Journal</text>
       <text class="body" x="758" y="4609">受管子任务复用同一运行时，并继承父权限</text>
       <text class="body" x="758" y="4636">可以追加独立完成检查。Personal／Robot 按领域扩展</text>
-      <a href="../../forge/plugins.py">
+      <a href="../architecture-guide.html#module/plugins">
         <text class="source" x="758" y="4683">forge/plugins.py</text>
       </a>
     </g>
@@ -751,7 +751,7 @@
       <rect class="card-bg lavender" x="1372" y="5132" width="612" height="225" rx="13"/>
       <text class="card-title" x="1396" y="5174">本地工程夹具</text>
       <text class="body" x="1396" y="5206">evals.runner 以 HarnessSession 运行 Agent</text>
-      <text class="body" x="1396" y="5232">Agent 与独立 verifier 默认 workspace-write</text>
+      <text class="body" x="1396" y="5232">默认文件模式在启动进程前停止</text>
       <text class="body" x="1396" y="5258">进程能力不可用时在模型调用前停止</text>
       <text class="body" x="1396" y="5284">setup、公开／隐藏测试及 diff check 独立结算</text>
       <text class="body" x="1396" y="5310">最终结果以独立验证为准</text>
@@ -775,7 +775,7 @@
       <rect class="card-bg blue" x="96" y="5564" width="612" height="208" rx="13"/>
       <text class="card-title" x="120" y="5606">单 Python 分发 · forge-code</text>
       <text class="body" x="120" y="5641">Python ≥ 3.12，核心为可独立导入的 SDK</text>
-      <text class="body" x="120" y="5668">CLI、coding、模型、MCP、渠道、评测按 extra 安装</text>
+      <text class="body" x="120" y="5668">CLI、coding、模型、MCP、评测按需安装</text>
       <text class="body" x="120" y="5695">npm run setup 从源码构建终端和本机依赖</text>
       <text class="body" x="120" y="5722">日常 CLI / SDK 直接使用宿主，Docker 用于公共评测</text>
       <a href="../../pyproject.toml">
@@ -787,7 +787,7 @@
       <text class="card-title" x="758" y="5606">兼容入口 · application / engine</text>
       <text class="body" x="758" y="5641">显式旧 RPC 和 SQLite 支持历史控制面与读取</text>
       <text class="body" x="758" y="5668">HarnessAdapter 调用 create_runtime，保留旧工具清单</text>
-      <text class="body" x="758" y="5695">CLI、SDK、benchmark 与 worker 使用独立运行时</text>
+      <text class="body" x="758" y="5695">CLI、SDK 与评测共用内核，worker 按需启动</text>
       <text class="body" x="758" y="5722">应用与 Core 独立打包，许可见第三方声明</text>
       <a href="../../forge/application/harness_adapter.py">
         <text class="source" x="758" y="5756">forge/application/harness_adapter.py</text>

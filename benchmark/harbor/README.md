@@ -11,9 +11,7 @@
 
 适配器将冻结的包源码装入官方任务容器，建立独立 Git 基线，通过 `--message-file` 提交完整任务，执行同一 Forge 模型/工具循环，归档结果和候选补丁，再由 Harbor 的官方 verifier 判分。测试与参考答案不注入 Agent 上下文。
 
-Terminal-Bench 2 和 SWE-bench Verified 使用 Harbor 0.18.0；默认一次尝试、零任务级自动重试、无累计 Harness 预算、normal 完成策略。官方任务时限保持独立。模型参数与源码在主机冻结，容器不能悄悄改写；请求、工具、失败、取消和未知用量进入 Journal。
-
-默认直接使用官方预构建镜像。`--prepare-only`、`--prepared-images`、`--force-build` 属于调用方明确选择的独立模式，不能作为安装失败后的自动回退。原生进程清理和容器资源清理仅作用于拥有记录的资源。
+当前运行条件以[冻结计划](../README.md#冻结-agent插件与模型)为准。默认直接使用官方镜像，环境清理只作用于已确认归属的资源。
 
 ## Aider 兼容协议
 
@@ -117,6 +115,11 @@ reconstructing the exact executed source or revalidating the historical `448 pas
 
 原始 216 请求授权不是当前可复用额度。原源码、预算、续跑限制、失败结果、缺失清理证据和未完成 OS 能力按原协议解释；删除当前 Harness 的累计预算不改变历史条件。
 
-`experiments/delivery-repair.json` 仍引用并校验[两个冻结输入](../../docs/implementation/evidence/README.md)。配置、任务清单、测试映射及原始输入用于读取和核对历史，不能自行重新生成或据旧授权发起模型调用。真实任务、参考补丁和隐藏判分属于评测器侧，不进入 Agent 输入。
+[历史协议](../../experiments/delivery-repair.json)仍校验以下两个输入。保持原始字节，不随文档或产品版本重新生成。
 
-旧实验的代码和一次性诊断工具可从 [Git 历史快照](https://github.com/Titans23/forgecode/tree/a7a08cc047cdb5e3eb715dc9ef38f540fab6df49)读取。当前用户流程使用公共 CLI/SDK；仓库保留的 RPC 演示、冻结计划核验和原生验收入口服务于兼容测试与明确选择的验证，不属于日常安装步骤。
+- [冻结任务集来源](../../docs/implementation/evidence/F20-20261006T223459Z-harbor-report.json)
+- [原始授权记录](../../docs/implementation/evidence/human-authorization-20261007.json)
+
+任务清单和测试映射用于复核历史。参考补丁与隐藏判分留在评测器侧。新验证报告写入忽略目录 `.local/implementation/evidence`。
+
+旧实验的代码和一次性诊断工具可从 [Git 历史快照](https://github.com/Titans23/forgecode/tree/a7a08cc047cdb5e3eb715dc9ef38f540fab6df49)读取。当前用户流程使用公共 CLI/SDK；仓库保留的 RPC 演示、冻结计划核验和独立验收入口服务于兼容测试与明确选择的验证，不属于日常安装步骤。

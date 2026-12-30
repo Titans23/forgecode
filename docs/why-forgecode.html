@@ -187,7 +187,7 @@ footer div div{display:flex;gap:22px;flex-wrap:wrap}
   </div>
  </div>
  <svg class="concept" viewBox="0 0 660 462" role="img" aria-labelledby="concept-title">
-  <title id="concept-title">ForgeCode 的 Python 内核负责模型和工具循环，上层按需组合插件，运行时保留上下文和执行记录。</title>
+  <title id="concept-title">ForgeCore 负责模型和工具循环，上层按需组合插件，运行时保留上下文和执行记录。</title>
   <defs>
    <linearGradient id="top-face" x2=".7" y2="1">
     <stop stop-color="#83cfff"/><stop offset=".5" stop-color="#3d82ff"/><stop offset="1" stop-color="#1648ea"/>
@@ -320,7 +320,7 @@ footer div div{display:flex;gap:22px;flex-wrap:wrap}
   <div id="coding" class="mode" hidden>
    <code>AgentDefinition()</code>
    <h3 class="subhead">接入一个代码仓库</h3>
-   <p>默认的编程组合要求提供工作区。工厂按配置装配文件、命令和验证工具，模型请求仍由同一个 TurnRunner 处理。</p>
+   <p>ForgeCode 的编程组合需要工作区，由它装配文件、命令和验证工具。通用助手与编程助手都复用 ForgeCore 的 TurnRunner。</p>
    <dl>
     <div><dt>工作区</dt><dd>绑定执行后端和工作区跟踪，普通模式默认使用宿主权限。</dd></div>
     <div><dt>可选功能</dt><dd>仓库上下文、任务、技能、目录钩子、MCP 和检查点。</dd></div>
@@ -335,12 +335,12 @@ footer div div{display:flex;gap:22px;flex-wrap:wrap}
   <p><b>执行。</b> <code>ToolExecutor</code> 分准备、派发、结算三步处理调用。一个会话一次运行一个回合。同一批次内，明确声明可安全并发的工具可以并行，默认上限为 10，结果按调用顺序返回。</p>
   <p><b>收尾。</b> 没有下一批工具调用时，运行已注册的完成检查。Journal 保留实际结果、失败和取消。调用方可设截止时间，内核没有累计调用预算。会话关闭时回收模型客户端和插件资源。</p>
   <div class="source">
-   <a href="https://github.com/Titans23/forgecode/blob/main/forge/api.py#L198">api.py ↗</a>
-   <a href="https://github.com/Titans23/forgecode/blob/main/forge/runtime/factory.py#L109">factory.py ↗</a>
+   <a href="../forge/api.py#L231">api.py ↗</a>
+   <a href="../forge/runtime/factory.py#L88">factory.py ↗</a>
    <a href="../forge/coding/agent.py">agent.py ↗</a>
-   <a href="https://github.com/Titans23/forgecore/blob/main/python/src/forge_core/runtime/runner.py">runner.py ↗</a>
-   <a href="https://github.com/Titans23/forgecode/blob/main/forge/context/coding.py#L157">coding.py ↗</a>
-   <a href="https://github.com/Titans23/forgecode/blob/main/forge/runtime/executor.py#L106">executor.py ↗</a>
+   <a href="./architecture-guide.html#module/runner">回合循环 ↗</a>
+   <a href="../forge/context/coding.py#L107">coding.py ↗</a>
+   <a href="./architecture-guide.html#module/tools">工具执行 ↗</a>
   </div>
  </details>
  <details>
@@ -352,7 +352,7 @@ agent = AgentDefinition.core(
     system_prompt="你是研究助手，请区分实验记录和推断。",
 )
 options = SessionOptions(agent=agent)</code></pre>
-  <p>这里只创建配置，不会调用模型。<a href="https://github.com/Titans23/forgecode/blob/main/forge/agents.py#L81">core() 工厂方法</a>默认使用名称 <code>core</code>。直接指定 <code>base="core"</code> 或从 JSON 创建时，使用相同的通用助手提示词。建议为不同助手显式命名，以区分会话存储范围。</p>
+  <p>这里只创建配置，不会调用模型。<a href="../forge/agents.py#L71">core() 工厂方法</a>默认使用名称 <code>core</code>。直接指定 <code>base="core"</code> 或从 JSON 创建时，使用相同的通用助手提示词。建议为不同助手显式命名，以区分会话存储范围。</p>
  </details>
 </section>
 <section id="compare" class="soft"><div class="wrap block">
@@ -411,7 +411,7 @@ options = SessionOptions(agent=agent)</code></pre>
    </svg>
    <strong>自己设计和验收 Agent</strong>
    <p>直接在 Python 中修改主循环、工具调度或上下文策略。用固定用例检查插件，再把配置、源码与验收用例一起交付。</p>
-   <a href="https://github.com/Titans23/forgecode/blob/main/docs/implementation/architecture.md" class="more">ForgeCode 架构 <svg class="icon"><use href="#out"/></svg></a>
+   <a href="./implementation/architecture.md" class="more">ForgeCode 架构 <svg class="icon"><use href="#out"/></svg></a>
   </article>
  </div>
  <p class="takeaway"><b>ForgeCode 的执行边界</b> Python 主循环管理工具、审批和会话。文件模式限制实际读写范围，宿主命令按当前用户权限运行。可以沿同一条调用链跟踪每次改动。</p>
@@ -452,8 +452,8 @@ options = SessionOptions(agent=agent)</code></pre>
   <summary>查看仓库实例 · 一个只有报销汇总工具的 core Agent</summary>
   <div class="example">
    <div>
-    <p><a href="https://github.com/Titans23/forgecode/tree/main/examples/agents/expenses">expenses 示例</a>用 <code>agent.json</code> 指定 <code>core</code> 和单笔上限 100。插件向工具表注册 <code>summarize_expenses</code>，接收表格内容，无需让模型访问整个仓库。</p>
-    <p><a href="https://github.com/Titans23/forgecode/blob/main/examples/agents/expenses/acceptance.json">固定用例</a>要求返回金额和拒绝笔数。即使模型说“已完成”，只要插件漏掉一笔拒绝记录，独立检查就会失败。这个用例只能证明给定输入下的工具行为。</p>
+    <p><a href="../examples/agents/expenses">expenses 示例</a>用 <code>agent.json</code> 指定 <code>core</code> 和单笔上限 100。插件向工具表注册 <code>summarize_expenses</code>，接收表格内容，无需让模型访问整个仓库。</p>
+    <p><a href="../examples/agents/expenses/acceptance.json">固定用例</a>要求返回金额和拒绝笔数。即使模型说“已完成”，只要插件漏掉一笔拒绝记录，独立检查就会失败。这个用例只能证明给定输入下的工具行为。</p>
    </div>
    <div class="receipt">
     <span>差旅与餐费，计入<i>50.25 + 25.75</i></span>
@@ -483,7 +483,7 @@ options = SessionOptions(agent=agent)</code></pre>
 </main>
 <footer><div class="wrap row">
  <strong>ForgeCode · 1.0.0</strong>
- <div><a href="https://github.com/Titans23/forgecode/blob/main/docs/install/terminal-quickstart.md">使用指南 ↗</a><a href="https://github.com/Titans23/forgecode/blob/main/docs/implementation/progress.json">验证进度 ↗</a><a href="#top">回到顶部 ↑</a></div>
+ <div><a href="./install/terminal-quickstart.md">使用指南 ↗</a><a href="./implementation/progress.json">验证进度 ↗</a><a href="#top">回到顶部 ↑</a></div>
 </div></footer>
 <script>
 const modes = {

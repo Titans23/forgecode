@@ -1,11 +1,12 @@
 # ForgeCode 共享契约 v1
 
-本目录是 JSON Schema 2020-12 的维护源，覆盖旧 Engine RPC、事件、执行策略、RunSpec、配置、审批、能力和归档格式。产品 1.0.0 不改变这些格式的独立版本号。
+本目录维护应用侧 JSON Schema 2020-12，覆盖旧 Engine RPC、执行策略、RunSpec、配置、审批、能力和归档。共享事件的维护源在 ForgeCore 的 `contracts/events-v1.json`。生成器从已安装的锁定 Core 读取事件定义，再与本目录的协议合并。产品和协议各自独立版本化。
 
-普通 CLI/SDK 不依赖旧 RPC 控制面；内核与 worker 仍复用中立的 `forge.protocol` 校验器。`methods.json` 描述权限、幂等、提交点、超时和测试引用。私有 Bridge 已退役，兼容方法表为空。更新后需使用同一契约摘要的客户端。登记为 `contract_only` 的条目不表示已有可调用 handler。
+普通 CLI/SDK 不依赖旧 RPC 控制面；ForgeCore 提供 `forge_core.protocol`，应用 worker 通过 `forge.protocol` 校验应用契约。`methods.json` 描述权限、幂等、提交点、超时和测试引用。私有 Bridge 已退役，兼容方法表为空。更新后需使用同一契约摘要的客户端。登记为 `contract_only` 的条目不表示已有可调用 handler。
+
+按[开发指南](../../docs/install/terminal-quickstart.md#开发与验证)准备环境。修改应用契约时先运行 `uv run --no-sync python scripts/check_contracts.py` 生成文件。仅核验时在仓库根目录运行下列命令。
 
 ```sh
-uv run --no-sync python scripts/check_contracts.py
 uv run --no-sync python scripts/check_contracts.py --check
 npm run contracts:check
 ```

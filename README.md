@@ -1,66 +1,40 @@
-# ForgeCode 1.0.0
+# ForgeCode
 
-ForgeCode 是轻量、可扩展的 Python Agent Harness，用来构建、运行、验证和复用 Agent。Coding Agent 和终端 CLI 是默认应用；Personal、Robot 等领域通过同一内核和可选插件扩展，领域适配需要各自验证。
+ForgeCode 是用 Python 构建和运行 Agent 的工具。它提供编程助手、终端、仓库工具、审批、插件交付和评测。模型调用、事件、会话日志和回合调度由独立的 [ForgeCore](https://github.com/Titans23/forgecore) 提供。
 
-核心提供模型与工具循环、并发调度、权限、上下文、会话和完整运行轨迹。自然语言插件开发、可移植 Agent 配置和 benchmark 评测使用同一运行路径。项目不内置训练或蒸馏框架。
+| 想做什么 | 从这里开始 |
+|---|---|
+| 在项目里使用编程助手 | [安装与升级](docs/install/terminal-quickstart.md#安装与升级) · [模型配置](docs/install/terminal-quickstart.md#模型配置) |
+| 只使用 Python SDK | [选择安装选项](docs/install/terminal-quickstart.md#安装与升级) · [最小对话示例](#python-api-与-agent-组合) |
+| 交付经过独立检查的插件或 Agent | [插件开发与交付](docs/install/terminal-quickstart.md#插件开发与交付) |
+| 阅读源码、运行评测或参与维护 | [文档导航](docs/README.md) |
 
 ## 安装
 
-先安装 Git 与 Node.js 22.13+，在 Windows x64 或 Linux x64 上从标签构建：
+本页适用于分离 ForgeCore 后的开发版。当前应用版本号为 `1.0.0`，历史标签 `v1.0.0` 使用较早的安装方式。请按源码提交和[制品锁](core-artifact.lock)选择配套版本。
 
-```sh
-git clone --branch v1.0.0 https://github.com/Titans23/forgecode.git
-cd forgecode
-npm run setup
-forge --version
-forge config setup
-```
-
-`setup` 准备 uv、Python、锁定依赖和本机安装包，再安装全局 `forge`。安装不调用模型，保留已有 `~/.forge/.env` 和会话。日常使用无需 Docker，Windows 无需 WSL。当前提供源码与本机构建安装包；npm/PyPI registry 发布是独立流程。
-
-升级到其他标签时执行 `git fetch --tags`、`git checkout <版本标签>`、`npm run setup`。开发者使用 `main`，准备命令见 [使用指南](docs/install/terminal-quickstart.md#开发与验证)。
-
-开发版 SDK 使用 Python 3.12+ 和 uv。先按当前提交的 [Core 锁](core-artifact.lock) 准备制品。本地联调用尚未发布的 ForgeCore 0.1.3，首次执行 `python -I -B -S scripts/materialize_core.py --wheel <可信本地wheel路径>`。锁定版本已发布时可改用 `--ensure`。以下命令只安装基础 SDK。
+在含有匹配 Core wheel 的仓库根目录中使用 Python 3.12+ 和 uv。首次安装先按[使用指南](docs/install/terminal-quickstart.md#准备-forgecore)准备制品。实际终端不需要 Docker 或 Node.js。
 
 ```sh
 python -I -B -S scripts/materialize_core.py --verify
-uv sync --locked --no-dev
-uv run --no-sync python -c "from forge.api import HarnessSession"
+uv sync --locked --no-dev --extra terminal
+uv run --no-sync forge --version
+uv run --no-sync forge config setup
 ```
-
-按用途在同步命令中增加 `--extra coding`、[模型协议](docs/install/terminal-quickstart.md#模型配置)或 `--extra terminal`。例如 `uv sync --locked --no-dev --extra coding --extra openai` 支持宿主编程和 OpenAI 兼容协议。终端装好后运行 `uv run --no-sync forge --version`。宿主命令和按权限检查的文件操作无需 Node。需要执行命令时须有宿主授权。升级前保留原组合，见[回退步骤](docs/install/terminal-quickstart.md#回退安装组合)。
-
-开发版 npm 包携带 ForgeCode 和锁定的 ForgeCore。启动器复用缓存前校验两份 wheel、工具清单和依赖约束。维护者可按[交付演练](docs/install/terminal-quickstart.md#开发与验证)验证安装、插件导出和离线评测装配。
-
-基础 SDK 不要求工作区、Node、CLI、YAML 或模型 SDK。可选依赖：`anthropic`、`openai`、`gemini`、`cli`、`coding`、`mcp`、`validation`、`observability`、`evaluation`；`terminal` 包含默认 coding CLI 所需依赖。
 
 ## 使用
 
-在目标项目目录启动：
+在目标项目目录运行 `uv run --project /path/to/forgecode --no-sync forge`，将路径换为实际源码目录。已全局安装时，直接运行 `forge`。普通编程会话默认使用当前用户的宿主权限，审批为 `never`。只需查看文件时，可以从仓库根目录启动只读会话。
 
 ```sh
-forge config
-forge
-forge --continue
-forge --resume SESSION_ID
+uv run --no-sync forge --access read-only
 ```
 
-`forge config` 只检查有效配置，不显示密钥或调用模型。配置优先级为进程环境 > 项目 `.env` > 用户 `~/.forge/.env`。API Key 通过 `forge config setup` 或 `forge config set api-key` 的隐藏输入设置。
-
-终端实时显示等待、模型可读思考和工具状态。`Ctrl+O` 展开详情，`/resume` 按最近活动排序并标记当前会话，`/jobs` 查看后台命令，`Ctrl+C` 取消当前回合。
-
-普通 coding 默认 `danger-full-access` + `never`，使用当前用户的宿主权限。只需文件工具时可以指定文件策略。以下模式不提供操作系统隔离。
-
-```sh
-forge --access workspace-write --write-root .
-forge --access read-only
-```
-
-会话内用 `/permission` 选择权限和审批组合。文件模式下的命令、Git 和 `verify` 默认被拒绝。单次宿主操作必须有明确申请与授权，不会自动放宽会话权限。旧版 `--sandbox` 参数仍读取原有模式。内置办公工具和聊天平台接入已移除，外部服务可通过显式 MCP 配置接入。
+文件模式不提供系统隔离。命令、Git 和验证默认被拒绝，扩大权限需要单独授权。恢复时沿用已保存的权限。详见[权限与执行](docs/install/terminal-quickstart.md#权限与执行)。
 
 ## Python API 与 Agent 组合
 
-以下示例会调用已配置模型：
+以下示例使用不带工作区的通用助手。先安装对应的模型 extra，并按[模型配置](docs/install/terminal-quickstart.md#模型配置)设置凭据。**运行示例会调用模型，可能产生费用。**
 
 ```python
 import asyncio
@@ -80,34 +54,12 @@ async def main():
 asyncio.run(main())
 ```
 
-`core` 不创建仓库、任务、检查点或命令作业组件。`coding` 可通过 `features` 选择 `tasks/repository/skills/hooks/mcp/checkpoints`，通过 `tools` 选择具体工具。安全声明允许的工具默认最多并发 10 个；`max_parallel_tools=1` 恢复串行。使用 `completion="strict"` 或追加完成检查表达独立验收要求。
-
-## 插件、评测与轨迹
-
-| 需求 | 入口 |
-|---|---|
-| 创建和自然语言开发插件 | `forge plugin init/develop` |
-| 独立检查与跨环境交付 | `forge agent check/export/import` |
-| 冻结并运行公共基准 | `forge eval plan/run` |
-| 查看、取消和比较评测 | `forge eval status/cancel/report/compare` |
-| 导出成功或失败轨迹 | `forge eval export --format atif` 或 `--format openai` |
-
-可信 Python 插件须显式信任，由 PluginHost 管理注册和清理；这种信任不等于恶意插件隔离。自然语言开发使用调用方持有的固定验收，完成后不自动启用插件。
-
-公共基准已接入 Terminal-Bench 2、SWE-bench Verified 和 Aider Polyglot。任务、源码、模型和运行条件冻结，官方 grader 独立判分；默认直接使用官方任务镜像。Docker 只用于相应评测环境。历史成绩保留原模型、提交和协议归属，不代表 1.0.0 的能力成绩。
-
-Journal 是默认执行事实源，记录实际模型请求、思考、工具结果、重试、用量、失败和取消。ATIF 与 OpenAI messages JSONL 是离线脱敏投影，导出不重放工具或修改原记录。Harness 不设置累计请求、工具、token 或回合时长预算；单次操作超时、取消和外部评测期限独立保留。
+要使用文件工具，请改用 [coding 组合](docs/install/terminal-quickstart.md#sdk-与能力组合)。要在本地观察完整回合而不调用模型，可运行[脚本演示](docs/install/terminal-quickstart.md#5-分钟-harness-演示)。
 
 ## 文档与验证
 
-| 目标 | 入口 |
-|---|---|
-| 使用 CLI、配置模型、开发插件和交付 Agent | [使用指南](docs/install/terminal-quickstart.md) |
-| 从一条请求了解全项目，再沿源码深入 | [高清架构总图](docs/implementation/architecture-overview.svg)、[架构 Wiki](docs/architecture-guide.html) |
-| 运行 benchmark、查看成绩和导出轨迹 | [评测指南](benchmark/README.md) |
-| 维护内核与接口 | [当前架构](docs/implementation/architecture.md)、[开发约定](AGENTS.md) |
-| 查找维护文档与已验证范围 | [文档导航](docs/README.md)、[当前进展](docs/implementation/progress.json) |
-
-开发时可用 `uv run --no-sync python scripts/impl.py quick` 快检。提交后，CI 按改动范围检查文档、运行定向测试或执行完整回归。阶段验收要求同一提交的完整回归通过。详见[开发与验证](docs/install/terminal-quickstart.md#开发与验证)。真实模型实验单独授权。
+- [架构与源码](docs/implementation/architecture.md)说明 ForgeCode 和 ForgeCore 的职责。
+- [评测指南](benchmark/README.md)涵盖任务选择、官方镜像、独立判分和轨迹导出。
+- [开发与验证](docs/install/terminal-quickstart.md#开发与验证)说明本地快检、测试范围和安装包验证。
 
 ForgeCode 自有代码采用 [MIT](LICENSE)。随包分发的许可和来源见[第三方声明](THIRD_PARTY_NOTICES.md)。

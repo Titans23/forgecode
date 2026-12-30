@@ -4,27 +4,24 @@
 
 ## 安装与升级
 
-需要 Python 3.12+；源码一键安装会准备 Python 和 uv，但要求已安装 Git、Node.js 22.13+。Windows x64/NTFS 与 Linux x64 在本机构建：
+先确认安装来源。同为 `1.0.0` 的应用可能使用不同的 Core 和交付方式。升级前保留原始安装包、提交号和锁文件，退出正在运行的终端与 Engine。
 
-```sh
-git clone --branch v1.0.0 https://github.com/Titans23/forgecode.git
-cd forgecode
-npm run setup
-forge --version
-```
+| 使用场景 | 准备条件 | 操作 |
+|---|---|---|
+| 当前源码的 Python 终端或 SDK | Python 3.12+、uv、匹配的 Core 制品 | [准备 ForgeCore](#准备-forgecore)后选择 extra |
+| 已构建的本机 npm 包 | Git、Node.js 22.13+，Windows x64 或 Linux x64 | `npm install -g ./titans23-forgecode-1.0.0.tgz` |
+| 从当前源码构建全局终端 | Git、Node.js 22.13+ 和可核验的 Core | 在仓库根目录运行 `npm run setup` |
+| 复现历史标签 | 对应提交的文档、依赖和原始制品 | 使用该版本的安装说明。历史 `v1.0.0` 使用拆分前的布局 |
 
-`setup` 构建 Python wheel 和 Node 启动器，再安装全局 `forge`。npm 包从 `uv.lock` 导出包含 `terminal` extra 的依赖约束，安装时使用与 CI 相同的锁定版本。已有用户配置和会话保留。构建日志在 `dist/package-build.log`；Windows 日常运行不需要 Docker/WSL。
+`setup` 准备 uv 和 Python，构建本机安装包并全局安装 `forge`。它会检查本地缓存，缺少 Core 时尝试从锁定的 Release 下载。**未发布的本地组合须先准备匹配的 wheel。** 构建日志位于 `dist/package-build.log`。使用安装包后执行 `forge --version` 和 `forge config`。日常运行无需 Docker 或 WSL。源码标签与 npm、PyPI 的发布状态分别管理。
 
-升级标签：`git fetch --tags`、`git checkout <新标签>`、`npm run setup`。跟踪开发版可在 `main` 使用 `git pull --ff-only`。已构建的本平台安装包可直接安装：
+### 准备 ForgeCore
 
-```sh
-npm install -g ./titans23-forgecode-1.0.0.tgz
-```
+以下命令在 ForgeCode 仓库根目录执行。当前开发版锁定本地候选 `0.1.3`。以当前提交的 [core-artifact.lock](../../core-artifact.lock) 为准，同时核对来源提交、版本、文件名和 SHA-256。
 
-以上安装包对应源码标签。开发版 `main` 的 npm 完整安装仍使用 `npm run setup`。Python SDK 和宿主终端无需 Node。先在仓库目录按当前提交的 [Core 锁](../../core-artifact.lock) 准备制品，已有匹配文件时直接核验。
-
-- 本地未发布组合使用 `python -I -B -S scripts/materialize_core.py --wheel /path/to/forge_core-0.1.3-py3-none-any.whl`。只接受来自可信构建且与锁匹配的文件。
-- 已发布组合使用 `python -I -B -S scripts/materialize_core.py --ensure` 下载并校验。遇到不匹配时先核对源码提交和原始制品，不从候选文件重写锁。
+- 已有匹配的 `.core-dist/` 缓存时直接执行下方的 `--verify`。
+- 首次使用本地组合时，运行 `python -I -B -S scripts/materialize_core.py --wheel /path/to/forge_core-0.1.3-py3-none-any.whl`。仅使用可信构建提供的原始 wheel。
+- 锁定制品已发布时，运行 `python -I -B -S scripts/materialize_core.py --ensure`。下载需要同一 Release 的清单和 wheel。已有文件校验失败时先核对来源，不用待验证文件反向生成锁。
 
 ```sh
 python -I -B -S scripts/materialize_core.py --verify
@@ -32,24 +29,22 @@ uv sync --locked --no-dev --extra terminal
 uv run --no-sync forge --version
 ```
 
-仅安装基础 SDK 时去掉 `--extra terminal`。要从 wheel 安装独立的宿主 CLI，可运行 `uv build --wheel`，再执行 `uv tool install --with .core-dist/forge_core-0.1.3-py3-none-any.whl 'dist/forge_code-1.0.0-py3-none-any.whl[terminal]'`。基础 wheel 不含 Node 资源。
+下文用 `forge` 代表已安装的终端。使用仓库虚拟环境时，仓库内加 `uv run --no-sync` 前缀，其他项目目录用 `uv run --project /path/to/forgecode --no-sync forge`。只安装基础 SDK 时去掉 `--extra terminal`，跳过终端命令。
 
-宿主执行和普通文件工具由 Python 提供。安装包包含 ForgeCode 和固定版本的 ForgeCore。旧版平台专用执行组件与独立诊断命令已移除，无法通过安装旧组件恢复受限命令。
-
-维护者通过 `uv run --no-sync python scripts/package_cli.py --output-dir dist` 生成 npm 包。用 `npm-package-report.json` 核验归档、应用和 Core 的摘要。回退时使用原始整包。
+### 选择安装选项
 
 | Extra | 用途 |
 |---|---|
-| `anthropic` / `openai` / `gemini` | 所选模型协议 |
-| `cli` / `coding` | 终端界面 / Skills YAML 依赖 |
-| `mcp` | 显式配置的 MCP 工具服务 |
+| `anthropic` / `openai` / `gemini` | 选择传输协议。Chat Completions、Responses 和 DeepSeek 共用 `openai` |
+| `cli` / `coding` | 终端界面 / Skills 所需的 YAML |
+| `mcp` | 显式配置的 MCP 服务 |
 | `validation` / `observability` | 插件验收 / 可选观测导出 |
 | `evaluation` | Harbor 公共基准适配 |
-| `terminal` | 默认 coding CLI 的组合依赖 |
+| `terminal` | 默认编程终端组合，Gemini 需另加 `--extra gemini` |
 
-基础 SDK 无需 Node、YAML、CLI 或模型 SDK。源码标签与 registry 发布分别管理，不应把标签存在理解为 npm/PyPI 已上传同名版本。
+每次同步列出需要保留的全部选项。例如宿主编程 SDK 可使用 `uv sync --locked --no-dev --extra coding --extra openai`。基础 SDK 无需 Node、YAML、CLI 或模型 SDK。
 
-宿主编程 SDK 可用 `uv sync --locked --no-dev --extra coding --extra openai`。OpenAI Chat、Responses 和 DeepSeek 共用 `openai`，其他协议可选 `anthropic` 或 `gemini`。终端使用 Gemini 时同时指定 `--extra terminal --extra gemini`。每次同步都列出要保留的全部选项。
+要从 wheel 安装独立的宿主 CLI，先运行 `uv build --wheel`，再执行 `uv tool install --with .core-dist/forge_core-0.1.3-py3-none-any.whl 'dist/forge_code-1.0.0-py3-none-any.whl[terminal]'`。维护者生成 npm 包和核对制品的方法见[开发与验证](#开发与验证)。
 
 ## 回退安装组合
 
@@ -135,7 +130,7 @@ forge --access danger-full-access --approval supervised
 
 `read-only` 和 `workspace-write` 由文件助手按实际路径检查访问范围，不提供系统级隔离。命令、Git 和 `verify` 需要进程能力。旧会话恢复时保留原权限，无法执行的请求在启动前返回 `SANDBOX_UNAVAILABLE` 和 `command_started=false`。不会因为旧提供方不可用而切换到宿主。
 
-旧版 `--sandbox` 与会话中的 `/sandbox` 保留为权限选择别名。内置办公服务、聊天机器人配对及其网关入口已移除，项目环境变量不会再自动注册服务。通用 MCP 只加载显式配置的服务器。清理旧配置前请自行备份，不必修改会话数据。
+旧版 `--sandbox` 保留为权限选择别名。通用 MCP 只加载显式配置的服务器，项目环境变量不会自动注册服务。
 
 有审批通道时，工具可为同一操作提供 `sandbox_permissions` 与 `justification` 申请单次扩大权限。仅本次有效，不保存“记住规则”，不改变会话默认值。拒绝、无审批通道或清理不确定时不会自动重试宿主执行。
 
@@ -163,30 +158,42 @@ coding 的 `features` 可选 `tasks`、`repository`（规则与记忆）、`skil
 
 插件使用 `activate(ctx, config)` 和 `forge-plugin.json`；`files` 明确交付源码、测试和元数据。`ctx.register_tool` 注册 JSON Schema 工具；`ToolContract` 不要求工作区路径。还可注册服务、模型/执行提供方、Hooks、完成检查和受管子任务。
 
-```sh
-forge plugin init ./hello --name hello
-forge plugin check ./hello --cases ./acceptance.json --trust
-forge plugin enable ./hello --trust
-forge plugin list
-forge plugin disable hello
-```
+### 创建与验收
 
-`--trust` 表示允许宿主 Python 代码。检查和导入不自动启用插件。启用后在用户 settings 的 `agents` 中选择插件 ID，例如 `{"agents":{"notes":{"base":"core","plugins":["hello"]}}}`，再运行 `forge --agent notes`。保留其他既有配置。
-
-独立验收文件示例：
+把下面的独立用例保存为 `acceptance.json`，放在候选插件目录之外。它与 `forge plugin init` 生成的问候工具匹配。
 
 ```json
 {"cases":[{"id":"greeting","tool":"greet","arguments":{"name":"Ada"},"expect":{"content":"Hello, Ada!"}}]}
 ```
 
-自然语言开发先准备固定验收，再显式调用模型：
+```sh
+forge plugin init ./hello --name hello
+forge plugin check ./hello --cases ./acceptance.json --trust
+```
+
+`--trust` 允许插件执行宿主 Python 代码。请在检查或启用前审阅源码。检查和导入都不会自动启用插件。
+
+### 启用与停用
+
+验收通过后，使用 `forge plugin enable ./hello --trust` 启用，再运行 `forge plugin list` 核对。将插件 ID 加入用户 `settings.json` 中的 Agent 组合，保留已有设置。
+
+```json
+{"agents":{"notes":{"base":"core","plugins":["hello"]}}}
+```
+
+用 `forge --agent notes` 启动新会话。不再需要时运行 `forge plugin disable hello`，已打开的会话不受影响。
+
+### 自然语言开发
+
+复用前面的固定验收用例，先生成开发计划和候选骨架。
 
 ```sh
 forge plugin develop "开发一个问候工具" --directory ./greeter --cases ./acceptance.json
-forge plugin develop "开发一个问候工具" --directory ./greeter --cases ./acceptance.json --execute --allow-host
 ```
 
-不带 `--execute` 只生成计划或骨架。仅在信任请求、目标目录和待执行代码时才同时使用 `--execute --allow-host`。该组合授权本次开发使用当前用户的宿主权限，可能调用模型。仅传 `--execute` 时在写入候选目录和模型调用前拒绝。验收条件由控制器持有，插件不会自动启用。
+信任请求、目标目录和拟执行的代码，并允许模型调用和宿主命令后，才在同一条命令末尾加 `--execute --allow-host`。单独传入 `--execute` 会在写入候选目录和调用模型前被拒绝。开发完成后仍需自行决定是否启用插件。
+
+### 交付 Agent
 
 交付 Agent 时，`--sdk-wheel` 指向与验收源码匹配的 ForgeCode wheel。将锁定的 Core wheel 放在它旁边，
 或在源码环境使用已核验的 `.core-dist/`。导出清单记录两份源码摘要和两份制品摘要。
@@ -198,40 +205,28 @@ forge agent export ./agent.json ./delivery.zip --cases ./acceptance.json --recei
 forge agent import ./delivery.zip ./imported
 ```
 
-在导入目录安装 `requirements.lock`，配置环境变量引用，重新 `agent check`。第三方依赖仍需从可信索引或本地缓存取得。
+在导入目录按[回退安装组合](#回退安装组合)准备独立环境，配置环境变量引用并重新执行 `agent check`。第三方依赖仍需从可信索引或本地缓存取得。
 旧 v1 归档可读取，原回执不会自动生效。通过 Python API 仅导出源码时需要预装匹配的两个包。
 示例包括 [笔记](../../examples/agents/notes)、[报销](../../examples/agents/expenses)、[子任务](../../examples/agents/coordinator)和[内部 HTTP](../../examples/agents/internal_http)。
 
 ## 评测与轨迹
 
-公共基准见 [benchmark 指南](../../benchmark/README.md)。默认官方任务镜像、单次尝试、独立 grader；数据集运行默认 `completion-policy=normal`，需要 Forge 门禁时显式选 strict。历史冻结条件不静默改写。
+| 目标 | 入口 |
+|---|---|
+| 查看已接入的基准 | `forge eval list --json` |
+| 选择任务和配置、冻结计划 | [评测指南](../../benchmark/README.md#冻结-agent插件与模型) |
+| 查询、停止、比较、导出 | [状态、判分与导出](../../benchmark/README.md#状态判分与导出) |
+| 运行本地 YAML 夹具或离线对比 | [依赖和入口](../../benchmark/README.md#按需安装与入口) |
 
-```sh
-forge eval list --json
-forge eval plan ./evaluation.json --output ./frozen-plan
-forge eval run --plan ./frozen-plan
-forge eval run --plan ./frozen-plan --execute --output ./evaluation-run
-forge eval report ./evaluation-run
-forge eval export ./evaluation-run --format atif
-forge eval export ./evaluation-run --format openai
-```
+真实模型和公共评测需要单独授权。公共基准直接使用官方镜像。`evals.runner` 默认以受限模式预检，不能启动进程时会在准备工作区前停止。
 
-`forge eval list --json`、本地报告和 OpenAI 轨迹导出不需要 Harbor。官方任务校验和 ATIF 导出需安装 `evaluation`，保留终端可执行 `uv sync --locked --extra terminal --extra evaluation`。各入口的依赖见[评测指南](../../benchmark/README.md#按需安装与入口)。
+SDK 可通过 `journal_to_openai(path)` 或 `journal_to_atif(path)` 生成只读脱敏投影。ATIF 校验需要 `evaluation`。导出保留失败、取消、未完成请求和未知用量。回合终态与单次请求终态分别记录。原始 Journal 属于私有数据，公开基准的轨迹仅用于评测。
 
-实际模型和公共基准需要单独授权。`evals.runner` 默认要求受限执行，会在准备 Git 工作区、安装依赖或创建模型客户端之前拒绝执行。只在已明确授权、可独立信任的本地夹具上使用宿主模式。
-
-Journal 保存私有完整事实。导出 ATIF / OpenAI messages JSONL 会脱敏，并保留失败、取消、未完成请求和未知用量；SDK 对应 `journal_to_atif(path)`、`journal_to_openai(path)`，ATIF 格式校验需要 `evaluation` extra。ATIF 的 `reasoning_content` 保存模型实际输出的思考，system 步骤保留回合终态及结束原因，各步骤通过 `extra.turn_id` 关联回合。例如请求被取消、回合因调用方截止而结束，这两个事实分别保留。新建和恢复事件保留写入方版本。ATIF 区分 ForgeCode、ForgeCore 和混合来源，旧记录缺少版本时保持 unknown。导出器版本单独记录。
-
-项目不提供蒸馏、SFT/DPO、tokenizer 或训练执行。公开基准输出保持 evaluation-only，轨迹可交给外部分析工具，导出本身不证明适合训练。
-
-原 Journal 无需转换。包含编程任务的历史应通过 ForgeCode 恢复，纯 Core 只能检查其中的未知任务载荷。
-写入结果不确定时，停止当前写入器并重新打开会话核对，避免重复执行。旧版只读会话通过显式分支继续。
+包含编程任务的历史通过 ForgeCode 恢复。独立 Core 可检查未知任务载荷，不能直接续写。写入结果不确定时，停止当前写入器，重新打开并核对，避免重放工具。旧版只读会话通过显式分支继续。
 
 ## 开发与验证
 
-在 `main` 上，`--ensure` 先核对 [core-artifact.lock](../../core-artifact.lock)、项目依赖和 uv 锁。缺少 wheel 时，它从锁定的 GitHub Release 下载构建清单和 wheel。已有文件校验失败时会停止。后续同步前可用 `--verify` 只读检查。
-
-本地候选版和已发布组合分别按[安装与升级](#安装与升级)准备制品，再执行以下开发检查。
+先按[准备 ForgeCore](#准备-forgecore)核验当前提交需要的制品。以下命令在仓库根目录执行。
 
 ```sh
 python -I -B -S scripts/materialize_core.py --verify
@@ -248,13 +243,9 @@ uv lock --check
 uv run --no-sync python scripts/check_core_release.py --manifest /path/to/manifest.json --deps /path/to/third-party-wheels
 ```
 
-自定义模型继续通过同步工厂注入，`stream` 返回异步事件流。每次含工具的成功响应必须在工具参数完成后发送 `ModelResponseCompleted("tool_use")`。用量事件只用于记账。独立使用 ForgeCore 时可选择 `forge-core[anthropic]`、`forge-core[openai]`（含 DeepSeek）或 `forge-core[gemini]`，ForgeCode 终端沿用自己的安装选项。
+消费方 CI 必须能取得锁定的发布附件，不能用相邻源码目录代替。手动生成 npm 包使用 `uv run --no-sync python scripts/package_cli.py --output-dir dist`，在 `npm-package-report.json` 中核对归档、应用和 Core 的摘要。
 
-消费方 CI 从锁定版本的 Release 取得 `manifest.json` 和 wheel。两份附件均需就绪，不能由相邻源码目录代替。
-
-修改时先运行相关行为测试，稳定后运行对应回归、质量和契约检查，提交推送并核对 CI。文档变更检查引用、示例和一致性。
-
-准备好开发环境后，可以在仓库根目录使用以下离线入口。
+### 选择本地检查
 
 | 场景 | 命令 |
 |---|---|
@@ -278,7 +269,7 @@ uv run --no-sync python scripts/check_core_release.py --manifest /path/to/manife
 
 按同一平台整理 JUnit 耗时可用 `python scripts/test_partition.py --run unit.xml portable.xml`，多次运行可重复传入 `--run`。每组传入该次全部分片，分片时间之和代表测试工作量。端到端延迟从工作流开始和结束时间计算。
 
-`Verify terminal distribution` 和 `package-manual.yml` 在受保护的主分支手动验证交付，不会发布制品。
+`Verify terminal distribution` 和 `package-manual.yml` 在受保护的主分支手动验证交付，不会发布制品。独立的 [Pi 对比](../../benchmark/README.md#确定性-pi-对照)只接受手动触发。
 
 `scripts/impl.py verify` 在 `.local/implementation` 保留 JUnit、日志和证据索引。普通测试成功且源码未变化时，只清理本轮创建的临时工作区。失败、跳过或中断时保留现场。安装演练和历史目录单独管理。历史测试数量不能证明当前版本通过。
 
@@ -286,12 +277,13 @@ uv run --no-sync python scripts/check_core_release.py --manifest /path/to/manife
 
 | 工作 | 维护入口 |
 |---|---|
-| 构建契约、打包 CLI | `npm run build --workspace @forgecode/contracts`、`scripts/package_cli.py` |
 | 检查当前仓库和任务依赖 | `scripts/impl.py audit`、`scripts/quality.py` |
 | 同步并核对公共 schema | `scripts/check_contracts.py` |
 | 检查内核依赖边界 | `scripts/check_architecture.py` |
 | 验证最小 SDK、插件和第二环境交付 | `scripts/check_sdk_install.py` |
 | 运行与 CI 一致的检查 | `scripts/ci_checks.py`、`scripts/ci_run.py` |
+
+### 旧会话导入与查询
 
 旧会话使用 `forge history prepare PROJECT SOURCE --data-dir DATA` 生成预览和备份。核对后执行 `forge history import PROJECT SOURCE --data-dir DATA --confirm-sha256 HASH`。目标目录应在源 Journal 目录外。导入会核验预览摘要与已有备份，同一来源重试复用已导入记录。备份丢失或不一致时请保留现场，不要用新的 Journal 覆盖旧证据。
 
@@ -308,5 +300,3 @@ uv run --no-sync python scripts/check_sdk_install.py --output .local/implementat
 ### 5 分钟 Harness 演示
 
 `uv run --no-sync python examples/harness_demo.py --output <新目录> --allow-host` 在新建的临时项目内执行固定宿主命令，演示修复、证据失效与 Journal 重建。只在允许本机执行时运行。演示不调用付费模型。历史实验及冻结输入见 [T01](../implementation/tasks/T01.md)。
-
-发布采用 `v1.0.0` 注释标签；Python、npm 启动器和本仓库 Node workspace 包保持产品版本一致。插件 API v1、Journal v2、ATIF v1.7 与共享契约 v1 是独立格式版本，不能机械替换为产品版本。
