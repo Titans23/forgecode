@@ -85,8 +85,6 @@ def make_case(commit: str) -> EvalCase:
         ),
         allowed_paths=('value.txt',),
         forbidden_paths=('tests/hidden/**',),
-
-
         intent_routing=False,
     )
 
@@ -212,44 +210,37 @@ def test_prepared_fixture_uses_commit_and_hides_tests(tmp_path: Path) -> None:
         assert hidden.read_text() == 'secret\n'
 
 
-def test_run_case_passes_with_fake_agent_and_independent_hidden_test(
-    tmp_path: Path,
-) -> None:
-    commit = initialize_project(tmp_path)
-    case = make_case(commit)
-    edit = ToolCall(
-        index=0,
-        id='toolu_edit',
-        name='replace_text',
-        arguments={
-            'path': 'value.txt',
-            'old_text': 'old\n',
-            'new_text': 'new\n',
-        },
-    )
-    verify = ToolCall(
-        index=0,
-        id='toolu_verify',
-        name='verify',
-        arguments={'command': case.test_command},
-    )
-    client = FakeModelClient(
-        tool_response(edit),
-        tool_response(verify),
-        final_response(),
-    )
+def configured_run(tmp_path, case, client, monkeypatch):
+    """Resolve a real evaluation configuration without an external transport."""
+    import evals.runner as runner
+    import forge.runtime.factory as factory
+
+    seen = []
+    monkeypatch.setattr(runner, 'model_environment', lambda path: {
+        'FORGE_PROVIDER': 'deepseek', 'FORGE_MODEL': 'configured-model',
+        'FORGE_API_KEY': 'offline-fixture-key', 'FORGE_BASE_URL': 'https://example.test/v1'})
+
+    def configured(config, **kwargs):
+        seen.append(config)
+        return client
+
+    monkeypatch.setattr(factory, 'create_model_client', configured)
+    result = asyncio.run(run_case(case, project_root=tmp_path, output_dir=tmp_path / 'out',
+                                  sandbox='full-access'))
+    assert len(seen) == 1
+    assert (seen[0].provider, seen[0].model_id, seen[0].base_url) == (
+        'deepseek', 'configured-model', 'https://example.test/v1')
+    assert not result.run_configuration['injected_client']
+    assert result.run_configuration['provider'] == 'deepseek' and client.closed
+    return result
+
+
+def test_run_case_passes_with_fake_agent_and_independent_hidden_test(tmp_path, monkeypatch):
+    case = make_case(initialize_project(tmp_path))
+    client = successful_client(case)
     client.provider = 'deepseek'
     output_dir = tmp_path / 'out'
-
-    outcome = asyncio.run(
-        run_case(
-            case,
-            project_root=tmp_path,
-            output_dir=output_dir,
-            client=client,
-            sandbox='full-access',  # Explicit trusted fixture mode; not native evidence.
-        )
-    )
+    outcome = configured_run(tmp_path, case, client, monkeypatch)
 
     assert outcome.passed is True
     assert outcome.task_status == 'completed'
@@ -272,9 +263,18 @@ def test_run_case_passes_with_fake_agent_and_independent_hidden_test(
     assert outcome.trajectory == outcome.journal
 
 
+def edit_response(path='value.txt', content='new\n'):
+    return tool_response(ToolCall(0, 'edit', 'replace_text', {'path': path, 'old_text': 'old\n', 'new_text': content}))
+
+
+def failed_response(summary):
+    return tool_response(ToolCall(0, 'failed', 'finish_task', {
+        'task_kind': 'change', 'status': 'failed', 'summary': summary, 'blocked_reasons': [summary]}))
+
+
 def successful_client(case, *, path='value.txt', content='new\n', verification=None):
     return FakeModelClient(
-        tool_response(ToolCall(0, 'edit', 'replace_text', {'path': path, 'old_text': 'old\n', 'new_text': content})),
+        edit_response(path, content),
         tool_response(ToolCall(0, 'verify', 'verify', {'command': verification or case.test_command})),
         final_response(),
     )
@@ -297,8 +297,11 @@ def test_case_opt_in_behavior_policy_reaches_real_shared_completion_gate(tmp_pat
         'require_task_verification': True, 'require_positive_verification': True, 'max_model_calls': 4})
     syntax = subprocess.list2cmdline([sys.executable, '-m', 'compileall', '-q', '.'])
     client = successful_client(case, verification=case.test_command if behavior else syntax)
+    client.provider = 'deepseek'
     result = asyncio.run(run_case(case, project_root=tmp_path, output_dir=tmp_path / 'out',
                                  client=client, sandbox='full-access'))
+    assert result.run_configuration['injected_client'] and result.run_configuration['provider'] == 'deepseek'
+    assert json.loads(Path(result.journal).read_text('utf-8').splitlines()[0])['payload']['provider'] == 'deepseek'
     assert result.passed == behavior
     assert result.public_tests.success and result.hidden_tests.success
     assert result.run_configuration['task_policy']['require_task_verification']
@@ -328,7 +331,7 @@ def test_opt_in_repair_reverifies_in_one_turn_with_usage_accounting(tmp_path, sc
         'require_positive_verification':True})
     inspect=subprocess.list2cmdline([sys.executable,'-c','print("inspection after verification")'])
     responses=[
-        tool_response(ToolCall(0,'edit','replace_text',{'path':'value.txt','old_text':'old\n','new_text':'new\n'})),
+        edit_response(),
         tool_response(ToolCall(0,'verify-first','verify',{'command':case.test_command})),
         tool_response(ToolCall(0,'inspect-after-verify','run_command',{'command':inspect})),
         final_response()]
@@ -389,25 +392,31 @@ def test_independent_grader_rejects_incorrect_edit_despite_claimed_completion(tm
 
 
 def test_provider_configuration_uses_shared_resolver_and_factory(tmp_path, monkeypatch):
-    import evals.runner as runner
-    import forge.runtime.factory as factory
+    # The success test above covers full grading. Also check teardown on provider failure.
     case = make_case(initialize_project(tmp_path))
-    client = successful_client(case)
-    seen = []
-    monkeypatch.setattr(runner, 'model_environment', lambda path: {
-        'FORGE_PROVIDER': 'deepseek', 'FORGE_MODEL': 'configured-model',
-        'FORGE_API_KEY': 'offline-fixture-key', 'FORGE_BASE_URL': 'https://example.test/v1'})
-    def configured(config, **kwargs):
-        seen.append(config)
-        return client
-    monkeypatch.setattr(factory, 'create_model_client', configured)
-    result = asyncio.run(run_case(case, project_root=tmp_path, output_dir=tmp_path / 'out',
-        sandbox='full-access'))
-    assert result.passed
-    assert len(seen) == 1
-    assert (seen[0].provider, seen[0].model_id, seen[0].base_url) == (
-        'deepseek', 'configured-model', 'https://example.test/v1')
-    assert result.run_configuration['provider'] == 'deepseek' and client.closed
+    result = configured_run(tmp_path, case, FailingModelClient(), monkeypatch)
+    assert not result.passed and 'model unavailable' in result.error
+    assert result.cleanup['state'] == 'clean'
+
+
+@pytest.mark.parametrize('field, reason', [
+    ('public_tests', 'Public tests failed.'),
+    ('hidden_tests', 'Hidden tests failed.'),
+    ('diff_check', 'git diff HEAD --check failed.'),
+    ('build', 'Build command failed.'),
+])
+def test_one_failed_grader_check_blocks_an_otherwise_valid_result(field, reason):
+    from types import SimpleNamespace
+    from evals.runner import CommandEvidence, EvalOutcome, acceptance_reasons
+
+    case = make_case('0' * 40)
+    success = CommandEvidence('fixture', 0, 0, False, '', '')
+    outcome = EvalOutcome(case.id, public_tests=success, hidden_tests=success, diff_check=success, build=success)
+    turn = SimpleNamespace(status='completed', changed_paths=('value.txt',), verification=success)
+    assert acceptance_reasons(case, turn, outcome) == []
+    setattr(outcome, field, replace(success, timed_out=True))
+    assert acceptance_reasons(case, turn, outcome) == [reason]
+
 
 @pytest.mark.parametrize('mode', ['read-only', 'workspace-write'])
 def test_restricted_evaluation_never_falls_back_or_requests_model(tmp_path, monkeypatch, mode):
@@ -476,8 +485,7 @@ def test_router_initialization_failure_closes_already_created_model(tmp_path):
 def test_task_policy_rejects_forbidden_edit_before_side_effect(tmp_path):
     case = make_case(initialize_project(tmp_path)).model_copy(update={
         'forbidden_paths': ('value.txt',), 'allowed_paths': ('elsewhere/**',)})
-    client = successful_client(case)
-    client.responses.extend(final_response() for _ in range(4))
+    client = FakeModelClient(edit_response(), failed_response('The edit was rejected.'))
     result = asyncio.run(run_case(case, project_root=tmp_path, output_dir=tmp_path / 'out',
         client=client, sandbox='full-access'))
     assert not result.passed
@@ -493,11 +501,17 @@ def test_tool_failure_preserves_result_and_closes_runtime(tmp_path):
     case = make_case(initialize_project(tmp_path))
     client = FakeModelClient(
         tool_response(ToolCall(0, 'bad-read', 'read_file', {'path': 'missing.txt'})),
-        tool_response(ToolCall(0, 'failed', 'finish_task', {'task_kind': 'change', 'status': 'failed',
-            'summary': 'Required source is missing.', 'blocked_reasons': ['missing source']})))
+        failed_response('Required source is missing.'))
+
+    async def inspect_failure(case, prepared, turn, outcome):
+        # Inspect the failed turn after teardown. It has no candidate to grade.
+        assert client.closed and turn.status == 'failed' and not turn.changed_paths
+        assert 'missing.txt' in Path(outcome.journal).read_text(encoding='utf-8')
+
     result = asyncio.run(run_case(case, project_root=tmp_path, output_dir=tmp_path / 'out',
-        client=client, sandbox='full-access'))
-    assert not result.passed and result.task_status == 'failed'
+        client=client, sandbox='full-access', final_grader=inspect_failure))
+    assert not result.passed and result.task_status == 'failed' and result.error is None
+    assert 'Hidden tests were not executed.' in result.reasons
     assert client.closed and result.cleanup['state'] == 'clean'
     assert 'missing.txt' in Path(result.trajectory).read_text(encoding='utf-8')
 

@@ -68,6 +68,12 @@ def focused_groups(root, changes):
     return [group for group in groups if group]
 
 
+_PROVIDER_CHECKS = (
+    _RUNNER + '::test_run_case_passes_with_fake_agent_and_independent_hidden_test',
+    _RUNNER + '::test_provider_configuration_uses_shared_resolver_and_factory',
+    _RUNNER + '::test_case_opt_in_behavior_policy_reaches_real_shared_completion_gate',
+)
+
 # Explicit, conservative routes. Unmapped or shared changes require full regression.
 _ROUTES = {
     'forge/development.py': (_PLUGINS, 'tests/test_plugins.py'),
@@ -76,12 +82,12 @@ _ROUTES = {
                               'tests/runtime/test_turn_contract.py'),
     'forge/tools/search.py': ('tests/tools/test_filesystem_search.py', 'tests/tools/test_search_budget.py',
                               'tests/runtime/test_permission_boundaries.py'),
-    'forge/config.py': (_RUNNER + '::test_provider_configuration_uses_shared_resolver_and_factory', 'tests/test_config.py', 'tests/test_model_selection.py', 'tests/test_cli.py'),
+    'forge/config.py': (*_PROVIDER_CHECKS, 'tests/test_config.py', 'tests/test_model_selection.py', 'tests/test_cli.py'),
     'forge/coding/model_strategy.py': ('tests/test_model_selection.py', 'tests/subagents/test_explore.py',
                                        'tests/test_core_identity.py', 'tests/runtime/test_shared_usage.py'),
     'forge/runtime/model_registry.py': ('tests/test_model_selection.py', 'tests/runtime/test_model_boundary.py',
                                         'tests/runtime/test_native_providers.py', 'tests/runtime/test_transport_retry.py'),
-    'forge/runtime/providers.py': (_RUNNER + '::test_provider_configuration_uses_shared_resolver_and_factory',
+    'forge/runtime/providers.py': (*_PROVIDER_CHECKS,
                                    'tests/runtime/test_transport_retry.py', 'tests/runtime/test_native_providers.py',
                                'tests/runtime/test_model_client.py', 'tests/runtime/test_stream_diagnostics.py'),
     'forge/validation.py': ('tests/test_customization.py', 'tests/test_dual_wheel.py', 'tests/test_core_artifact.py'),
