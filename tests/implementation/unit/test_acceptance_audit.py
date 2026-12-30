@@ -1,19 +1,44 @@
 """Acceptance inventory failures cannot become native pass."""
-import copy
+import json
 from pathlib import Path
 import pytest
-from scripts.acceptance_audit import audit_mapping
+from scripts.acceptance_audit import CASES, PROOFS, audit_mapping, mappings, verify
 ROOT=Path(__file__).resolve().parents[3]
 
 def cases():
-    return [{'id':identity,'implementation_test_refs':['scripts/acceptance_audit.py'],
-        'required_platforms':['windows'],'platform_verification':{}} for identity in
-        ('T-API','T-CLI','T-FILE-POLICY','T-EVAL','T-TRACE')]
+    return mappings()
+
 
 def test_complete_mapping_preserves_missing_native_proof():
-    result=audit_mapping(ROOT,cases())
-    assert len(result)==5
-    assert all(c['platforms']['windows']['status']=='blocked' for c in result)
+    result = audit_mapping(ROOT, cases())
+    assert len(result) == 5
+    assert sum(len(c['platforms']) for c in result) == 6
+    assert all(p['status'] == 'blocked' for c in result for p in c['platforms'].values())
+    policy = next(c for c in result if c['id'] == 'T-FILE-POLICY')
+    assert set(policy['platforms']) == {'windows', 'linux'}
+
+
+@pytest.mark.parametrize('value', [
+    {'T-UNKNOWN': {}}, {'T-API': {'linux': []}}, {'T-API': {'portable': 'pass'}},
+    {'T-API': {'portable': ['same', 'same']}},
+])
+def test_untrusted_proof_index_cannot_redefine_the_catalog(value):
+    with pytest.raises(ValueError):
+        mappings(value)
+
+
+def test_platform_proofs_are_optional_local_references(tmp_path):
+    for refs, _ in CASES.values():
+        for ref in refs:
+            path = tmp_path / ref
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+    assert verify(tmp_path)['blocked_platform_proofs'] == 6
+    path = tmp_path / PROOFS
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({'T-API': {'portable': ['missing']}}))
+    assert verify(tmp_path)['blocked_platform_proofs'] == 6
+
 
 def test_missing_case_or_test_mapping_refuses_acceptance():
     value=cases()

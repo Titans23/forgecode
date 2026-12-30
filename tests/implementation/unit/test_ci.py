@@ -128,8 +128,7 @@ def test_secret_scanner_returns_only_location_without_secret_bytes(tmp_path):
 
 def fresh_records(tmp_path,monkeypatch):
     impl,original,_,_=gate_repo(tmp_path,monkeypatch)
-    subprocess.run(['git','init','-q',str(tmp_path)],check=True)
-    subprocess.run(['git','add','tests/test_example.py'],cwd=tmp_path,check=True)
+    subprocess.run(['git','add','tests/test_api.py'],cwd=tmp_path,check=True)
     subprocess.run(['git','-c','user.name=Gate test','-c','user.email=gate@example.invalid','commit','-qm','fixture'],cwd=tmp_path,check=True)
     head=subprocess.check_output(['git','rev-parse','HEAD'],cwd=tmp_path,text=True).strip()
     fingerprint=source_fingerprint(tmp_path);ids=[]
@@ -160,7 +159,7 @@ def test_ci_requires_fresh_full_suite_ids_not_historical_checkout(tmp_path,monke
 
 def test_ci_rejects_changed_source_and_another_platform(tmp_path,monkeypatch):
     ids=fresh_records(tmp_path,monkeypatch)
-    source=tmp_path/'tests/test_example.py';before=source.read_bytes();source.write_text('def test_changed(): pass\n')
+    source=tmp_path/'tests/test_api.py';before=source.read_bytes();source.write_text('def test_changed(): pass\n')
     assert evaluate_gate(tmp_path,'ci',ids)['status']=='fail'
     source.write_bytes(before)
     path=tmp_path/'.local/implementation/evidence'/(''+ids[0]+'.json')

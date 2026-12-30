@@ -3,7 +3,9 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import subprocess
+import sys
 import pytest
+from scripts.acceptance_audit import CASES, PROOFS
 from tests.implementation.unit.test_impl_audit import load_impl
 
 
@@ -37,7 +39,7 @@ def test_changed_npm_installer_invalidates_source_evidence(tmp_path, relative):
     assert source_fingerprint(tmp_path) != before
 
 
-def gate_repo(tmp_path, monkeypatch, *, xml='<testcase classname="test_example" name="actual"/>', declared='pass', exit_code=0):
+def gate_repo(tmp_path, monkeypatch, *, xml='<testcase classname="tests.test_api" name="test_actual"/>', declared='pass', exit_code=0, with_lock=True):
     impl = load_impl()
     monkeypatch.setattr(impl, 'ROOT', tmp_path)
     monkeypatch.setattr(impl, 'DOCS', tmp_path/'docs/implementation')
@@ -45,23 +47,30 @@ def gate_repo(tmp_path, monkeypatch, *, xml='<testcase classname="test_example" 
     report.parent.mkdir(parents=True)
     report.write_text('<testsuites><testsuite>'+xml+'</testsuite></testsuites>')
     record = {'schema_version':'forge.implementation.evidence.v1','evidence_id':'first','task_id':'F00',
-        'suite':'unit','case_ids':['N23'],'git_commit':'a'*40,'dirty_hash':'b'*64,
-        'platform':'win32','os_build':'Windows-10-10.0.19045-SP0','start':'2026-10-07T00:00:00+00:00',
+        'suite':'unit','case_ids':['T-API'],'git_commit':'a'*40,'dirty_hash':'b'*64,
+        'platform':sys.platform,'os_build':'Windows-10-10.0.19045-SP0','start':'2026-10-07T00:00:00+00:00',
         'end':'2026-10-07T00:01:00+00:00','command':['python','-m','pytest'],'exit_code':exit_code,
         'report_ref':report.relative_to(tmp_path).as_posix(),'report_hash':sha256(report.read_bytes()).hexdigest(),
         'status':declared,'tests':{'collected':1,'skipped':0,'failures':0,'errors':0}}
-    write(impl.ROOT/'.local/implementation/evidence/first.json', record)
-    progress = {'tasks':{'F00':{'implementation_status':'implemented','verification':{'unit':declared},
-        'evidence_ids':['first'],'blocked_reasons':[]}}}
+    progress = {'current_task': 'F00', 'tasks': {'F00': {
+        'title': 'Fixture', 'implementation_status': 'implemented', 'depends_on': [], 'chapters': [0],
+        'verification_suites': ['unit'], 'evidence_ids': ['first'], 'blocked_reasons': []}}}
     write(impl.DOCS/'progress.json', progress)
-    case = {'id':'N23','owner_task':'F00','status':'pass','release_required':True,
-        'implementation_test_refs':['tests/test_example.py'],'required_platforms':['portable'],
-        'platform_verification':{'portable':{'status':'pass','evidence_ids':['first']}}}
-    write(impl.DOCS/'acceptance-registry.json', {'cases':[case]})
-    (tmp_path/'tests').mkdir(); (tmp_path/'tests/test_example.py').write_text('def test_actual(): pass\n')
-    write(tmp_path/'release-lock.json', {'resolution_status':'resolved','security':{'status':'pass'}})
+    (impl.DOCS / 'architecture.md').write_text('## 0. Fixture\n')
+    for refs, _ in CASES.values():
+        for ref in refs:
+            path = tmp_path / ref
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('def test_actual(): pass\n')
+    proofs = {'T-API': {'portable': ['first']}}
+    write(tmp_path / PROOFS, proofs)
+    if with_lock:
+        write(tmp_path/'release-lock.json', {'resolution_status':'resolved','security':{'status':'pass'}})
     write(tmp_path/'release-manifest.json', {'channel':'production','project_license_status':'present','signature':{'status':'verified'}})
-    return impl, record, progress, case
+    subprocess.run(['git', 'init', '--quiet', str(tmp_path)], check=True, capture_output=True)
+    record['source_inventory_hash'] = impl.source_fingerprint(tmp_path)
+    write(impl.ROOT/'.local/implementation/evidence/first.json', record)
+    return impl, record, progress, proofs
 
 
 def test_declared_pass_cannot_hide_zero_actual_tests(tmp_path, monkeypatch):
@@ -76,19 +85,37 @@ def test_declared_pass_cannot_hide_required_skip_or_failure(tmp_path, monkeypatc
 
 
 def test_missing_supported_windows_machine_blocks_release(tmp_path, monkeypatch):
-    impl, record, progress, case = gate_repo(tmp_path, monkeypatch)
-    case.update(required_platforms=['windows'], platform_verification={'windows':{'status':'not_run','evidence_ids':[]}})
-    write(impl.DOCS/'acceptance-registry.json', {'cases':[case]})
-    assert impl.gate('release')['status']!='pass'
+    impl, record, progress, proofs = gate_repo(tmp_path, monkeypatch)
+    blocked = impl.gate('release')['blocked_dependencies']
+    assert any(reason.startswith('T-FILE-POLICY/windows:') for reason in blocked)
+    assert not any(reason.startswith('T-API/portable:') for reason in blocked)
+    proofs['T-FILE-POLICY'] = {'windows': ['first']}
+    record['case_ids'].append('T-FILE-POLICY')
+    write(tmp_path / PROOFS, proofs)
+    write(tmp_path / '.local/implementation/evidence/first.json', record)
+    assert any('Development evidence' in reason for reason in impl.gate('release')['blocked_dependencies'])
 
 
 def test_missing_release_metadata_blocks_without_crashing(tmp_path, monkeypatch):
-    impl, *_ = gate_repo(tmp_path, monkeypatch)
-    (tmp_path / 'release-lock.json').unlink()
+    impl, *_ = gate_repo(tmp_path, monkeypatch, with_lock=False)
     result = impl.gate('release')
     assert result['status'] == 'blocked'
     assert not result['errors']
     assert 'Dependency resolution/security remains blocked' in result['blocked_dependencies']
+
+
+def test_registered_task_evidence_must_cover_its_own_suites(tmp_path, monkeypatch):
+    impl, record, progress, _ = gate_repo(tmp_path, monkeypatch)
+    progress['tasks']['F00']['verification_suites'] = ['unit', 'quality']
+    write(impl.DOCS / 'progress.json', progress)
+    status = impl.gate('implementation')
+    assert status['status'] == 'blocked' and 'F00: missing quality evidence' in status['blocked_dependencies']
+    progress['tasks']['F00']['verification_suites'] = ['unit']
+    write(impl.DOCS / 'progress.json', progress)
+    assert impl.gate('implementation')['status'] == 'pass'
+    (tmp_path / 'tests/test_api.py').write_text('def test_different(): pass\n')
+    assert impl.gate('implementation')['status'] == 'fail'
+    assert 'T-API/portable: Evidence belongs to another source' in impl.gate('release')['blocked_dependencies']
 
 
 def test_changed_report_cannot_attest_to_pass(tmp_path, monkeypatch):

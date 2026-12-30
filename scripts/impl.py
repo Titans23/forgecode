@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts.evidence_gate import source_fingerprint, evaluate_gate
 from scripts.feedback import read_progress
+from scripts.acceptance_audit import covered_cases
 DOCS = ROOT / 'docs' / 'implementation'
 SYMBOLS = {
     'cli': ('forge/cli.py', ['main', 'create_session_runtime', 'render_streamed_turn']),
@@ -60,12 +61,7 @@ SUITES = {
     'regression': ['tests'],
     'contracts': [], 'quality': [], 'security': [],
 }
-CASE_TESTS = {
-    'T-API': ['tests/test_api.py'], 'T-CLI': ['tests/test_cli.py'],
-    'T-FILE-POLICY': ['tests/sessions/test_sandbox_modes.py', 'tests/runtime/test_dsh_access.py'],
-    'T-EVAL': ['tests/evals/test_runner.py', 'tests/benchmark/test_catalog.py'],
-    'T-TRACE': ['tests/sessions/test_exports.py'],
-}
+
 
 class Parser(argparse.ArgumentParser):
     def error(self, message):
@@ -392,8 +388,7 @@ def verify(suite: str, task_id: str | None = None, *, prepared_source_hash: str 
                                         inventory_path=output / 'inventory.json' if inventory else None)
     from scripts.evidence_gate import dependency_hashes
     lock_hashes = dependency_hashes(ROOT)
-    case_ids = [] if grouped or shard else [case for case, refs in CASE_TESTS.items()
-        if any(any(ref.startswith(path) for path in SUITES[suite]) for ref in refs)]
+    case_ids = [] if grouped or shard else covered_cases(SUITES[suite])
     if source_fingerprint(ROOT)!=source_inventory_hash:
         status='fail'
         counts['reason']='Repository source changed during verification; rerun the suite'

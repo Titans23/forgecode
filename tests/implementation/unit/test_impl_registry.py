@@ -7,10 +7,17 @@ from test_impl_audit import load_impl
 
 
 def test_case_registry_references_real_tests():
+    from scripts.acceptance_audit import CASES, covered_cases
     impl = load_impl()
-    for references in impl.CASE_TESTS.values():
-        assert references
+    for references, platforms in CASES.values():
+        assert references and platforms
         assert all((impl.ROOT / ref).is_file() for ref in references)
+    assert set(covered_cases(impl.SUITES['unit'])) == set(CASES)
+    assert set(covered_cases(impl.SUITES['regression'])) == set(CASES)
+    assert not covered_cases(impl.SUITES['audit'])
+    assert not covered_cases(['tests/runtime/test_dsh_access.py'])
+    assert not covered_cases(['tests/test_api'])
+    assert covered_cases(['tests/runtime', 'tests/sessions/test_sandbox_modes.py']) == ['T-FILE-POLICY']
 
 
 def test_unknown_and_unimplemented_task_commands_cannot_pass(monkeypatch, capsys):
@@ -47,8 +54,11 @@ def test_implementation_gate_requires_all_tasks_and_untampered_evidence(tmp_path
     docs = tmp_path / 'docs' / 'implementation'
     docs.mkdir(parents=True)
     (tmp_path / '.local/implementation/evidence').mkdir(parents=True)
-    state = {'tasks': {'F00': {'implementation_status': 'implemented', 'evidence_ids': ['test'], 'blocked_reasons': []},
-                       'F01': {'implementation_status': 'todo', 'evidence_ids': [], 'blocked_reasons': []}}}
+    task = {'title': 'Fixture', 'depends_on': [], 'chapters': [0], 'verification_suites': ['unit']}
+    state = {'current_task': 'F00', 'tasks': {
+        'F00': {**task, 'implementation_status': 'implemented', 'evidence_ids': ['test']},
+        'F01': {**task, 'implementation_status': 'todo', 'evidence_ids': []}}}
+    (docs / 'architecture.md').write_text('## 0. Fixture\n')
     (docs / 'progress.json').write_text(json.dumps(state))
     (tmp_path / '.local/implementation/evidence/test.json').write_text(json.dumps({'report_ref': 'missing.xml', 'report_hash': 'a' * 64}))
     monkeypatch.setattr(impl, 'DOCS', docs)

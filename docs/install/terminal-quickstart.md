@@ -257,6 +257,14 @@ uv run --no-sync python scripts/check_core_release.py --manifest /path/to/manife
 
 `related` 对未知路径、共享执行内核以及权限、持久化等跨模块变更扩大到完整 Python 回归。可先用 `--plan` 预览范围。两种本地入口都保留测试 ID 清单和 JUnit，不签发 CI 凭证。本地清单记录实际收集的测试。安装交付和真实外部评测仍单独验收。
 
+### 验收证据
+
+[验收映射](../../scripts/acceptance_audit.py)维护五组测试和所需平台。运行 `uv run --no-sync python scripts/acceptance_audit.py --output .local/implementation/acceptance.json` 可核对已登记的证明。目录须已存在。缺少证明时返回 `blocked`，不会启动真实平台检查。
+
+平台证据按需在本地的 `.local/implementation/platform-proofs.json` 中登记，结构为验收项 ID → 平台名 → 证据 ID 列表。只引用实际产生的 `.local/implementation/evidence/<ID>.json`。不填写通过状态。普通开发报告不具有原生平台验收资格。任务记录中的 `evidence_ids` 仅用于显式任务检查，未登记时不宣称任务已验收。
+
+`gate --name implementation` 核对任务实现与证据。`gate --name release` 还要求平台证明、依赖安全和签名。`gate --name ci` 与分片汇总核验当前运行的报告，禁止用本地任务状态或历史结果替代。
+
 ### GitHub Actions 检查范围
 
 打开 `Portable contracts and integration` 的 `plan` 查看变更路径和选用理由，用 `result` 确认本次验证范围。

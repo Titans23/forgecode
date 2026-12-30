@@ -14,6 +14,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts.feedback import read_progress
 from scripts.impl import SUITES
+from scripts.acceptance_audit import OWNER_TASK, check_mapping, mappings
 
 
 def check_workflow(path):
@@ -52,22 +53,14 @@ def scan_secrets(path):
 
 
 def check_project(root):
-    docs=root/'docs/implementation'
     progress = read_progress(root)['tasks']
     for key, state in progress.items():
         unknown = set(state['verification_suites']) - SUITES.keys()
         if unknown:
             raise ValueError(f'Unknown verification suite for {key}: {sorted(unknown)}')
-    for case in json.loads((docs/'acceptance-registry.json').read_bytes())['cases']:
-        if case['owner_task'] not in progress:raise ValueError('Unknown acceptance owner')
-        if progress[case['owner_task']]['implementation_status']=='implemented' and not case['implementation_test_refs']:raise ValueError('Implemented case lacks real test refs: '+case['id'])
-        for ref in case['implementation_test_refs']:
-            parts=ref.split('::')
-            p=(root/parts[0]).resolve()
-            if not p.is_relative_to(root.resolve()) or not p.exists():raise ValueError('Acceptance test ref missing/outside repository: '+case['id'])
-            if len(parts)>1 and p.suffix=='.py':
-                symbols={n.name for n in ast.walk(ast.parse(p.read_text(encoding='utf-8-sig'))) if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef,ast.ClassDef))}
-                if any(name.split('[')[0] not in symbols for name in parts[1:]):raise ValueError('Acceptance test symbol missing: '+case['id'])
+    if OWNER_TASK not in progress:
+        raise ValueError('Unknown acceptance owner: ' + OWNER_TASK)
+    check_mapping(root, mappings())
     package=json.loads((root/'package.json').read_bytes());lock=json.loads((root/'package-lock.json').read_bytes())
     if any(path.endswith(('/node-forge','/@anthropic-ai/sandbox-runtime')) for path in lock['packages']):
         raise ValueError('SRT/node-forge are excluded from ForgeCode delivery dependencies')

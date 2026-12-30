@@ -175,7 +175,7 @@ def latest_evidence(records):
 
 
 def evaluate_gate(root, name, evidence_ids=None):
-    root=Path(root);docs=root/'docs/implementation'
+    root = Path(root)
     errors=[];blocked=[];records=[];incomplete=[];invalid_evidence=[];implementation_gaps={}
     if name=='ci':
         if not evidence_ids:return {'status':'fail','gate':name,'errors':['Fresh CI evidence IDs are required']}
@@ -183,7 +183,9 @@ def evaluate_gate(root, name, evidence_ids=None):
         if len(ids) != len(set(ids)):
             errors.append('Duplicate CI evidence ID')
     else:
-        progress=json.loads((docs/'progress.json').read_bytes())
+        from scripts.feedback import read_progress
+
+        progress = read_progress(root)
         incomplete=[t for t,s in progress['tasks'].items() if s['implementation_status']!='implemented']
         ids=[]
         for task,state in progress['tasks'].items():
@@ -194,7 +196,7 @@ def evaluate_gate(root, name, evidence_ids=None):
                 implementation_gaps[task]=gaps
                 blocked.extend(task+': mandatory implementation gap: '+gap for gap in gaps)
             if state['implementation_status']!='implemented':continue
-            if not state['evidence_ids']:errors.append(task+': no evidence')
+            if not state['evidence_ids']:blocked.append(task+': no evidence')
             ids.extend(state['evidence_ids'])
             if name=='release':blocked.extend(task+': '+r for r in state.get('blocked_reasons',[]))
     for identity in dict.fromkeys(ids):
@@ -207,7 +209,7 @@ def evaluate_gate(root, name, evidence_ids=None):
         try:
             reports[record['evidence_id']]=check_evidence(root,record)
             if record['status']=='fail':errors.append(record['evidence_id']+': actual verification failed')
-            elif record['status']=='blocked' and name in ('release','ci'):blocked.append(record['evidence_id']+': required verification blocked')
+            elif record['status']=='blocked':blocked.append(record['evidence_id']+': required verification blocked')
         except (OSError,ValueError,KeyError,TypeError,ET.ParseError) as error:
             errors.append(record['evidence_id']+': '+str(error));invalid_evidence.append(record['evidence_id'])
     if name=='ci':
@@ -220,32 +222,25 @@ def evaluate_gate(root, name, evidence_ids=None):
         head=subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip()
         for r in selected:
             if r.get('source_inventory_hash')!=fingerprint or r['git_commit']!=head or r['platform']!=sys.platform:errors.append(r['evidence_id']+': evidence belongs to another source/platform')
-    elif progress['tasks'].get('F29',{}).get('implementation_status')=='implemented':
-        fingerprint=source_fingerprint(root)
-        for suite in ('contracts','quality','unit','portable','regression'):
-            current=[r for r in selected if r['suite']==suite and r['platform']==sys.platform]
-            latest=max(current,key=lambda r:datetime.fromisoformat(r['start'])) if current else None
-            if latest is None or latest.get('source_inventory_hash')!=fingerprint or latest['status']!='pass':
-                errors.append('Current source lacks passing '+suite+' evidence')
-    if name=='release':
-        registry=json.loads((docs/'acceptance-registry.json').read_bytes())
-        if not registry['cases']:errors.append('Acceptance registry is empty')
-        for case in registry['cases']:
-            if not case.get('release_required'):continue
-            if not case.get('implementation_test_refs'):blocked.append(case['id']+': no implementation test mapping')
-            for platform in case['required_platforms']:
-                proof=case['platform_verification'].get(platform,{})
-                if proof.get('status')!='pass' or not proof.get('evidence_ids'):
-                    blocked.append(case['id']+'/'+platform+': required platform evidence unavailable');continue
-                for identity in proof['evidence_ids']:
-                    try:
-                        r=load_evidence(root,identity);report=check_evidence(root,r)
-                        if r['status']!='pass' or case['id'] not in r['case_ids']:raise ValueError('Case is not established by cited passing evidence')
-                        if platform!='portable':
-                            if report.get('eligible_for_native_pass') is not True:raise ValueError('Development evidence cannot establish native platform acceptance')
-                            if platform=='windows' and not windows_acceptance_evidence(r):raise ValueError('Windows 10 x64 build 19045 or later workstation evidence is missing')
-                            if platform=='linux' and r['platform']!='linux':raise ValueError('Native Linux evidence is missing')
-                    except (OSError,ValueError,KeyError,TypeError,ET.ParseError) as error:blocked.append(case['id']+'/'+platform+': '+str(error))
+    elif selected:
+        fingerprint = source_fingerprint(root)
+        latest = {(r.get('task_id'), r['suite']): r for r in selected if r['platform'] == sys.platform}
+        for task, state in progress['tasks'].items():
+            if not state['evidence_ids']:
+                continue
+            for suite in state['verification_suites']:
+                record = latest.get((task, suite))
+                if not record or record['evidence_id'] not in state['evidence_ids']:
+                    blocked.append(f'{task}: missing {suite} evidence')
+                elif record.get('source_inventory_hash') != fingerprint:
+                    errors.append(f'{task}: {suite} evidence belongs to another source')
+    if name == 'release':
+        from scripts.acceptance_audit import verify as verify_acceptance
+
+        for case in verify_acceptance(root)['cases']:
+            for platform, proof in case['platforms'].items():
+                if proof['status'] != 'pass':
+                    blocked.append(f"{case['id']}/{platform}: {proof['reason']}")
         lock_path=root/'release-lock.json'
         lock=json.loads(lock_path.read_bytes()) if lock_path.is_file() else {}
         manifest=json.loads((root/'release-manifest.json').read_bytes()) if (root/'release-manifest.json').is_file() else {}
