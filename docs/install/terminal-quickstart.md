@@ -17,17 +17,19 @@
 
 ### 准备 ForgeCore
 
-以下命令在 ForgeCode 仓库根目录执行。当前开发版锁定本地候选 `0.1.3`。以当前提交的 [core-artifact.lock](../../core-artifact.lock) 为准，同时核对来源提交、版本、文件名和 SHA-256。
+以下命令在 ForgeCode 仓库根目录执行。当前开发版锁定 [ForgeCore v0.1.4 预发布](https://github.com/Titans23/forgecore/releases/tag/v0.1.4)。以当前提交的 [core-artifact.lock](../../core-artifact.lock) 为准，同时核对来源提交、版本、文件名和 SHA-256。
 
 - 已有匹配的 `.core-dist/` 缓存时直接执行下方的 `--verify`。
-- 首次使用本地组合时，运行 `python -I -B -S scripts/materialize_core.py --wheel /path/to/forge_core-0.1.3-py3-none-any.whl`。仅使用可信构建提供的原始 wheel。
-- 锁定制品已发布时，运行 `python -I -B -S scripts/materialize_core.py --ensure`。下载需要同一 Release 的清单和 wheel。已有文件校验失败时先核对来源，不用待验证文件反向生成锁。
+- 离线安装时，运行 `python -I -B -S scripts/materialize_core.py --wheel /path/to/forge_core-0.1.4-py3-none-any.whl`。仅使用可信构建提供的原始 wheel。
+- 首次联网安装时，运行 `python -I -B -S scripts/materialize_core.py --ensure`。下载需要同一 Release 的清单和 wheel。已有文件校验失败时先核对来源，不用待验证文件反向生成锁。
 
 ```sh
 python -I -B -S scripts/materialize_core.py --verify
 uv sync --locked --no-dev --extra terminal
 uv run --no-sync forge --version
 ```
+
+`forge config setup` 可选择 Anthropic、OpenAI Responses、OpenAI Chat、DeepSeek 或 Gemini。端点中不能包含用户名、密码、查询串或片段。旧地址如带 `?key=…`，请改用提供方支持的独立 API key 字段，确认网关地址后再连接。
 
 下文用 `forge` 代表已安装的终端。使用仓库虚拟环境时，仓库内加 `uv run --no-sync` 前缀，其他项目目录用 `uv run --project /path/to/forgecode --no-sync forge`。只安装基础 SDK 时去掉 `--extra terminal`，跳过终端命令。
 
@@ -44,7 +46,7 @@ uv run --no-sync forge --version
 
 每次同步列出需要保留的全部选项。例如宿主编程 SDK 可使用 `uv sync --locked --no-dev --extra coding --extra openai`。基础 SDK 无需 Node、YAML、CLI 或模型 SDK。
 
-要从 wheel 安装独立的宿主 CLI，先运行 `uv build --wheel`，再执行 `uv tool install --with .core-dist/forge_core-0.1.3-py3-none-any.whl 'dist/forge_code-1.0.0-py3-none-any.whl[terminal]'`。维护者生成 npm 包和核对制品的方法见[开发与验证](#开发与验证)。
+要从 wheel 安装独立的宿主 CLI，先运行 `uv build --wheel`，再执行 `uv tool install --with .core-dist/forge_core-0.1.4-py3-none-any.whl 'dist/forge_code-1.0.0-py3-none-any.whl[terminal]'`。维护者生成 npm 包和核对制品的方法见[开发与验证](#开发与验证)。
 
 ## 回退安装组合
 

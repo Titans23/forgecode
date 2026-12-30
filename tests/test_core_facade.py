@@ -314,3 +314,28 @@ def test_failed_host_configuration_releases_already_open_backend(tmp_path, monke
         asyncio.run(HarnessSession.open(opts, model_client_factory=lambda *_: pytest.fail("created")))
     assert closed == [True]
     assert error.value.cleanup_report["state"] == "clean"
+
+
+@pytest.mark.parametrize("coding", [False, True], ids=["neutral", "coding"])
+def test_resume_queue_before_first_turn(tmp_path, coding):
+    root = tmp_path / "project"
+    root.mkdir()
+    opts = settings(tmp_path, root=root) if coding else settings(tmp_path, agent=AgentDefinition.core("orders"))
+
+    def start(**kw):
+        return HarnessSession.open(opts, model_client_factory=lambda *a, **k: Offline(), **kw)
+
+    async def run():
+        async with await start(defer_new_session=True) as fresh:
+            sid = fresh.session_id
+            queued = fresh.queue_input("check order", follow_up=True)
+        async with await start(continue_session=True) as resumed:
+            assert resumed.session_id == sid
+            assert [x["id"] for x in resumed.pending_inputs] == [queued]
+            assert (await resumed.run_next()).text == "ok"
+        async with await start(resume_identifier=sid) as reopened:
+            assert not reopened.pending_inputs
+            with pytest.raises(ValueError, match="No queued input"):
+                await reopened.run_next()
+
+    asyncio.run(run())

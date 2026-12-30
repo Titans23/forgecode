@@ -13,7 +13,7 @@ ForgeCode 是用 Python 构建和运行 Agent 的工具。它提供编程助手�
 
 本页适用于分离 ForgeCore 后的开发版。当前应用版本号为 `1.0.0`，历史标签 `v1.0.0` 使用较早的安装方式。请按源码提交和[制品锁](core-artifact.lock)选择配套版本。
 
-在含有匹配 Core wheel 的仓库根目录中使用 Python 3.12+ 和 uv。首次安装先按[使用指南](docs/install/terminal-quickstart.md#准备-forgecore)准备制品。实际终端不需要 Docker 或 Node.js。
+在仓库根目录中使用 Python 3.12+ 和 uv。首次安装运行 `python -I -B scripts/materialize_core.py --ensure`，从 [ForgeCore v0.1.4 预发布](https://github.com/Titans23/forgecore/releases/tag/v0.1.4) 下载并校验配套 wheel 和清单。[使用指南](docs/install/terminal-quickstart.md#准备-forgecore)也提供离线安装说明。实际终端不需要 Docker 或 Node.js。
 
 ```sh
 python -I -B -S scripts/materialize_core.py --verify
