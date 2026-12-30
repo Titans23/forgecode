@@ -155,6 +155,8 @@ Journal 是完整私有事实源；ATIF v1.7 和 OpenAI messages JSONL 是离线
 
 ## 确定性 pi 对照
 
+该实验的依赖锁和 [Pi MIT 许可](comparison/LICENSE.pi)保存在 `benchmark/comparison/`。普通安装与常规 CI 不安装该 SDK。在 GitHub Actions 中手动运行 [Pi comparison](../.github/workflows/pi-comparison.yml)，或在已准备好 ForgeCode 开发环境的仓库根目录运行下列命令。手动工作流需要锁定的 ForgeCore 制品已经发布。
+
 ```sh
 cd benchmark/comparison
 npm ci --ignore-scripts

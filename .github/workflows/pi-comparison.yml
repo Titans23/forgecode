@@ -1,0 +1,43 @@
+name: Pi comparison
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.21.0'
+          cache: npm
+          cache-dependency-path: benchmark/comparison/package-lock.json
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+        with:
+          version: '0.12.5'
+          python-version: '3.12.13'
+      - name: Verify the pinned ForgeCore release before dependency resolution
+        run: uv run --no-project --python 3.12.13 python -I -B -S scripts/materialize_core.py --from-release
+      - run: uv run --no-project --python 3.12.13 python -I -B -S scripts/materialize_core.py --verify
+      - run: uv lock --check
+      - run: uv sync --locked --no-dev --extra cli --extra validation
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: benchmark/comparison
+      - run: uv run --no-sync python -m benchmark.comparison.workflow --output .local/ci/pi-comparison
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pi-comparison-${{ matrix.os }}
+          include-hidden-files: true
+          retention-days: 14
+          path: .local/ci/pi-comparison/comparison.json
+          if-no-files-found: error

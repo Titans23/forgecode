@@ -70,8 +70,7 @@ def check_archive(archive, wheel_name):
         expected = {assets + wheel_name, assets + lock['filename']}
         required = expected | {'package/lib/runtime.mjs', 'package/lib/tools.json','package/bin/forge.mjs', 'package/lib/install.mjs', 'package/assets/runtime.json',
                     'package/assets/constraints.txt', 'package/assets/' + wheel_name,
-                    'package/LICENSE', 'package/THIRD_PARTY_NOTICES.md',
-                    'package/licenses/pi.txt', 'package/licenses/deepseek-harness.txt'}
+                    'package/LICENSE', 'package/THIRD_PARTY_NOTICES.md'}
         if (len(names) != len(set(names)) or any(not entry.isfile() for entry in package_archive)
                 or {name for name in names if name.endswith('.whl')} != expected
                 or set(names) - required - {'package/README.md', 'package/package.json'}
@@ -80,6 +79,9 @@ def check_archive(archive, wheel_name):
         def read(name):
             return package_archive.extractfile(name).read()
 
+        for name in ('LICENSE', 'THIRD_PARTY_NOTICES.md'):
+            if read('package/' + name) != (ROOT / name).read_bytes():
+                raise ValueError(f'npm license mismatch: {name}')
         manifest = json.loads(read(assets + 'runtime.json'))
         sdk, core = read(assets + wheel_name), read(assets + lock['filename'])
         constraints = read(assets + 'constraints.txt')
@@ -132,7 +134,6 @@ def build(output):
         shutil.copytree(ROOT / 'packaging/npm', package)
         for name in ('LICENSE', 'THIRD_PARTY_NOTICES.md'):
             shutil.copyfile(ROOT / name, package / name)
-        shutil.copytree(ROOT / 'licenses', package / 'licenses')
         metadata = json.loads((package / 'package.json').read_text(encoding='utf-8'))
         if metadata['version'] != version:
             raise ValueError('npm and Python package versions differ.')

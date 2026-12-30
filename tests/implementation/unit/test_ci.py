@@ -88,7 +88,10 @@ def test_repository_workflows_have_no_pr_secret_paths():
                 options=step['with'];patterns=options['path'].splitlines()
                 assert options['include-hidden-files']=='true'
                 assert all(pattern.startswith('.local/') for pattern in patterns)
-                assert any(fnmatch('.local/implementation/evidence/run.json',pattern) for pattern in patterns)
+                if path.name == 'pi-comparison.yml':
+                    assert patterns == ['.local/ci/pi-comparison/comparison.json']
+                else:
+                    assert any(fnmatch('.local/implementation/evidence/run.json',pattern) for pattern in patterns)
                 if options['name'].startswith(('portable-', 'native-')):
                     assert any(fnmatch('.local/implementation/run/junit.xml',pattern) for pattern in patterns)
 
@@ -232,3 +235,21 @@ def test_shard_cannot_substitute_for_a_complete_local_suite(tmp_path, monkeypatc
     path = tmp_path / '.local/implementation/evidence/fresh-unit.json'
     write(path, {**json.loads(path.read_bytes()), 'shard': [1, 3]})
     assert evaluate_gate(tmp_path, 'ci', ids)['status'] == 'fail'
+
+
+def test_pi_comparison_is_manual_and_sdk_checks_remain_in_portable():
+    workflows = ROOT / '.github/workflows'
+    portable = yaml.load((workflows / 'portable.yml').read_text(), Loader=yaml.BaseLoader)
+    sdk = portable['jobs']['sdk-and-customization']
+    assert 'check_sdk_install.py' in json.dumps(sdk)
+    assert 'benchmark/comparison' not in json.dumps(portable)
+    assert 'benchmark.comparison.workflow' not in json.dumps(portable)
+    comparison = yaml.load((workflows / 'pi-comparison.yml').read_text(), Loader=yaml.BaseLoader)
+    assert set(comparison['on']) == {'workflow_dispatch'}
+    steps = comparison['jobs']['compare']['steps']
+    assert any(step.get('working-directory') == 'benchmark/comparison'
+               and 'npm ci --ignore-scripts' in step.get('run', '') for step in steps)
+    assert any('benchmark.comparison.workflow' in step.get('run', '') for step in steps)
+    assert any(step.get('uses', '').startswith('actions/upload-artifact@') for step in steps)
+    notice = (ROOT / 'benchmark/comparison/LICENSE.pi').read_text(encoding='utf-8')
+    assert 'Copyright (c) 2025 Mario Zechner' in notice and 'Permission is hereby granted' in notice

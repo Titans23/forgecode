@@ -20,7 +20,7 @@ forge config setup
 
 升级到其他标签时执行 `git fetch --tags`、`git checkout <版本标签>`、`npm run setup`。开发者使用 `main`，准备命令见 [使用指南](docs/install/terminal-quickstart.md#开发与验证)。
 
-开发版 SDK 使用 Python 3.12+ 和 uv。先按当前提交的 [Core 锁](core-artifact.lock) 准备制品。本地联调用尚未发布的 ForgeCore 0.1.2，首次执行 `python -I -B -S scripts/materialize_core.py --wheel <可信本地wheel路径>`。锁定版本已发布时可改用 `--ensure`。以下命令只安装基础 SDK。
+开发版 SDK 使用 Python 3.12+ 和 uv。先按当前提交的 [Core 锁](core-artifact.lock) 准备制品。本地联调用尚未发布的 ForgeCore 0.1.3，首次执行 `python -I -B -S scripts/materialize_core.py --wheel <可信本地wheel路径>`。锁定版本已发布时可改用 `--ensure`。以下命令只安装基础 SDK。
 
 ```sh
 python -I -B -S scripts/materialize_core.py --verify
@@ -110,4 +110,4 @@ Journal 是默认执行事实源，记录实际模型请求、思考、工具结
 
 开发时可用 `uv run --no-sync python scripts/impl.py quick` 快检。提交后，CI 按改动范围检查文档、运行定向测试或执行完整回归。阶段验收要求同一提交的完整回归通过。详见[开发与验证](docs/install/terminal-quickstart.md#开发与验证)。真实模型实验单独授权。
 
-ForgeCode 自有代码采用 [MIT](LICENSE)；[第三方声明](THIRD_PARTY_NOTICES.md)保留 deepseek-harness、pi、依赖和基准的原有权利。
+ForgeCode 自有代码采用 [MIT](LICENSE)。随包分发的许可和来源见[第三方声明](THIRD_PARTY_NOTICES.md)。

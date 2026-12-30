@@ -19,7 +19,7 @@ from scripts.materialize_core import materialize
 
 def build_source(destination, lock):
     """Export only build inputs. Never copy credential files, local state or cached wheels."""
-    paths = ['forge', 'evals', 'benchmark', 'licenses', 'packaging/npm', 'packages/contracts',
+    paths = ['forge', 'evals', 'benchmark', 'packaging/npm', 'packages/contracts',
              'LICENSE', 'THIRD_PARTY_NOTICES.md', 'README.md', 'MANIFEST.in', 'setup.py',
              'core-artifact.lock', 'uv.lock', 'pyproject.toml', '.python-version', 'package.json',
              'package-lock.json', 'scripts/check_architecture.py',

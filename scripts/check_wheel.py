@@ -47,6 +47,12 @@ def check_base(archive):
            for name in names):
         raise ValueError('Python wheel contains native or Node assets')
     check_control_plane(archive, names)
+    root = Path(__file__).resolve().parents[1]
+    for filename in ('LICENSE', 'THIRD_PARTY_NOTICES.md'):
+        matches = [n for n in names if n.endswith('.dist-info/licenses/' + filename)]
+        if len(matches) != 1 or archive.read(matches[0]).replace(b'\r\n', b'\n') != (
+                root / filename).read_bytes().replace(b'\r\n', b'\n'):
+            raise ValueError(f'Application wheel license mismatch: {filename}')
 
 
 def check(path):

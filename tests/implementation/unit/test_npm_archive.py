@@ -56,14 +56,22 @@ def archive(tmp_path, additional=(), *, change=None):
     sdk = io.BytesIO()
     with zipfile.ZipFile(sdk, 'w', compression=zipfile.ZIP_DEFLATED) as wheel:
         add_control_files(wheel)
+        for name in ('LICENSE', 'THIRD_PARTY_NOTICES.md'):
+            content = (ROOT / name).read_bytes()
+            if change == 'wheel-notice' and name == 'THIRD_PARTY_NOTICES.md':
+                content = b'incomplete'
+            wheel.writestr('forge_code-1.0.0.dist-info/licenses/' + name, content)
         wheel.writestr('forge_code-1.0.0.data/data/share/forge-code/core-artifact.lock', pin)
         wheel.writestr('forge_code-1.0.0.dist-info/METADATA',
                        'Name: forge-code\nVersion: 1.0.0\nRequires-Dist: forge-core==' + lock['version'] + '\n')
     assets = 'package/assets/'
     core = assets + lock['filename']
     files = dict.fromkeys(['package/bin/forge.mjs', 'package/lib/install.mjs', 'package/lib/runtime.mjs',
-                           'package/LICENSE', 'package/THIRD_PARTY_NOTICES.md', 'package/licenses/pi.txt',
-                           'package/licenses/deepseek-harness.txt', *additional], b'fixture')
+                           *additional], b'fixture')
+    for name in ('LICENSE', 'THIRD_PARTY_NOTICES.md'):
+        files['package/' + name] = (ROOT / name).read_bytes()
+    if change == 'npm-notice':
+        files['package/THIRD_PARTY_NOTICES.md'] = b'incomplete'
     files[core] = (ROOT / '.core-dist' / lock['filename']).read_bytes()
     files[assets + APP] = sdk.getvalue()
     files['package/lib/tools.json'] = b'{}'
@@ -103,9 +111,15 @@ def test_private_files_refuse_distribution(tmp_path, name):
         check_archive(archive(tmp_path, [name]), APP)
 
 
+@pytest.mark.parametrize('change', ['wheel-notice', 'npm-notice'])
+def test_third_party_notices_are_checked_inside_and_outside_the_wheel(tmp_path, change):
+    with pytest.raises(ValueError, match='license mismatch'):
+        check_archive(archive(tmp_path, change=change), APP)
+
+
 def test_runtime_payload_is_required(tmp_path):
     output = archive(tmp_path)
-    assert check_archive(output, APP) == 12
+    assert check_archive(output, APP) == 10
     with pytest.raises(ValueError, match='incomplete'):
         check_archive(output, 'missing.whl')
 

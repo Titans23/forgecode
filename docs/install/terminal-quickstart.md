@@ -23,7 +23,7 @@ npm install -g ./titans23-forgecode-1.0.0.tgz
 
 以上安装包对应源码标签。开发版 `main` 的 npm 完整安装仍使用 `npm run setup`。Python SDK 和宿主终端无需 Node。先在仓库目录按当前提交的 [Core 锁](../../core-artifact.lock) 准备制品，已有匹配文件时直接核验。
 
-- 本地未发布组合使用 `python -I -B -S scripts/materialize_core.py --wheel /path/to/forge_core-0.1.2-py3-none-any.whl`。只接受来自可信构建且与锁匹配的文件。
+- 本地未发布组合使用 `python -I -B -S scripts/materialize_core.py --wheel /path/to/forge_core-0.1.3-py3-none-any.whl`。只接受来自可信构建且与锁匹配的文件。
 - 已发布组合使用 `python -I -B -S scripts/materialize_core.py --ensure` 下载并校验。遇到不匹配时先核对源码提交和原始制品，不从候选文件重写锁。
 
 ```sh
@@ -32,7 +32,7 @@ uv sync --locked --no-dev --extra terminal
 uv run --no-sync forge --version
 ```
 
-仅安装基础 SDK 时去掉 `--extra terminal`。要从 wheel 安装独立的宿主 CLI，可运行 `uv build --wheel`，再执行 `uv tool install --with .core-dist/forge_core-0.1.2-py3-none-any.whl 'dist/forge_code-1.0.0-py3-none-any.whl[terminal]'`。基础 wheel 不含 Node 资源。
+仅安装基础 SDK 时去掉 `--extra terminal`。要从 wheel 安装独立的宿主 CLI，可运行 `uv build --wheel`，再执行 `uv tool install --with .core-dist/forge_core-0.1.3-py3-none-any.whl 'dist/forge_code-1.0.0-py3-none-any.whl[terminal]'`。基础 wheel 不含 Node 资源。
 
 宿主执行和普通文件工具由 Python 提供。安装包包含 ForgeCode 和固定版本的 ForgeCore。旧版平台专用执行组件与独立诊断命令已移除，无法通过安装旧组件恢复受限命令。
 
