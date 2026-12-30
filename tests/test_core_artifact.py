@@ -15,6 +15,8 @@ from forge.validation import bindings, receipt_status, validate_acceptance
 
 
 ROOT = Path(__file__).resolve().parents[1]
+LAYOUT = {'layout_version': '1', 'events_version': '1',
+          'layout_sha256': '899e60e4fae95e60ca9cf6a990bd8c5f13d7f214fbd24ed881a5a0f9b543b9ab'}
 
 
 def test_change_to_core_alone_expires_receipt(tmp_path, monkeypatch):
@@ -173,7 +175,7 @@ def test_release_path_is_derived_from_reviewed_lock_and_bad_response_is_atomic(l
     def download(url, *, timeout):
         calls.append((url, timeout))
         if url.endswith('manifest.json'):
-            return BytesIO(json.dumps({'name': 'forge-core', **lock}).encode())
+            return BytesIO(json.dumps({'name': 'forge-core', **lock, **LAYOUT}).encode())
         return BytesIO(data if len(calls) == 2 else b'wrong')
 
     monkeypatch.setattr(materialize_core, 'urlopen', download)
@@ -229,7 +231,7 @@ def test_source_setup_only_downloads_missing_core(locked, monkeypatch):
     def download(url, *, timeout):
         downloads.append(url)
         if url.endswith('/manifest.json'):
-            return BytesIO(json.dumps({'name': 'forge-core', **lock}).encode())
+            return BytesIO(json.dumps({'name': 'forge-core', **lock, **LAYOUT}).encode())
         return BytesIO(wheel.read_bytes())
 
     monkeypatch.setattr(materialize_core, 'urlopen', download)
@@ -243,3 +245,27 @@ def test_source_setup_only_downloads_missing_core(locked, monkeypatch):
     assert exc.value.code != 0
     assert installed.read_bytes() == b'changed'
     assert len(downloads) == 2
+
+
+@pytest.mark.parametrize('field', ['layout_version', 'events_version', 'layout_sha256'])
+def test_reviewed_package_layout_cannot_be_downgraded(locked, field):
+    from forge.core_artifact import verify_manifest
+    lock, _, _ = locked
+    manifest = {'name': 'forge-core', **lock, **LAYOUT}
+    verify_manifest(json.dumps(manifest), lock)
+    for invalid in ('2', '0' * 64, None):
+        with pytest.raises(ValueError, match='layout'):
+            verify_manifest(json.dumps({**manifest, field: invalid}), lock)
+
+
+def test_record_binds_each_member_even_with_recomputed_wheel_hash(locked):
+    from forge.core_artifact import validate_bytes
+    lock, wheel, _ = locked
+    stream = BytesIO()
+    with ZipFile(wheel) as source, ZipFile(stream, 'w') as output:
+        for member in source.namelist():
+            data = source.read(member)
+            output.writestr(member, data + b'\n' if member == 'forge_core/api.py' else data)
+    data = stream.getvalue()
+    with pytest.raises(ValueError, match='RECORD'):
+        validate_bytes(data, {**lock, 'sha256': sha256(data).hexdigest()})

@@ -4,7 +4,7 @@ import json
 from forge_core.observability.usage import (
     SAFE_INTEGER as SAFE_INTEGER,
     RATE as RATE,
-    _count as _count,
+    validate_count as validate_count,
     usage_dict as usage_dict,
     normalize_usage as normalize_usage,
     token_usage as token_usage,
@@ -12,6 +12,9 @@ from forge_core.observability.usage import (
     PriceBook as PriceBook,
     calculate_cost as calculate_cost,
 )
+
+
+_count = validate_count
 
 
 def start_request(store,body):

@@ -143,7 +143,7 @@ def main(
             help='Fork the resumed session under a new session ID.',
         ),
     ] = False,
-    provider: Annotated[str | None, typer.Option('--provider', help='anthropic, openai_responses, openai_chat, deepseek, or gemini')] = None,
+    provider: Annotated[str | None, typer.Option('--provider', help=', '.join(model_config.PROVIDERS))] = None,
     model: Annotated[str | None, typer.Option('--model', help='Model identifier for the configured provider')] = None,
     base_url: Annotated[str | None, typer.Option('--base-url', help='Native provider or explicit gateway URL')] = None,
     sandbox: Annotated[str | None, typer.Option('--access', '--sandbox', help='File modes read-only and workspace-write deny processes. Default danger-full-access uses the host.')] = None,
@@ -163,7 +163,7 @@ def main(
                     os.environ[key] = value
         ctx.call_on_close(restore_overrides)
         if provider is not None:
-            if provider not in {'anthropic', 'openai_responses', 'openai_chat', 'deepseek', 'gemini'}:
+            if provider not in model_config.PROVIDERS:
                 raise typer.BadParameter('Unsupported provider')
             os.environ['FORGE_PROVIDER'] = provider
         if model is not None:
@@ -1058,7 +1058,8 @@ def show_config(ctx: typer.Context) -> None:
         print_configuration_error(error)
         raise typer.Exit(code=1) from error
 
-    label = {'anthropic': 'Anthropic', 'openai_responses': 'OpenAI Responses', 'deepseek': 'DeepSeek'}[config.provider]
+    info = model_config.PROVIDERS.get(config.provider)
+    label = info.label if info else 'Custom provider'
     typer.echo(f'{label} configuration is ready.')
     typer.echo(f'User configuration: {model_config.FORGECODE_ENV_PATH}')
     typer.echo('Priority: process environment > project .env > user configuration.')
@@ -1117,7 +1118,7 @@ def setup_model_config(
         else:
             values = model_config.read_user_config()
             previous_provider = values.get('FORGE_PROVIDER', 'anthropic')
-            providers = ['anthropic', 'openai_responses', 'deepseek']
+            providers = list(model_config.PROVIDERS)
             typer.echo(f'User configuration: {model_config.FORGECODE_ENV_PATH}')
             provider = typer.prompt('Provider', type=Choice(providers),
                                     default=previous_provider if previous_provider in providers else 'anthropic')
@@ -1139,6 +1140,8 @@ def setup_model_config(
             'MODEL_CONTEXT_WINDOW': str(config.context_window) if config.context_window is not None else '',
             'MODEL_REQUEST_TIMEOUT_SECONDS': str(config.request_timeout_seconds),
             'FORGE_REASONING_EFFORT': config.reasoning_effort or '',
+            'FORGE_CHAT_TOKEN_FIELD': config.chat_token_field,
+            'FORGE_INPUT_MODALITIES': ','.join(config.input_modalities or ()),
         })
     except (OSError, ConfigurationError) as error:
         typer.echo(str(error), err=True)

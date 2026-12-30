@@ -49,7 +49,7 @@ class JournalProjector:
         if (attempt_id and (not trusted or session_id is not None or attempt is None)) or (not attempt_id and session is None):
             raise ContractError('Projection session not found', kind='NOT_FOUND', code=-32010)
         reader = SessionStore(path.parent, data_root=self.store.data_dir)
-        records = reader._read_records(path) if records is None else records
+        records = reader.read_records(path) if records is None else records
         if not records:
             return 0
         source = 'journal:' + records[0]['session_id']
@@ -62,7 +62,7 @@ class JournalProjector:
             for record in records:
                 sequence = record['sequence']
                 # Validate referenced payload integrity even when replaying old metadata.
-                payload = reader._payload(record, path)
+                payload = reader.read_payload(record, path)
                 digest = sha256(encoded({'record': record, 'payload': payload}).encode('utf-8')).hexdigest()
                 attributes = {'native_type': record['type'], 'native_uuid': record['uuid'],
                     'legacy_session_id': record['session_id'], 'record_hash': digest}
@@ -123,7 +123,7 @@ def journal_facts(path, *, native_id, project_root, engine_turn_id=None, store=N
                 else:
                     raise
         reader = SessionStore(Path(project_root), data_root=path.parent)
-        records = reader._read_records(path)
+        records = reader.read_records(path)
         if not records or records[0].get('type') != 'session_started' or any(r.get('session_id') != native_id for r in records):
             raise ValueError('Journal identity changed')
         if len(records) != len(lines)-int(partial):
@@ -135,7 +135,7 @@ def journal_facts(path, *, native_id, project_root, engine_turn_id=None, store=N
                 target = path.parent / ref
                 if ref.is_absolute() or '..' in ref.parts or target.resolve(strict=True) != target.absolute() or not target.resolve().is_relative_to(path.parent):
                     raise ValueError('Journal payload ownership is unverified')
-            payload = reader._payload(record, path)
+            payload = reader.read_payload(record, path)
             if store is not None:
                 previous = store.connection.execute('SELECT record_hash FROM event_provenance WHERE source_id=? AND source_seq=?',
                     ('journal:'+native_id,record['sequence'])).fetchone()

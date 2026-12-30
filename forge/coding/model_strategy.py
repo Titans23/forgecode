@@ -35,7 +35,7 @@ class CodingModelStrategy:
                          self.max_retries, self.timeout_seconds)
 
 
-def role_plan(agent, role, aliases, default, *, active=None):
+def role_plan(agent, role, aliases, default, *, active=None, strategy=None):
     """Read only public routing fields. Inactive aliases need no credentials."""
     targets = {name: ModelTarget(row['provider'], row['model'], name)
                for name, row in aliases.items() if isinstance(row, dict)
@@ -49,7 +49,16 @@ def role_plan(agent, role, aliases, default, *, active=None):
         # Restored selections may no longer be present in the current settings.
         selected = active[0]
         targets[selected] = ModelTarget(active[1].provider, active[1].model_id, selected)
-    return CodingModelStrategy(agent.role_models, targets)(ModelRequest(role, selected))
+    request = ModelRequest(role, agent.role_models.get(role) or selected)
+    plan = (strategy or CodingModelStrategy(agent.role_models, targets))(request)
+    if not isinstance(plan, ModelPlan) or not plan.candidates:
+        raise ConfigurationError('Model strategy returned no candidates')
+    if len(plan.candidates) > 1 and not plan.fallback_on:
+        raise ConfigurationError('Multiple candidates require explicit fallback reasons')
+    for target in plan.candidates:
+        if targets.get(target.credential_ref) != target:
+            raise ConfigurationError('Model strategy selected a target outside the authorized profiles')
+    return plan
 
 
 def gateway_for_plan(plan: ModelPlan, profiles, *, registry=None, limiter=None):

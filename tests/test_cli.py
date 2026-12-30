@@ -1018,3 +1018,17 @@ def test_serve_channel_gateway_handles_sigint(
         assert console_restored == [True]
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize('provider,label', [
+    ('anthropic', 'Anthropic'), ('openai_responses', 'OpenAI Responses'),
+    ('openai_chat', 'OpenAI Chat'), ('deepseek', 'DeepSeek'), ('gemini', 'Gemini'),
+])
+def test_config_displays_every_builtin_offline(tmp_path, monkeypatch, provider, label):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(config_module, 'FORGECODE_ENV_PATH', tmp_path / 'user.env')
+    result = runner.invoke(app, ['config'], env={
+        'FORGE_PROVIDER': provider, 'FORGE_MODEL': 'sample', 'FORGE_API_KEY': 'private-fixture'})
+    assert result.exit_code == 0
+    assert label + ' configuration is ready.' in result.stdout
+    assert 'private-fixture' not in result.stdout

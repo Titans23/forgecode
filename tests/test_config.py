@@ -253,6 +253,22 @@ def test_config_rejects_invalid_model_request_timeout(value: str) -> None:
         )
 
 
+@pytest.mark.parametrize('endpoint', ['https://example.org/?key=sensitive', 'https://example.org:99999',
+                                     'https://user:sensitive@example.org', 'https://example.org/#sensitive'])
+def test_transport_constraints_are_shared_and_redact_credentials(endpoint):
+    from forge_core.models import ProviderConfig
+    for cls in (ProviderConfig, ForgeConfig):
+        with pytest.raises(ValueError) as error:
+            cls(provider='openai_chat', api_key='sensitive', model_id='test', base_url=endpoint)
+        assert 'sensitive' not in str(error.value)
+
+
+def test_extra_transport_fields_roundtrip_from_env():
+    config = ForgeConfig.from_env({'FORGE_PROVIDER': 'openai_chat', 'FORGE_API_KEY': 'offline',
+        'FORGE_MODEL': 'demo', 'FORGE_CHAT_TOKEN_FIELD': 'max_tokens', 'FORGE_INPUT_MODALITIES': 'text,image'})
+    assert config.input_modalities == ('text', 'image') and config.chat_token_field == 'max_tokens'
+
+
 @pytest.mark.parametrize('value', ['invalid', '1000', '65537'])
 def test_config_rejects_invalid_model_max_tokens(value: str) -> None:
     with pytest.raises(ConfigurationError, match='MODEL_MAX_TOKENS'):

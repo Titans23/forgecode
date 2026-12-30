@@ -150,6 +150,15 @@ def violations(root=ROOT, *, check_layout=True):
         package = '.'.join(path.relative_to(root).parts[:-1])
         eager = set(eager_nodes(tree)) if name in CORE_FILES or name in HISTORY_FILES else set()
         for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and (node.module or '').startswith('forge_core.'):
+                for symbol in node.names:
+                    if not symbol.name.startswith('_'):
+                        continue
+                    # Historical runner exports only. Remove when the legacy import path retires.
+                    if (name == 'runtime/runner.py' and node.module == 'forge_core.runtime.runner'
+                            and symbol.name in {'_place_request_context', '_CallerDeadlineExceeded'}):
+                        continue
+                    failures.append(f'{relative}:{node.lineno}: forbidden dependency {node.module}.{symbol.name}')
             for module in import_targets(node, package):
                 if (misplaced_import(name, module)
                         or module == 'forge.engine.persistence' and isinstance(node, ast.ImportFrom)

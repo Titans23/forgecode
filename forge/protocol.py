@@ -8,7 +8,6 @@ from pathlib import Path
 from jsonschema import Draft202012Validator, FormatChecker
 from referencing import Registry, Resource
 
-from forge_core import protocol as _events
 from forge_core.protocol import (
     MAX_FRAME_BYTES as MAX_FRAME_BYTES,
     MAX_DEPTH as MAX_DEPTH,
@@ -18,9 +17,13 @@ from forge_core.protocol import (
     canonical_hash as canonical_hash,
     validate_event as validate_event,
     EVENTS as EVENTS,
-    _check_tree as _check_tree,
-    _absolute_references as _absolute_references,
+    check_tree as check_tree,
+    absolute_references as absolute_references,
+    compiled_schema as compiled_schema,
 )
+
+_check_tree = check_tree
+_absolute_references = absolute_references
 
 _source = (Path(__file__).parent / 'application' / '_generated_contracts.json').read_text(encoding='utf-8')
 _BUNDLE = json.loads(_source)
@@ -41,7 +44,7 @@ def manifest_hash():
 
 def _compiled_schema(key):
     if key == 'event-envelope' or key.startswith('event.'):
-        return _events._compiled_schema(key)
+        return compiled_schema(key)
     return _SCHEMAS[key]
 
 

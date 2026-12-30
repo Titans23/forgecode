@@ -1,5 +1,7 @@
 """Read the reviewed Core pin and validate a wheel without importing its code."""
 
+import base64
+import csv
 from email.parser import BytesParser
 from hashlib import sha256
 from io import BytesIO
@@ -38,6 +40,15 @@ def parse_lock(raw):
     return lock
 
 
+# The release review authenticates this compact file-set commitment alongside
+# the wheel digest. Never derive either value from a download at install time.
+LAYOUT_SHA256 = '899e60e4fae95e60ca9cf6a990bd8c5f13d7f214fbd24ed881a5a0f9b543b9ab'
+
+
+def _legacy(version):
+    return tuple(map(int, version.split('.dev')[0].split('.'))) < (0, 1, 4)
+
+
 def verify_manifest(raw, lock):
     """The build's provenance must agree with the independently reviewed consumer pin."""
     manifest = json.loads(raw, object_pairs_hook=_unique)
@@ -46,6 +57,10 @@ def verify_manifest(raw, lock):
     for key, expected in lock.items():
         if manifest.get(key) != expected:
             raise ValueError(f'Core build manifest differs from the reviewed {key}')
+    if not _legacy(lock['version']):
+        if (manifest.get('layout_version') != '1' or manifest.get('events_version') != '1'
+                or manifest.get('layout_sha256') != LAYOUT_SHA256):
+            raise ValueError('Core build manifest differs from the reviewed layout or event contract')
 
 
 def runtime_lock():
@@ -55,10 +70,9 @@ def runtime_lock():
     return parse_lock((Path(sys.prefix) / 'share/forge-code' / LOCK_NAME).read_bytes())
 
 
-def _validate_archive(archive, version):
-    info = f'forge_core-{version}.dist-info'
-    required = {f'{info}/{name}' for name in ('METADATA', 'WHEEL', 'RECORD', 'licenses/LICENSE')}
-    required.update('forge_core/' + name for name in (
+def _legacy_package():
+    # Frozen for consumers of the pre-manifest layout.
+    return {'forge_core/' + name for name in (
         'runtime/children.py',
         'api.py',
         'runtime/factory.py',
@@ -114,7 +128,39 @@ def _validate_archive(archive, version):
         'identifiers.py', 'storage_paths.py', 'sessions/__init__.py', 'sessions/codec.py',
         'sessions/errors.py', 'sessions/store.py', 'sessions/inbox.py', 'sessions/locking.py',
         'runtime/__init__.py', 'runtime/state.py', 'observability/__init__.py',
-        'observability/events.py', 'observability/usage.py', 'observability/options.py'))
+        'observability/events.py', 'observability/usage.py', 'observability/options.py')}
+
+
+def _verify_record(archive, info, required):
+    record = f'{info}/RECORD'
+    remaining = set(required)
+    for row in csv.reader(archive.read(record).decode('utf-8').splitlines()):
+        if len(row) != 3 or row[0] not in remaining:
+            raise ValueError('Invalid Core RECORD entry')
+        name, digest, size = row
+        remaining.remove(name)
+        if name == record:
+            if digest or size:
+                raise ValueError('Unexpected Core RECORD self-hash')
+            continue
+        data = archive.read(name)
+        expected = base64.urlsafe_b64encode(sha256(data).digest()).rstrip(b'=').decode()
+        if digest != 'sha256=' + expected or size != str(len(data)):
+            raise ValueError('Core RECORD mismatch')
+    if remaining:
+        raise ValueError('Incomplete Core RECORD')
+
+
+def _validate_archive(archive, version):
+    info = f'forge_core-{version}.dist-info'
+    required = {f'{info}/{name}' for name in ('METADATA', 'WHEEL', 'RECORD', 'licenses/LICENSE')}
+    if _legacy(version):
+        required.update(_legacy_package())
+    else:
+        package = {n for n in archive.namelist() if n.startswith('forge_core/') and not n.endswith('/')}
+        if sha256('\n'.join(sorted(package)).encode()).hexdigest() != LAYOUT_SHA256:
+            raise ValueError('Unexpected Core package layout')
+        required.update(package)
     seen = set()
     entries = archive.infolist()
     if len(entries) > 4096 or sum(item.file_size for item in entries) > MAX_BYTES:
@@ -138,6 +184,8 @@ def _validate_archive(archive, version):
     missing = required.difference(archive.namelist())
     if missing:
         raise ValueError(f'Missing Core files: {sorted(missing)}')
+    if not _legacy(version):
+        _verify_record(archive, info, required)
     meta = BytesParser().parsebytes(archive.read(f'{info}/METADATA'))
     if meta.get_all('Name') != ['forge-core'] or meta.get_all('Version') != [version]:
         raise ValueError('Core METADATA mismatch')
@@ -160,7 +208,7 @@ def validate_bytes(raw, lock):
     try:
         with ZipFile(BytesIO(raw)) as archive:
             _validate_archive(archive, lock['version'])
-    except BadZipFile as error:
+    except (BadZipFile, csv.Error) as error:
         raise ValueError('Invalid Core wheel') from error
 
 

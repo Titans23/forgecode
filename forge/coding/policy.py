@@ -278,6 +278,21 @@ class CodingPolicy(NeutralPolicy):
                 return ToolResult.fail('outside_task_scope', '\n'.join(reasons))
         return None
 
+    def project_streams(self, call):
+        from forge.tools.shell import RunCommandTool
+        from forge.tools.verify import VerifyTool
+        registry = self.conversation.registry
+        return registry is not None and isinstance(registry.implementation(call.name), (RunCommandTool, VerifyTool))
+
+    def pending_operation(self):
+        return self._pending_command_reason()
+
+    async def completion_requirements(self):
+        return await self._workspace_completion_reasons()
+
+    def offer_repair(self, reasons):
+        return self._offer_delivery_repair(reasons)
+
     def _pending_command_reason(self):
         jobs = self.conversation.command_jobs
         return jobs.completion_blocker() if jobs is not None else None

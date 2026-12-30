@@ -1,5 +1,6 @@
 """Explicit adapter capabilities; model capabilities remain unknown unless supplied."""
-from forge_core.models.capabilities import (
+from forge_core.models import (
+    capabilities_for as capabilities_for,
     ModelCapabilities as ModelCapabilities,
 )
 
@@ -14,11 +15,3 @@ def delivery_repair_capability(configured: int = 0) -> dict:
             'configuration_key': 'max_delivery_repairs', 'default': 0, 'maximum': 2,
             'configured': configured, 'effective': effective_delivery_repairs(configured),
             'distinct_gap_sets_only': True, 'budget': 'shared_with_parent_attempt'}
-
-
-def capabilities_for(client) -> ModelCapabilities:
-    declared = getattr(client, 'capabilities', None)
-    if isinstance(declared, ModelCapabilities):
-        return declared
-    return ModelCapabilities(image_transport=False if getattr(client, 'provider', '') == 'deepseek' else None,
-        context_window=getattr(client, 'context_window', None), max_output_tokens=getattr(client, 'max_tokens', None))

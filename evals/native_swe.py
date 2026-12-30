@@ -113,10 +113,10 @@ def leakage_audit(journal, private_roots, instance_id):
     markers = [str(path).replace('\\', '/').casefold() for path in private_roots]
     markers += [instance_id.casefold(), 'gold.patch', 'test.patch', 'swe-bench_lite',
                 'huggingface.co/datasets', 'git fetch', 'git pull']
-    for record in SessionStore._read_records(Path(journal)):
+    for record in SessionStore.read_records(Path(journal)):
         if record.get('type') != 'tool_started':
             continue
-        payload = SessionStore._payload(record, Path(journal))
+        payload = SessionStore.read_payload(record, Path(journal))
         content = json.dumps(payload.get('arguments', {}), ensure_ascii=False).replace('\\\\', '/').casefold()
         matches = [marker for marker in markers if marker in content]
         if matches:

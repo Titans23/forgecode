@@ -538,3 +538,60 @@ def test_main_switch_and_summary_use_gateway_but_explicit_factory_wins(tmp_path,
             assert type(session.conversation.client) is Model
         assert len(created) == before
     asyncio.run(run())
+
+
+def test_harness_uses_the_authorized_plan_and_one_logical_fallback(tmp_path, monkeypatch):
+    from forge_core.models import ModelTarget, ModelCallError, ProviderRegistry as Registry
+    from forge_core.sessions.trajectory import request_accounting
+    from forge.coding.model_strategy import CodingModelStrategy
+    from forge.coding.agent import Conversation
+    from forge.config import ConfigurationError
+
+    targets = {'default': ModelTarget('anthropic', 'alpha', 'default'),
+               'second': ModelTarget('openai_chat', 'beta', 'second')}
+    strategy = CodingModelStrategy({}, targets, fallbacks={'main': ('second',)},
+                                   fallback_on=frozenset({'connection_error'}), max_retries=0)
+    opts = replace(options(tmp_path), model_strategy=strategy)
+    made, calls = [], []
+
+    class Offline(Model):
+        async def stream(self, **kwargs):
+            calls.append(self.model)
+            if self.model == 'alpha':
+                raise ModelCallError('connection_error', 'offline', retryable=True)
+            yield ModelTextDelta('ok')
+            yield ModelResponseCompleted('end_turn')
+
+    def create(registry, config, **kwargs):
+        made.append(Offline(config))
+        return made[-1]
+
+    monkeypatch.setattr(Registry, 'create', create)
+    monkeypatch.setattr(Conversation, '__init__', lambda *a, **k: pytest.fail('coding initialization'))
+    monkeypatch.delenv('SECOND_KEY', raising=False)
+
+    async def run():
+        with pytest.raises(ConfigurationError):
+            await HarnessSession.open(opts)
+        assert not made
+        monkeypatch.setenv('SECOND_KEY', 'offline-fixture')
+        async with await HarnessSession.open(opts) as handle:
+            assert [m.model for m in made] == ['alpha']
+            assert (await handle.run('hello')).text == 'ok'
+            assert calls == ['alpha', 'beta']
+            assert request_accounting(handle.journal.path)['observed_requests'] == 2
+            await handle.set_model('second')
+            assert len(handle.conversation.client.plan.candidates) == 1
+        assert all(m.closed for m in made)
+    asyncio.run(run())
+
+
+def test_builtin_projection_follows_implementation_not_tool_name():
+    from types import SimpleNamespace
+    from forge.coding.policy import CodingPolicy
+    from forge.tools.shell import RunCommandTool
+
+    for implementation, expected in ((object(), False), (object.__new__(RunCommandTool), True)):
+        registry = SimpleNamespace(implementation=lambda name: implementation)
+        policy = CodingPolicy(SimpleNamespace(completion_checks={}, registry=registry))
+        assert policy.project_streams(SimpleNamespace(name='run_command')) is expected

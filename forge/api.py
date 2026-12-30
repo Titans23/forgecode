@@ -9,6 +9,7 @@ import asyncio
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
+from forge_core.models import ModelStrategy
 from forge_core.api import HarnessSession as _CoreSession
 from forge_core.events import event_dict as event_dict, TurnCompleted as TurnCompleted
 from forge.config import ForgeConfig, ModelSelection as ModelSelection, model_catalog, model_environment, session_credentials
@@ -50,6 +51,7 @@ class SessionOptions:
     models: dict[str, dict] = field(default_factory=dict)
     service_handoff_dir: Path | None = None
     caller_deadline: float | None = None
+    model_strategy: ModelStrategy | None = field(default=None, repr=False)
 
     def __post_init__(self):
         if self.caller_deadline is not None:
@@ -87,21 +89,25 @@ async def open_runtime(options, *, approval_handler=None, model_client_factory=N
         data = Path(options.data_root or os.environ.get('FORGE_DATA_DIR') or Path.home() / '.forge').resolve()
         host = await PluginHost(workspace=options.root, data_root=data).load(options.agent.plugins)
     try:
+        managed = model_client_factory is None
+        if not managed and options.model_strategy is not None:
+            options = replace(options, model_strategy=None)
         config, plan = initial_model(options)
+        grants = replace(options, config=options.config or config)
         options = replace(options, config=config)
-        if model_client_factory is None:
-            from forge.runtime.factory import create_model_client
-            providers = ProviderRegistry(host.providers if host else None)
+        if managed:
+            from forge.runtime.factory import authorized_profiles, create_model_client
+            providers = ProviderRegistry(host.providers if host else None,
+                plugin_capabilities=host.provider_capabilities if host else None)
 
-            def model_client_factory(profile, **kwargs):
-                # A fork, role override or model switch must bind its own target.
-                selected = plan if profile is config else None
-                return create_model_client(profile, registry=providers, plan=selected,
+            def model_client_factory(profile, *, plan=None, **kwargs):
+                profiles = authorized_profiles(plan, profile, grants) if plan is not None else None
+                return create_model_client(profile, registry=providers, plan=plan, profiles=profiles,
                                            limiter=model_limiter, **kwargs)
 
         result = await _open_runtime(options, approval_handler=approval_handler,
-            model_client_factory=model_client_factory,
-            runtime_factory=runtime_factory, plugin_host=host, **resume)
+            model_client_factory=model_client_factory, model_plan=plan if managed else None,
+            default_config=grants.config, runtime_factory=runtime_factory, plugin_host=host, **resume)
         if not hasattr(result[0], 'session_options'):
             result[0].session_options = options
         from forge.coding.children import CodingChildren
@@ -114,10 +120,11 @@ async def open_runtime(options, *, approval_handler=None, model_client_factory=N
 
 
 async def _open_runtime(options, *, approval_handler=None, model_client_factory=None,
-                        runtime_factory=create_runtime, plugin_host=None, **resume):
+                        runtime_factory=create_runtime, plugin_host=None, model_plan=None, default_config=None, **resume):
     """Bind the execution policy; native commands prepare confinement on demand."""
     if options.agent.base == 'core':
-        return await _open_core_runtime(options, approval_handler, model_client_factory, runtime_factory, resume, plugin_host)
+        return await _open_core_runtime(options, approval_handler, model_client_factory, runtime_factory, resume, plugin_host,
+                                        model_plan=model_plan, default_config=default_config)
     from forge.execution import ExecutionRequest, open_execution
     from forge.sessions.store import SessionStore
 
@@ -149,6 +156,7 @@ async def _open_runtime(options, *, approval_handler=None, model_client_factory=
             execution_mode=options.sandbox, authorized_write_roots=writes,
             load_stored_rules=options.profile.name != 'evaluation')
         bindings = RuntimeBindings(config=config, data_root=data, model_client_factory=startup.create,
+            model_plan=model_plan, default_config=default_config,
             permission_manager=permissions, backend=backend, owns_tool_backend=owns_backend,
             trusted_extensions=options.sandbox == 'full-access' and options.profile.name != 'evaluation',
             intent_routing=options.profile.intent_routing,
@@ -190,7 +198,8 @@ async def _open_runtime(options, *, approval_handler=None, model_client_factory=
         startup.release()
 
 
-async def _open_core_runtime(options, approval_handler, client_factory, runtime_factory, resume, plugin_host=None):
+async def _open_core_runtime(options, approval_handler, client_factory, runtime_factory, resume, plugin_host=None,
+                             *, model_plan=None, default_config=None):
     """Use the same loop and Journal, with a private logical scope and no OS worker."""
     from forge.runtime.factory import create_model_client
     import os
@@ -202,6 +211,7 @@ async def _open_core_runtime(options, approval_handler, client_factory, runtime_
     permissions = PermissionManager(scope, mode=options.approval, approval_handler=approval_handler,
                                     load_stored_rules=False, execution_mode=options.sandbox)
     bindings = RuntimeBindings(config=config, data_root=data, model_client_factory=startup.create,
+        model_plan=model_plan, default_config=default_config,
         permission_manager=permissions, trusted_extensions=False, intent_routing=False,
         plugin_host=plugin_host, caller_deadline=options.caller_deadline,
         model_aliases=model_catalog(options),

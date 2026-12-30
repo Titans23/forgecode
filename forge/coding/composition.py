@@ -5,11 +5,11 @@ from dataclasses import replace
 import os
 
 from forge_core.runtime.factory import ModelRoute
-from forge_core.runtime.ports import RuntimeParts
+from forge_core.runtime.ports import RegistryEffects, RuntimeParts
 from forge.agents import CODING_TOOLS
 from forge.config import ConfigurationError, model_environment
 from forge.hooks import HookManager
-from forge.coding.agent import Conversation, policy_for_session
+from forge.coding.agent import Conversation, HostedConversation, policy_for_session
 from forge.coding.intent_router import ModelIntentRouter
 from forge.tools import create_default_registry
 from forge.tools.base import ToolRegistry
@@ -23,7 +23,9 @@ class CodingComposition:
         self.agent = agent
         self.store = store
         self.client_factory = client_factory
-        self.config = self.default_config = config
+        self.config = config
+        self.default_config = (bindings.default_config if bindings else None) or config
+        self.plan = bindings.model_plan if bindings else None
         self.bindings = bindings
         self.task_policy = task_policy
         self.execution_profile = execution_profile
@@ -48,6 +50,10 @@ class CodingComposition:
         def create(model_id):
             if model_id and model_id != self.config.model_id:
                 self.config = replace(self.config, model_id=model_id)
+            if self.plan and not fork_session and not (state and state.model_selection):
+                first = self.plan.candidates[0]
+                if (first.provider, first.model) == (self.config.provider, self.config.model_id):
+                    return self.client_factory(self.config, plan=self.plan)
             return self.client_factory(self.config)
 
         return ModelRoute(create, self.config.provider, self.config.model_id,
@@ -82,6 +88,15 @@ class CodingComposition:
             if extensions and 'mcp' in features:
                 from forge.mcp import MCPClientManager
                 mcp = MCPClientManager(root, registry, self.load_mcp_servers(root))
+            if not coding and self.conversation_factory is None:
+                if state is not None and state.active_task is not None:
+                    raise ValueError('Stored tasks require a coding composition')
+                # Plugin effects still require the host's capability mapping and approval.
+                effects = RegistryEffects(registry)
+                return HostedConversation(
+                    **kwargs, handlers={key: effects for key in ('read_only', 'workspace_write', 'process')}, context_root=root, session_store=store,
+                    caller_deadline=options.get('caller_deadline'), event_recorder=options.get('event_recorder'),
+                    artifact_dir=journal.path.parent / 'artifacts' / journal.session_id)
             conversation_type = self.conversation_factory or Conversation
             if self.conversation_factory is None:
                 options.setdefault('turn_policy_factory', policy_for_session)
@@ -96,13 +111,19 @@ class CodingComposition:
                     not ordinary_defaults or agent.features is not None or bool(state and state.active_task and state.active_task.steps)),
                 coding=coding, features=features,
             )
+            return conversation
+
+        def bind(**kwargs):
+            conversation = construct(**kwargs)
             conversation.agent_definition = agent
             conversation.model_config = config
             conversation.default_model_config = self.default_config
             conversation.model_aliases = dict(bindings.model_aliases) if bindings else {}
             conversation.model_environment = dict(bindings.model_environment) if bindings else model_environment(root / '.env', normalize_aliases=False)
             conversation.model_factory = client_factory
-            conversation.model_alias = state.model_selection['alias'] if state and state.model_selection else agent.role_models.get('main', 'default')
+            conversation.planned_models = self.plan is not None
+            conversation.model_alias = state.model_selection['alias'] if state and state.model_selection else (
+                self.plan.candidates[0].credential_ref if self.plan else agent.role_models.get('main', 'default'))
             explore = registry.implementation('explore_repository')
             if explore is not None:
                 from forge_core.runtime.children import child_models
@@ -110,4 +131,4 @@ class CodingComposition:
             return conversation
 
         return RuntimeParts(registry, authorizer=options.pop('permission_manager', None),
-                            hooks=hooks, conversation_factory=construct)
+                            hooks=hooks, conversation_factory=bind)

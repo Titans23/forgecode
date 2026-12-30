@@ -94,7 +94,7 @@ class LegacyImporter:
                 raise ContractError('Legacy filename has an unsupported session identity')
             raw=read_bytes(path,source)
             try:
-                records=reader._read_records(path)
+                records=reader.read_records(path)
                 if len(records)>20000:raise ValueError('Journal record quota exceeded')
                 referenced={}
                 entry_size=len(raw)
@@ -215,8 +215,8 @@ class LegacyImporter:
                 producer=new_id('producer')
                 source_id='import:legacy:'+sha256((self.profile_id+':'+entry['source_key']).encode()).hexdigest()
                 self.store.connection.execute('INSERT OR IGNORE INTO producers VALUES(?,?)',(source_id,producer))
-                for record in reader._read_records(path):
-                    payload=reader._payload(record,path)
+                for record in reader.read_records(path):
+                    payload=reader.read_payload(record,path)
                     digest=sha256(encoded({'record':record,'payload':payload}).encode()).hexdigest()
                     body=self.store.event_body('journal.projected',producer,record['sequence'],
                         {'native_type':record['type'],'native_uuid':record['uuid'],'legacy_session_id':entry['native_session_id'],'record_hash':digest},

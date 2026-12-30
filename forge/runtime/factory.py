@@ -44,9 +44,10 @@ def initial_model(options):
         if options.profile.name == 'evaluation':
             raise ConfigurationError('Evaluation requires an explicit model configuration or main alias')
         default = ForgeConfig.from_env(model_environment(path))
-    aliases = model_catalog(options) if options.agent.role_models.get('main') else {}
-    plan = role_plan(options.agent, 'main', aliases, default)
-    target, = plan.candidates
+    strategy = getattr(options, 'model_strategy', None)
+    aliases = model_catalog(options) if strategy or options.agent.role_models.get('main') else {}
+    plan = role_plan(options.agent, 'main', aliases, default, strategy=strategy)
+    target = plan.candidates[0]
     if target.credential_ref == 'default':
         return default, plan
     return ModelSelection(**aliases[target.credential_ref]).resolve(
@@ -57,28 +58,61 @@ def initial_config(options):
     return initial_model(options)[0]
 
 
-def config_for_role(conversation, role):
+def role_model(conversation, role):
     from forge.coding.model_strategy import role_plan
     active = (conversation.model_alias, conversation.model_config)
-    target, = role_plan(conversation.agent_definition, role, conversation.model_aliases,
-                        conversation.default_model_config, active=active).candidates
+    plan = role_plan(conversation.agent_definition, role, conversation.model_aliases,
+                     conversation.default_model_config, active=active,
+                     strategy=getattr(getattr(conversation, 'session_options', None), 'model_strategy', None))
+    target = plan.candidates[0]
     if (target.credential_ref, target.provider, target.model) == (
             conversation.model_alias, conversation.model_config.provider, conversation.model_config.model_id):
-        return conversation.model_config
-    return config_for_alias(conversation, target.credential_ref)[0]
+        return conversation.model_config, plan
+    return config_for_alias(conversation, target.credential_ref)[0], plan
+
+
+def config_for_role(conversation, role):
+    """Compatibility view. New execution paths carry the full plan."""
+    return role_model(conversation, role)[0]
+
+
+def create_role_model(conversation, role):
+    profile, plan = role_model(conversation, role)
+    return conversation.model_factory(profile, **({'plan': plan} if conversation.planned_models else {}))
+
+
+def authorized_profiles(plan, primary, options):
+    """Resolve only explicit grants. No environment-based fallback discovery."""
+    first = plan.candidates[0]
+    profiles = {first.credential_ref: primary}
+    if len(plan.candidates) > 1:
+        aliases = model_catalog(options)
+        credentials = session_credentials(options)
+        for target in plan.candidates[1:]:
+            ref = target.credential_ref
+            if ref == 'default':
+                profiles[ref] = options.config
+            elif ref in aliases:
+                profiles[ref] = ModelSelection(**aliases[ref]).resolve(
+                    credentials, None if options.profile.name == 'evaluation' else options.config)
+    return profiles
 
 
 def create_model_client(config=None, *, max_tokens=None, max_retries=2, registry=None,
-                        limiter=None, plan=None):
+                        limiter=None, plan=None, profiles=None):
     """Build the session gateway. Explicit client factories bypass this host default."""
     from forge_core.models import create_model_client as open_model, gateway_for_plan
-    config = config or ForgeConfig.from_env()
     try:
         if plan is None:
+            config = config or ForgeConfig.from_env()
             return open_model(config, registry=registry, max_tokens=max_tokens,
                               max_retries=max_retries, limiter=limiter)
-        target, = plan.candidates
-        return gateway_for_plan(plan, {target.credential_ref: config}, registry=registry,
+        if not plan.candidates:
+            raise ConfigurationError('Model strategy returned no candidates')
+        grants = dict(profiles or {})
+        if config is not None:
+            grants.setdefault(plan.candidates[0].credential_ref, config)
+        return gateway_for_plan(plan, grants, registry=registry,
                                 max_tokens=max_tokens, limiter=limiter).prepare()
     except ProviderError as error:
         message = str(error).replace('forge-core[', 'forge-code[')

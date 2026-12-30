@@ -46,6 +46,8 @@ from scripts.check_architecture import violations
     ('coding/delivery.py', 'from .completion import TaskPolicy', True),
     ('coding/delivery.py', 'from .verification import verification_kind', False),
     ('runtime/factory.py', 'from forge.coding.workspace import WorkspaceTracker', True),
+    ('runtime/factory.py', 'from forge_core.protocol import _check_tree', True),
+    ('runtime/factory.py', 'from forge_core.protocol import check_tree', False),
     ('coding/intent_router.py', 'from forge.runtime.model_client import ModelClient', True),
     ('coding/verification.py', 'from forge.engine.service import Service', True),
     ('runtime/delivery.py', 'from forge.runtime.state import CompletionReport\n'

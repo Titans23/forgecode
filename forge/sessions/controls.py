@@ -1,9 +1,9 @@
 """Interactive session changes, history restoration and checkpoint operations."""
 from __future__ import annotations
 
-from copy import deepcopy
+from forge_core.messages import portable_history as portable_history
+from forge_core.runtime.factory import branch_history, new_history, restore_history, resume_target, switch_model
 from dataclasses import asdict
-import json
 from typing import TYPE_CHECKING, Any
 
 from forge.config import ConfigurationError, config_for_alias
@@ -278,24 +278,22 @@ class SessionControls:
     def _resume_target(self, identifier: str):
         if self.session_store is None:
             raise ValueError('Session persistence is unavailable.')
-        state, journal = self.session_store.open(identifier)
-        if journal.read_only:
-            raise ValueError('Legacy sessions are read-only; fork one before continuing.')
-        if state.info.provider and state.info.provider != getattr(self.client, 'provider', '') and not (
-                state.model_selection and hasattr(self, 'model_factory')):
-            raise ValueError('This session uses a different provider; open it with its profile or fork it.')
-        if not state.messages and state.active_task is None and not state.pending_inputs:
-            raise ValueError(f'Session {state.info.session_id} has no resumable conversation history.')
-        return state, journal
+        return resume_target(self.session_store, identifier, provider=getattr(self.client, 'provider', ''),
+                             allow_profile=hasattr(self, 'model_factory'))
 
     def _reset_history_context(self) -> None:
         self.context.reset_history()
+        self._pending_hook_context.clear()
+        self._reset_domain_context()
+
+    def _reset_domain_context(self):
+        self.retired_model_clients.extend(self.role_model_clients.values())
+        self.role_model_clients.clear()
         self._last_repository_context = ''
         self.working_state = None
         if self.coding:
             from forge.context.working import WorkingState
             self.working_state = WorkingState()
-        self._pending_hook_context.clear()
 
     def _bind_session(self, journal: SessionJournal) -> None:
         if self.command_jobs is not None:
@@ -340,9 +338,8 @@ class SessionControls:
             if self.intent_router is not None:
                 self.retired_model_clients.append(self.intent_router.client)
                 self.intent_router.client = router
-        self.messages[:] = list(state.messages)
-        self._reset_history_context()
-        self.inbox.restore(state.pending_inputs)
+        restore_history(self, state)
+        self._reset_domain_context()
         self.verification_history[:] = state.verification_history
         if self.task_manager is not None:
             self.task_manager.restore(state.active_task)
@@ -375,15 +372,7 @@ class SessionControls:
             raise ValueError('Session persistence is unavailable.')
         if self.session_journal.deferred:
             raise ValueError('Start a conversation before creating a branch.')
-        source = self.session_store.load(self.session_journal.session_id)
-        model = str(getattr(self.client, 'model', source.info.model))
-        journal = self.session_store.fork(
-            source,
-            messages=self.messages,
-            task=self.active_task,
-            model=model,
-            name=name,
-        )
+        journal = branch_history(self, name)
         original_id = self.session_journal.session_id
         self.inbox.restore(())
         self._bind_session(journal)
@@ -397,21 +386,17 @@ class SessionControls:
         default_mode = getattr(self, 'default_sandbox_mode', self.permission_manager.execution_mode)
         if default_mode != self.permission_manager.execution_mode and hasattr(self, 'session_options'):
             raise ValueError('Use await session_clear_with_hooks() to restore the default sandbox mode')
-        self.inbox.restore(())
-        self.verification_history.clear()
+
         if self.session_store is None or self.session_journal is None:
-            self.messages.clear()
-            self._reset_history_context()
+            restore_history(self)
+            self.verification_history.clear()
+            self._reset_domain_context()
             if self.task_manager is not None:
                 self.task_manager.restore(None)
             return 'Cleared conversation history.'
         previous_id = self.session_journal.session_id
         self.session_journal.record_stopped()
-        model = str(getattr(self.client, 'model', ''))
-        journal = self.session_store.create(
-            model=model, provider=str(getattr(self.client, 'provider', '')),
-            deferred=getattr(self, 'defer_new_sessions', False),
-        )
+        journal = new_history(self)
         self._bind_session(journal)
         self.permission_manager.mode = getattr(self, 'default_approval_policy', self.permission_manager.mode)
         if hasattr(self, 'session_options'):
@@ -419,42 +404,15 @@ class SessionControls:
             self.session_options = replace(self.session_options, approval=self.permission_manager.mode)
         if default_mode is not None:
             journal.append('permissions_changed', {'sandbox_mode': default_mode, 'approval_policy': self.permission_manager.mode})
-        self.messages.clear()
-        self._reset_history_context()
+        restore_history(self)
+        self.verification_history.clear()
+        self._reset_domain_context()
         if self.task_manager is not None:
             self.task_manager.restore(None)
         return (
             f'Cleared conversation. Previous session: {previous_id}; '
             f'new session: {journal.session_id}.'
         )
-
-
-def portable_history(messages):
-    """Project completed tool history as visible text, retaining all image blocks.
-
-    Foreign provider signatures are not portable. The original structured history
-    remains in the Journal; this projection is explicitly recorded on selection.
-    """
-    result = []
-    for message in messages:
-        content = message.get('content', '')
-        if isinstance(content, str):
-            result.append({'role': message['role'], 'content': content})
-            continue
-        blocks = []
-        for block in content:
-            if block['type'] in {'text', 'image'}:
-                blocks.append(deepcopy(block))
-            elif block['type'] == 'tool_use':
-                blocks.append({'type': 'text', 'text': '[Earlier tool call] ' + json.dumps(block, ensure_ascii=False)})
-            elif block['type'] == 'tool_result':
-                value = block.get('content', '')
-                blocks.append({'type': 'text', 'text': '[Earlier tool result ' + block['tool_use_id'] + '] '})
-                blocks.extend(deepcopy(value) if isinstance(value, list) else [{'type': 'text', 'text': value}])
-            else:
-                raise ValueError(f'Cannot port historical message block: {block["type"]}')
-        result.append({'role': message['role'], 'content': blocks})
-    return result
 
 
 async def select_model(conversation, alias):
@@ -465,54 +423,15 @@ async def select_model(conversation, alias):
     config, selection = config_for_alias(conversation, alias)
     if config == conversation.model_config and alias == conversation.model_alias:
         return {'alias': alias, 'provider': config.provider, 'model': config.model_id, 'changed': False}
-    from forge_core.runtime.startup import ModelStartup
-    previous_clients = {id(c) for c in conversation._model_clients() if c is not None}
-    pending = ModelStartup(conversation.model_factory)
-    client = pending.create(config)
-    router_client = None
-    try:
-        if id(client) in previous_clients and config != conversation.model_config:
-            raise ConfigurationError('A different model needs a separate transport')
-        if conversation.intent_router is not None:
-            router_client = pending.create(config, max_tokens=600)
-            if id(router_client) in previous_clients and config != conversation.model_config:
-                raise ConfigurationError('A different router model needs a separate transport')
-        from forge.runtime.capabilities import capabilities_for
-        from forge.context.manager import context_stats, request_output_tokens
-        history = portable_history(conversation.messages)
-        has_images = any(isinstance(m['content'], list) and any(p['type'] == 'image' for p in m['content']) for m in history)
-        if has_images and (not capabilities_for(client).accepts_images or not config.input_modalities or
-                           'image' not in config.input_modalities):
-            raise ValueError('Target must explicitly declare image input support for this history')
-        stats = context_stats(history, system_prompt=conversation.system_prompt,
-            tools=conversation._tool_definitions(), context_window_tokens=config.context_window,
-            reserved_output_tokens=config.max_tokens)
-        if config.context_window is not None:
-            conversation.context.config.pressure_threshold(config.context_window)
-        if request_output_tokens(stats) <= 0:
-            raise ValueError('Target context window is too small; compact explicitly or open a new session')
-        public = {**(asdict(selection) if selection else {}), 'provider': config.provider, 'model': config.model_id,
+    public = {**(asdict(selection) if selection else {}), 'provider': config.provider, 'model': config.model_id,
             'base_url': config.base_url, 'context_window': config.context_window, 'max_tokens': config.max_tokens,
             'reasoning_effort': config.reasoning_effort, 'chat_token_field': config.chat_token_field,
             'input_modalities': config.input_modalities}
-        if conversation.session_journal:
-            conversation.session_journal.append('model_selected', {'alias': alias, 'selection': public, 'messages': history})
-    except BaseException as error:
-        pending.clients[:] = [c for c in pending.clients if id(c) not in previous_clients]
-        failures = await pending.close()
-        if failures:
-            error.cleanup_report = {'state': 'unknown', 'client_close_errors': failures}
-        raise
-    pending.release()
-    previous = conversation.client
-    conversation.client, conversation.model_config = client, config
-    conversation.messages[:] = history
+    await switch_model(
+        conversation, lambda: conversation.model_factory(config), alias=alias, selection=public,
+        create_router=(lambda: conversation.model_factory(config, max_tokens=600))
+            if conversation.intent_router is not None else None,
+        approve_images='image' in (config.input_modalities or ()), invalid=ConfigurationError)
+    conversation.model_config = config
     conversation.model_alias = alias
-    conversation.retired_model_clients.append(previous)
-    # Retired transports stay owned until session close; no requests use them.
-    if conversation.intent_router is not None:
-        prior_router = conversation.intent_router.client
-        if prior_router is not previous:
-            conversation.retired_model_clients.append(prior_router)
-        conversation.intent_router.client = router_client
     return {'alias': alias, 'provider': config.provider, 'model': config.model_id, 'changed': True}

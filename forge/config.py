@@ -12,7 +12,9 @@ from urllib.parse import urlsplit
 from dotenv import dotenv_values, load_dotenv, set_key
 
 
-DEFAULT_ANTHROPIC_BASE_URL = 'https://api.anthropic.com'
+from forge_core.models import PROVIDERS, ProviderConfig
+
+DEFAULT_ANTHROPIC_BASE_URL = PROVIDERS['anthropic'].endpoint
 DEFAULT_MODEL_MAX_TOKENS = 65_536
 DEFAULT_MODEL_CONTEXT_WINDOW = 262_144
 DEFAULT_MODEL_REQUEST_TIMEOUT_SECONDS = 120.0
@@ -28,7 +30,7 @@ USER_CONFIG_TEMPLATE = (
 USER_MODEL_FIELDS = {
     'FORGE_PROVIDER', 'FORGE_MODEL', 'FORGE_API_KEY', 'FORGE_BASE_URL',
     'FORGE_REASONING_EFFORT', 'MODEL_MAX_TOKENS', 'MODEL_CONTEXT_WINDOW',
-    'MODEL_REQUEST_TIMEOUT_SECONDS',
+    'MODEL_REQUEST_TIMEOUT_SECONDS', 'FORGE_INPUT_MODALITIES', 'FORGE_CHAT_TOKEN_FIELD',
 }
 
 
@@ -119,7 +121,7 @@ class ForgeConfig:
     input_modalities: tuple[str, ...] | None = None
 
     def __post_init__(self) -> None:
-        if self.provider not in {'anthropic', 'openai_responses', 'openai_chat', 'deepseek', 'gemini'} and not self.base_url:
+        if self.provider not in PROVIDERS and not self.base_url:
             raise ConfigurationError('Unknown providers require an explicit endpoint and a registered plugin')
         if self.chat_token_field not in {'max_tokens', 'max_completion_tokens'}:
             raise ConfigurationError('Invalid Chat Completions token field')
@@ -128,10 +130,7 @@ class ForgeConfig:
             raise ConfigurationError('Supported input modalities are text and image')
         api_key = self.api_key.strip()
         model_id = self.model_id.strip()
-        default_url = {'anthropic': DEFAULT_ANTHROPIC_BASE_URL,
-                       'openai_responses': 'https://api.openai.com/v1',
-                       'deepseek': 'https://api.deepseek.com', 'openai_chat': 'https://api.openai.com/v1',
-                       'gemini': 'https://generativelanguage.googleapis.com/v1beta'}.get(self.provider)
+        default_url = PROVIDERS[self.provider].endpoint if self.provider in PROVIDERS else None
         base_url = (default_url if self.base_url is None else self.base_url).strip().rstrip('/')
 
         if not api_key:
@@ -160,15 +159,17 @@ class ForgeConfig:
                 'MODEL_REQUEST_TIMEOUT_SECONDS must be between 10 and 600.'
             )
 
-        parsed_url = urlsplit(base_url)
-        if parsed_url.scheme not in {'http', 'https'} or not parsed_url.netloc:
-            raise ConfigurationError(
-                'ANTHROPIC_BASE_URL must be an absolute http(s) URL.'
-            )
-
         object.__setattr__(self, 'api_key', api_key)
         object.__setattr__(self, 'model_id', model_id)
         object.__setattr__(self, 'base_url', base_url)
+        if self.input_modalities is not None:
+            object.__setattr__(self, 'input_modalities', tuple(self.input_modalities))
+        if '?' in base_url:
+            raise ConfigurationError('Remove the query string from the base URL. Use a separate credential field.')
+        try:
+            ProviderConfig.from_profile(self)
+        except ValueError:
+            raise ConfigurationError('Invalid transport settings. ANTHROPIC_BASE_URL must be an absolute http(s) URL.') from None
 
     @classmethod
     def from_env(
@@ -223,10 +224,9 @@ class ForgeConfig:
             model_id=source.get('FORGE_MODEL') or source.get('MODEL_ID', ''),
             base_url=source.get('FORGE_BASE_URL') or source.get({
                 'anthropic': 'ANTHROPIC_BASE_URL', 'openai_responses': 'OPENAI_BASE_URL',
-                'deepseek': 'DEEPSEEK_BASE_URL', 'openai_chat': 'OPENAI_BASE_URL', 'gemini': 'GEMINI_BASE_URL'}.get(provider, ''), {
-                'anthropic': DEFAULT_ANTHROPIC_BASE_URL, 'openai_responses': 'https://api.openai.com/v1',
-                'deepseek': 'https://api.deepseek.com', 'openai_chat': 'https://api.openai.com/v1',
-                'gemini': 'https://generativelanguage.googleapis.com/v1beta'}.get(provider, '')),
+                'deepseek': 'DEEPSEEK_BASE_URL', 'openai_chat': 'OPENAI_BASE_URL', 'gemini': 'GEMINI_BASE_URL'}.get(provider, '')),
+            chat_token_field=source.get('FORGE_CHAT_TOKEN_FIELD') or 'max_completion_tokens',
+            input_modalities=tuple(value.split(',')) if (value := source.get('FORGE_INPUT_MODALITIES')) else None,
             reasoning_effort=source.get('FORGE_REASONING_EFFORT') or None,
             max_tokens=max_tokens,
             context_window=context_window,

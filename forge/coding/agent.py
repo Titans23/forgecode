@@ -19,7 +19,6 @@ from forge.permissions.policy import PermissionManager
 from forge.coding.intent_router import IntentRouter
 from forge_core.models.client import ModelClient
 from forge_core.events.conversation import VerificationEvidence
-from forge_core.runtime.turn_state import TurnState
 from forge.sessions.controls import SessionControls
 from forge.runtime.executor import ToolExecutor
 from forge.tools.base import ToolRegistry
@@ -52,7 +51,7 @@ def policy_for_session(session):
     return NeutralPolicy(session.completion_checks)
 
 
-class Conversation(SessionControls, _SharedConversation):
+class HostedConversation(SessionControls, _SharedConversation):
     '''Application features and interactive operations for the shared conversation.'''
 
     recorder_type = JournalRecorder
@@ -61,217 +60,19 @@ class Conversation(SessionControls, _SharedConversation):
         from forge.runtime.capabilities import capabilities_for
         return capabilities_for(self.client).accepts_images
 
-    def __init__(
-        self,
-        client: ModelClient | None = None,
-        system_prompt: str | None = None,
-        tools: list[dict[str, Any]] | None = None,
-        registry: ToolRegistry | None = None,
-        task_policy: TaskPolicy | None = None,
-        context_config: CompactionConfig | None = None,
-        context_root: Path | None = None,
-        max_protocol_recoveries: int = 2,
-        max_tool_protocol_recoveries: int = 6,
-        max_output_continuations: int = 2,
-        initial_messages: list[dict[str, Any]] | None = None,
-        active_task: ActiveTask | None = None,
-        session_journal: SessionJournal | None = None,
-        checkpoint_store: CheckpointStore | None = None,
-        session_store: SessionStore | None = None,
-        hook_manager: HookManager | None = None,
-        permission_manager: PermissionManager | None = None,
-        mcp_manager: MCPClientManager | None = None,
-        skill_manager: SkillManager | None = None,
-        intent_router: IntentRouter | None = None,
-        include_task_tools: bool = True,
-        task_relation: str | None = None,
-        tool_backend: Any | None = None,
-        owns_tool_backend: bool = True,
-        event_recorder: Any | None = None,
-        turn_baseline_handler: Any | None = None,
-        max_parallel_tools: int = 10,
-        caller_deadline: float | None = None,
-        coding: bool = True,
-        features: frozenset[str] | None = None,
-        turn_policy_factory=None,
-        **legacy_options,
-    ) -> None:
-        if type(max_parallel_tools) is not int or max_parallel_tools < 1:
-            raise ValueError('max_parallel_tools must be a positive integer')
-        self.max_parallel_tools = max_parallel_tools
-        self.caller_deadline = caller_deadline
-        self.coding = coding
-        from forge.agents import CODING_FEATURES, CORE_SYSTEM_PROMPT
-        self.features = frozenset(CODING_FEATURES if features is None and coding else features or ())
-        if tools is not None and registry is not None:
-            raise ValueError('Pass tools or registry, not both.')
-        if task_relation not in {None, 'new', 'active'}:
-            raise ValueError('Explicit task_relation must be new or active.')
-        self.task_relation = task_relation
-        import warnings
-        retired = {'repeated_tool_limit', 'stagnation_warning', 'stagnation_limit',
-                   'change_exploration_limit', 'completion_decision_limit', 'mutation_recovery_limit'}
-        unknown = legacy_options.keys() - retired
-        if unknown:
-            raise TypeError('Unexpected Conversation options: ' + ', '.join(sorted(unknown)))
-        for name in legacy_options:
-            warnings.warn(f'{name} is deprecated and ignored; remove it from the caller.',
-                          DeprecationWarning, stacklevel=2)
-        self.event_recorder = event_recorder
-        self.owns_tool_backend = owns_tool_backend
-        self.turn_baseline_handler = turn_baseline_handler
-        if max_protocol_recoveries < 0:
-            raise ValueError('max_protocol_recoveries must not be negative')
-        if max_tool_protocol_recoveries < 1:
-            raise ValueError(
-                'max_tool_protocol_recoveries must be positive'
-            )
-        if max_output_continuations < 0:
-            raise ValueError('max_output_continuations must not be negative')
-        if client is None:
-            from forge.runtime.factory import create_model_client
-            client = create_model_client()
-        self.client = client
-        self.retired_model_clients = []
-        self.role_model_clients = {}
-        self.system_prompt = (
-            system_prompt
-            if system_prompt is not None
-            else (load_system_prompt() if coding else CORE_SYSTEM_PROMPT)
-        )
-        self._init_history(initial_messages, session_journal, hook_manager)
-        self._verification_history: list[VerificationEvidence] = []
+    # Host controls remain available without instantiating any coding services.
+    coding = False
+    features = frozenset()
+    working_state = workspace_tracker = task_manager = completion_gate = None
+    command_jobs = mcp_manager = intent_router = checkpoint_store = skill_manager = None
+    _last_repository_context = ''
+
+    def __init__(self, *, session_store, context_root, **kwargs):
+        super().__init__(**kwargs)
+        self.context_root = context_root
         self.session_store = session_store
-        self.checkpoint_store = checkpoint_store
-        self.registry = registry
-        tracker = (
-            getattr(registry, 'workspace_tracker', None)
-            if registry is not None
-            else None
-        )
-        if task_policy is not None and tracker is None:
-            raise ValueError(
-                'task_policy requires a ToolRegistry with a '
-                'WorkspaceTracker'
-            )
-        self.workspace_tracker: WorkspaceTracker | None = tracker
-        resolved_context_root = (
-            context_root
-            if context_root is not None
-            else tracker.root
-            if tracker is not None
-            else Path.cwd()
-        )
-        self.context_root = resolved_context_root
-        self.task_manager = None
-        if 'tasks' in self.features:
-            from forge.tasks.manager import TaskManager
-            self.task_manager = TaskManager(resolved_context_root)
-            self.task_manager.restore(active_task)
-        elif active_task is not None or task_policy is not None or intent_router is not None:
-            raise ValueError('Stored tasks, routing and task policies require the tasks feature')
-        self.permission_manager = permission_manager or PermissionManager(
-            resolved_context_root,
-            journal=session_journal,
-        )
-        self.mcp_manager = mcp_manager
-        skill_tool = (
-            registry.implementation('load_skill')
-            if registry is not None
-            else None
-        )
-        self.skill_manager = skill_manager or getattr(
-            skill_tool,
-            'manager',
-            None,
-        )
-        self.intent_router = intent_router
-        if self.mcp_manager is not None:
-            self.mcp_manager.bind(
-                self.permission_manager,
-                session_journal,
-            )
-        self.working_state = None
-        if self.coding:
-            from forge.context.working import WorkingState
-            self.working_state = WorkingState()
-        self.command_jobs = None
-        if registry is not None and registry.has_background_tools:
-            from forge.runtime.jobs import CommandJobs
-            self.command_jobs = CommandJobs(limit=max_parallel_tools, journal=session_journal,
-                                            caller_deadline=caller_deadline)
-            self.command_jobs.attach_controls(registry, resolved_context_root)
-        if registry is not None and include_task_tools and self.task_manager is not None:
-            from forge.tools.task import create_task_tools
-            for task_tool in create_task_tools(
-                resolved_context_root,
-                self.task_manager,
-            ):
-                registry.register(task_tool)
-        self.tools = registry.definitions if registry is not None else tools
-        self.finish_protocol = registry is not None and registry.has_submission
-        self.context = ContextManager(
-            self.messages,
-            resolved_context_root,
-            context_config,
-            repository_enabled='repository' in self.features,
-        )
-        if (
-            registry is not None
-            and registry.include_artifact_reader
-            and 'read_context_artifact' not in registry.names
-        ):
-            from forge.tools.context import ReadContextArtifactTool
-            registry.register(ReadContextArtifactTool(resolved_context_root, self.context))
-        self.turn_state: TurnState | None = None
-        # Task evidence outlives an individual TurnRunner. Recovery populates
-        # this collection from durable observations, never from model summaries.
-        if self.task_manager is not None:
-            self.task_manager.evidence_provider = lambda: tuple(
-                item for item in self.verification_history
-                if item.task_id == (self.active_task.id if self.active_task else ''))
-        path_resolver = None
-        if registry is not None and coding:
-            from forge.tools.paths import checkpoint_mutation_paths, mutation_target_paths
-            if getattr(tool_backend, 'observer', None):
-                def path_resolver(call):
-                    return mutation_target_paths(call, maximum=None)
-            else:
-                def path_resolver(call):
-                    return checkpoint_mutation_paths(resolved_context_root, call)
-        self.tool_executor = (
-            ToolExecutor(
-                registry,
-                self.permission_manager,
-                workspace_tracker=self.workspace_tracker,
-                hook_runner=self._emit_hook,
-                session_journal=session_journal,
-                checkpoint_store=checkpoint_store,
-                path_resolver=path_resolver,
-                hook_context_sink=self._queue_hook_context,
-                backend=tool_backend,
-                jobs=self.command_jobs,
-            )
-            if registry is not None
-            else None
-        )
-        if task_policy is not None:
-            from forge.coding.completion import CompletionGate
-        self.completion_gate = (
-            CompletionGate(tracker.root, task_policy)
-            if tracker is not None and task_policy is not None
-            else None
-        )
-        if tracker is not None:
-            tracker.full_inventory = self.completion_gate is not None
-        self.completion_checks = {}
-        if turn_policy_factory is None:
-            turn_policy_factory = policy_for_session
-        self.turn_policy = turn_policy_factory(self)
-        self.max_protocol_recoveries = max_protocol_recoveries
-        self.max_tool_protocol_recoveries = max_tool_protocol_recoveries
-        self.max_output_continuations = max_output_continuations
-        self._last_repository_context = self._repository_context('')
+        self._verification_history = []
+        self.finish_protocol = False
 
     @property
     def active_task(self):
@@ -290,19 +91,18 @@ class Conversation(SessionControls, _SharedConversation):
         self._verification_history[:] = value
 
     def _require_idle(self):
-        if self._running:
+        if self._running or self._close_task is not None or getattr(self, '_switching', False):
             raise RuntimeError('Cancel the active turn before changing session history')
 
     def create_role_client(self, role):
-        from forge.runtime.factory import config_for_role
-        return self.model_factory(config_for_role(self, role))
+        from forge.runtime.factory import create_role_model
+        return create_role_model(self, role)
 
     def summary_model_client(self):
-        if not getattr(getattr(self, 'agent_definition', None), 'role_models', {}).get('summary'):
+        if (not getattr(getattr(self, 'agent_definition', None), 'role_models', {}).get('summary')
+                and not getattr(getattr(self, 'session_options', None), 'model_strategy', None)):
             return self.client
-        if 'summary' not in self.role_model_clients:
-            self.role_model_clients['summary'] = self.create_role_client('summary')
-        return self.role_model_clients['summary']
+        return self.role_client('summary', lambda: self.create_role_client('summary'))
 
     def _repository_context(self, query: str) -> str:
         if not self.coding:
@@ -445,6 +245,200 @@ class Conversation(SessionControls, _SharedConversation):
         if report.success and self.session_journal is not None:
             self.session_journal.record_context_compacted(self.messages)
         return report
+
+
+class Conversation(HostedConversation):
+    """Legacy injectable constructor and the workspace-specific implementation."""
+
+    def __init__(
+        self,
+        client: ModelClient | None = None,
+        system_prompt: str | None = None,
+        tools: list[dict[str, Any]] | None = None,
+        registry: ToolRegistry | None = None,
+        task_policy: TaskPolicy | None = None,
+        context_config: CompactionConfig | None = None,
+        context_root: Path | None = None,
+        max_protocol_recoveries: int = 2,
+        max_tool_protocol_recoveries: int = 6,
+        max_output_continuations: int = 2,
+        initial_messages: list[dict[str, Any]] | None = None,
+        active_task: ActiveTask | None = None,
+        session_journal: SessionJournal | None = None,
+        checkpoint_store: CheckpointStore | None = None,
+        session_store: SessionStore | None = None,
+        hook_manager: HookManager | None = None,
+        permission_manager: PermissionManager | None = None,
+        mcp_manager: MCPClientManager | None = None,
+        skill_manager: SkillManager | None = None,
+        intent_router: IntentRouter | None = None,
+        include_task_tools: bool = True,
+        task_relation: str | None = None,
+        tool_backend: Any | None = None,
+        owns_tool_backend: bool = True,
+        event_recorder: Any | None = None,
+        turn_baseline_handler: Any | None = None,
+        max_parallel_tools: int = 10,
+        caller_deadline: float | None = None,
+        coding: bool = True,
+        features: frozenset[str] | None = None,
+        turn_policy_factory=None,
+        **legacy_options,
+    ) -> None:
+        self.coding = coding
+        from forge.agents import CODING_FEATURES, CORE_SYSTEM_PROMPT
+        self.features = frozenset(CODING_FEATURES if features is None and coding else features or ())
+        if task_relation not in {None, 'new', 'active'}:
+            raise ValueError('Explicit task_relation must be new or active.')
+        self.task_relation = task_relation
+        import warnings
+        retired = {'repeated_tool_limit', 'stagnation_warning', 'stagnation_limit',
+                   'change_exploration_limit', 'completion_decision_limit', 'mutation_recovery_limit'}
+        unknown = legacy_options.keys() - retired
+        if unknown:
+            raise TypeError('Unexpected Conversation options: ' + ', '.join(sorted(unknown)))
+        for name in legacy_options:
+            warnings.warn(f'{name} is deprecated and ignored; remove it from the caller.',
+                          DeprecationWarning, stacklevel=2)
+        if client is None:
+            from forge.runtime.factory import create_model_client
+            client = create_model_client()
+        if system_prompt is None:
+            system_prompt = load_system_prompt() if coding else CORE_SYSTEM_PROMPT
+        self.initialize_session(
+            client, tools=tools, registry=registry, system_prompt=system_prompt, permission_manager=permission_manager,
+            initial_messages=initial_messages, session_journal=session_journal, hook_manager=hook_manager,
+            event_recorder=event_recorder, caller_deadline=caller_deadline, max_parallel_tools=max_parallel_tools,
+            max_protocol_recoveries=max_protocol_recoveries, max_tool_protocol_recoveries=max_tool_protocol_recoveries,
+            max_output_continuations=max_output_continuations)
+        self.owns_tool_backend = owns_tool_backend
+        self.turn_baseline_handler = turn_baseline_handler
+        self._verification_history: list[VerificationEvidence] = []
+        self.session_store = session_store
+        self.checkpoint_store = checkpoint_store
+        tracker = (
+            getattr(registry, 'workspace_tracker', None)
+            if registry is not None
+            else None
+        )
+        if task_policy is not None and tracker is None:
+            raise ValueError(
+                'task_policy requires a ToolRegistry with a '
+                'WorkspaceTracker'
+            )
+        self.workspace_tracker: WorkspaceTracker | None = tracker
+        resolved_context_root = (
+            context_root
+            if context_root is not None
+            else tracker.root
+            if tracker is not None
+            else Path.cwd()
+        )
+        self.context_root = resolved_context_root
+        self.task_manager = None
+        if 'tasks' in self.features:
+            from forge.tasks.manager import TaskManager
+            self.task_manager = TaskManager(resolved_context_root)
+            self.task_manager.restore(active_task)
+        elif active_task is not None or task_policy is not None or intent_router is not None:
+            raise ValueError('Stored tasks, routing and task policies require the tasks feature')
+        self.permission_manager = permission_manager or PermissionManager(
+            resolved_context_root,
+            journal=session_journal,
+        )
+        self.mcp_manager = mcp_manager
+        skill_tool = (
+            registry.implementation('load_skill')
+            if registry is not None
+            else None
+        )
+        self.skill_manager = skill_manager or getattr(
+            skill_tool,
+            'manager',
+            None,
+        )
+        self.intent_router = intent_router
+        if self.mcp_manager is not None:
+            self.mcp_manager.bind(
+                self.permission_manager,
+                session_journal,
+            )
+        self.working_state = None
+        if self.coding:
+            from forge.context.working import WorkingState
+            self.working_state = WorkingState()
+        self.command_jobs = None
+        if registry is not None and registry.has_background_tools:
+            from forge.runtime.jobs import CommandJobs
+            self.command_jobs = CommandJobs(limit=max_parallel_tools, journal=session_journal,
+                                            caller_deadline=caller_deadline)
+            self.command_jobs.attach_controls(registry, resolved_context_root)
+        if registry is not None and include_task_tools and self.task_manager is not None:
+            from forge.tools.task import create_task_tools
+            for task_tool in create_task_tools(
+                resolved_context_root,
+                self.task_manager,
+            ):
+                registry.register(task_tool)
+        self.tools = registry.definitions if registry is not None else tools
+        self.finish_protocol = registry is not None and registry.has_submission
+        self.context = ContextManager(
+            self.messages,
+            resolved_context_root,
+            context_config,
+            repository_enabled='repository' in self.features,
+        )
+        if (
+            registry is not None
+            and registry.include_artifact_reader
+            and 'read_context_artifact' not in registry.names
+        ):
+            from forge.tools.context import ReadContextArtifactTool
+            registry.register(ReadContextArtifactTool(resolved_context_root, self.context))
+        # Task evidence outlives an individual TurnRunner. Recovery populates
+        # this collection from durable observations, never from model summaries.
+        if self.task_manager is not None:
+            self.task_manager.evidence_provider = lambda: tuple(
+                item for item in self.verification_history
+                if item.task_id == (self.active_task.id if self.active_task else ''))
+        path_resolver = None
+        if registry is not None and coding:
+            from forge.tools.paths import checkpoint_mutation_paths, mutation_target_paths
+            if getattr(tool_backend, 'observer', None):
+                def path_resolver(call):
+                    return mutation_target_paths(call, maximum=None)
+            else:
+                def path_resolver(call):
+                    return checkpoint_mutation_paths(resolved_context_root, call)
+        self.tool_executor = (
+            ToolExecutor(
+                registry,
+                self.permission_manager,
+                workspace_tracker=self.workspace_tracker,
+                hook_runner=self._emit_hook,
+                session_journal=session_journal,
+                checkpoint_store=checkpoint_store,
+                path_resolver=path_resolver,
+                hook_context_sink=self._queue_hook_context,
+                backend=tool_backend,
+                jobs=self.command_jobs,
+            )
+            if registry is not None
+            else None
+        )
+        if task_policy is not None:
+            from forge.coding.completion import CompletionGate
+        self.completion_gate = (
+            CompletionGate(tracker.root, task_policy)
+            if tracker is not None and task_policy is not None
+            else None
+        )
+        if tracker is not None:
+            tracker.full_inventory = self.completion_gate is not None
+        if turn_policy_factory is None:
+            turn_policy_factory = policy_for_session
+        self.turn_policy = turn_policy_factory(self)
+        self._last_repository_context = self._repository_context('')
 
     async def _close_jobs(self):
         if self.command_jobs is not None:

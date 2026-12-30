@@ -36,6 +36,8 @@ class RuntimeBindings:
     model_environment: dict = field(default_factory=dict)
     caller_deadline: float | None = None
     legacy_tool_catalog: bool = False  # Older application RPC clients cannot select a tool composition.
+    model_plan: Any | None = None
+    default_config: ForgeConfig | None = None
 
     def conversation_options(self):
         options = {'tool_backend': self.backend, 'event_recorder': self.recorder,
