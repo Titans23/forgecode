@@ -22,6 +22,20 @@ def test_profile_separates_wall_time_from_cases_and_marks_small_samples(tmp_path
         profile([[]])
 
 
+def test_platform_specific_profiles_cannot_be_mixed(tmp_path):
+    reports = []
+    for platform in ('linux', 'win32'):
+        folder = tmp_path / platform
+        folder.mkdir()
+        report = folder / 'junit.xml'
+        report.write_text('<testsuite time="1"><testcase classname="tests.a" name="fast" time="1"/></testsuite>')
+        (folder / 'inventory.json').write_text(json.dumps({'platform': platform}))
+        assert profile([[report]])['platform'] == platform
+        reports.append([report])
+    with pytest.raises(ValueError, match='Separate platforms'):
+        profile(reports)
+
+
 @pytest.mark.parametrize('count', [2, 3])
 def test_partition_uses_whole_modules_is_disjoint_and_input_order_independent(count):
     from scripts.test_partition import partition
@@ -80,13 +94,13 @@ def test_ci_summary_ranks_slow_modules_across_shards_without_showing_parameters(
     assert 'tests.shared` | 6.0' in report and 'private input' not in report
 
 
-def test_platform_aggregates_only_matching_complete_partitions(tmp_path):
+@pytest.mark.parametrize('target,platform', [('ubuntu-24.04', 'linux'), ('windows-2025', 'win32')])
+def test_platform_aggregates_only_matching_complete_partitions(tmp_path, target, platform):
     from scripts.evidence_gate import verify_platform
     from scripts.test_partition import partition
     from scripts.feedback import junit_id
     from tests.implementation.unit.test_gates import write
 
-    target = 'ubuntu-24.04'
     inputs = dict(head='1' * 40, locks={'uv.lock': '2' * 64}, run_id='15', attempt='3')
     def verify():
         return verify_platform(tmp_path, target, 2, **inputs)
@@ -98,17 +112,21 @@ def test_platform_aggregates_only_matching_complete_partitions(tmp_path):
             directory = folder / 'implementation' / key
             directory.mkdir(parents=True)
             row = {'suite': suite, 'evidence_id': key, 'git_commit': inputs['head'],
-                   'dependency_lock_hash': inputs['locks'], 'platform': 'linux',
+                   'dependency_lock_hash': inputs['locks'], 'platform': platform,
                    'source_inventory_hash': 'a' * 64, 'prepared_source_hash': 'a' * 64,
                    'status': 'pass', 'exit_code': 0}
             if suite in {'unit', 'portable'}:
                 expected = [f'tests/{suite}/test_{m}.py::test_ok' for m in ('a', 'b')]
-                node, = partition(expected, 2)[i - 1]
+                if suite == 'portable':
+                    expected = ['tests/implementation/integration/test_' + name + '.py::test_ok'
+                                for name in ('observability_client', 'process_worker')]
+                    assert partition(expected, 2, platform='linux') != partition(expected, 2, platform='win32')
+                node, = partition(expected, 2, platform=platform)[i - 1]
                 module, name = junit_id(node)
                 report = directory / 'junit.xml'
                 report.write_text(f'<testsuite><testcase classname="{module}" name="{name}"/></testsuite>')
                 inv = directory / 'inventory.json'
-                write(inv, {'tests': {node: 'unit'}, 'platform': 'linux',
+                write(inv, {'tests': {node: 'unit'}, 'platform': platform,
                             'shard': {'count': 2, 'index': i, 'expected': expected}})
                 row.update(tests=dict(collected=1, skipped=0, errors=0, failures=0),
                            inventory_hash=sha256(inv.read_bytes()).hexdigest(), shard=[i, 2])
@@ -126,7 +144,8 @@ def test_platform_aggregates_only_matching_complete_partitions(tmp_path):
             with pytest.raises(FileNotFoundError):
                 verify()
     assert verify() == {'unit': 2, 'portable': 2}
-    for key, val in [('attempt', '4'), ('run_id', '16'), ('target', 'windows-2025'),
+    other = 'windows-2025' if platform == 'linux' else 'ubuntu-24.04'
+    for key, val in [('attempt', '4'), ('run_id', '16'), ('target', other),
                      ('shard', [1, 2]), ('scope', 'fast'), ('evidence', records[1:])]:
         write(path, {**receipt, key: val})
         with pytest.raises(ValueError):
@@ -143,7 +162,8 @@ def test_platform_aggregates_only_matching_complete_partitions(tmp_path):
         file.write_bytes(raw)
     # Even a rehashed duplicate with unchanged counts cannot substitute for a missing test.
     rows = json.loads(inv.read_bytes())
-    rows['tests'] = {rows['shard']['expected'][0]: 'unit'}
+    duplicate, = set(rows['shard']['expected']) - rows['tests'].keys()
+    rows['tests'] = {duplicate: 'unit'}
     write(inv, rows)
     records[-1]['inventory_hash'] = sha256(inv.read_bytes()).hexdigest()
     write(folder / 'implementation/evidence' / (records[-1]['evidence_id'] + '.json'), records[-1])

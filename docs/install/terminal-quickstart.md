@@ -279,7 +279,7 @@ uv run --no-sync python scripts/check_core_release.py --manifest /path/to/manife
 
 阶段结束时如该提交没有完整结果，在 `main` 手动运行上述工作流并核对 SHA。每周一 UTC 03:17 也会完整回归。勾选 `observe_fast` 可额外测量 CLI 定向检查，不会缩小验收范围。分组失败时查看对应的 `portable-平台-编号` 附件。重跑请选择全部作业，避免混用不同尝试的证据。
 
-按同一平台整理 JUnit 耗时可用 `python scripts/test_partition.py --run unit.xml portable.xml`，多次运行可重复传入 `--run`。每组传入该次全部分片，分片时间之和代表测试工作量。端到端延迟从工作流开始和结束时间计算。
+按同一平台整理 JUnit 耗时可用 `python scripts/test_partition.py --run unit.xml portable.xml`，多次运行可重复传入 `--run`。每组传入该次全部分片，分片时间之和代表测试工作量。保留各分片旁的 `inventory.json`，避免混用平台。没有清单的独立 XML 只能单独汇总。参考同平台多轮模块耗时中位数调整 `scripts/test_partition.py` 中的权重，按整模块分配。汇总端依据测试实际运行的平台重建分片。端到端延迟从工作流开始和结束时间计算。
 
 `Verify terminal distribution` 和 `package-manual.yml` 在受保护的主分支手动验证交付，不会发布制品。独立的 [Pi 对比](../../benchmark/README.md#确定性-pi-对照)只接受手动触发。
 

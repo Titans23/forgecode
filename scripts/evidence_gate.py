@@ -86,7 +86,7 @@ def _partition_tests(bundle, record, index, count):
             or [plan['index'], plan['count']] != [index, count]):
         raise ValueError('Partition assignment mismatch')
     expected = plan['expected']
-    selected = partition(expected, count)[index - 1]
+    selected = partition(expected, count, platform=record['platform'])[index - 1]
     xml = owned_file(bundle, folder + 'junit.xml')
     cases = [(t.get('classname'), t.get('name')) for t in ET.parse(xml).iter('testcase')]
     if (set(data['tests']) != selected or len(cases) != len(selected)

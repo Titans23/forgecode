@@ -5,6 +5,7 @@ import json
 from math import ceil, isfinite
 from pathlib import Path
 from statistics import median
+import sys
 import xml.etree.ElementTree as ET
 
 
@@ -34,7 +35,17 @@ COSTS = {
 }
 
 
-def partition(nodeids, count, *, weights=None):
+# Relative weights from three complete Windows profiles, adjusted for removed setup.
+# Keep the portable defaults on other platforms. Never read machine-local timings
+# during collection: the verifier must reproduce the same plan on another host.
+WINDOWS_COSTS = {
+    'evals/test_runner.py': 76, 'evals/test_native_swe.py': 34, 'test_customization.py': 19,
+    'implementation/integration/test_file_worker.py': 18,
+    'implementation/integration/test_observability_client.py': 11,
+}
+
+
+def partition(nodeids, count, *, weights=None, platform=None):
     """Longest module first, stable on ties, keeping module fixtures together."""
     if type(count) is not int or not 1 <= count <= 3:
         raise ValueError('Expected one to three shards')
@@ -48,9 +59,12 @@ def partition(nodeids, count, *, weights=None):
         modules[path].append(nodeid)
     if len(modules) < count:
         raise ValueError('Empty shard would hide a collection error')
+    platform = sys.platform if platform is None else platform
+    costs = COSTS | WINDOWS_COSTS if platform == 'win32' else COSTS
+
     def cost(path):
         # A profile may refine estimates but cannot add or remove a test.
-        value = (weights or {}).get(path, COSTS.get(path[6:], max(1, min(len(modules[path]) / 8, 4))))
+        value = (weights or {}).get(path, costs.get(path[6:], max(1, min(len(modules[path]) / 8, 4))))
         if not isinstance(value, (int, float)) or not isfinite(value) or value < 0:
             raise ValueError('Invalid module weight')
         return max(.01, value)
@@ -88,12 +102,18 @@ def summary(values):
 def profile(runs):
     """Each group is one platform run with disjoint JUnit reports."""
     walls = []
+    platforms = set()
     cases, modules = defaultdict(list), defaultdict(list)
     for reports in runs:
         seen = set()
         costs = Counter()
         elapsed = 0
         for path in reports:
+            inventory = Path(path).with_name('inventory.json')
+            platform = json.loads(inventory.read_bytes())['platform'] if inventory.is_file() else None
+            platforms.add(platform)
+            if len(platforms) > 1:
+                raise ValueError('Separate platforms and unlabelled reports before profiling')
             wall, tests = timings(path)
             if seen.intersection(tests):
                 raise ValueError('Overlapping reports in one platform run')
@@ -108,7 +128,7 @@ def profile(runs):
         for module, seconds in costs.items():
             modules[module].append(seconds)
     ranked = sorted(cases, key=lambda key: (-median(cases[key]), key))
-    return {'suite_seconds_sum': summary(walls), 'top100': ranked[:100],
+    return {'platform': next(iter(platforms), None), 'suite_seconds_sum': summary(walls), 'top100': ranked[:100],
             'modules': {key: summary(values) for key, values in modules.items()},
             'cases': {key: summary(cases[key]) for key in ranked}}
 
