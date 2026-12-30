@@ -117,14 +117,15 @@ class FileToolBackend:
                 return ToolResult.fail(error.kind, redact_text(str(error)), details=details,
                     metadata={'execution_boundary': self.mode + '-file-worker', **facts})
         # These tools mutate trusted task state or dispatch Explore with this same
-        # backend. Hooks/MCP/skill extensions cannot inherit a sandbox label.
+        # backend. A different backend would bypass the parent session policy.
         safe_control = {'finish_task', 'review_delivery', 'load_skill', 'read_skill_resource',
             'task_get', 'task_plan', 'task_update', 'task_revise_requirement', 'read_context_artifact'}
         if call.name == 'explore_repository':
             from forge.subagents.explore import ExploreRepositoryTool
             implementation = registry.implementation(call.name)
-            if type(implementation) is ExploreRepositoryTool and implementation.tool_backend is self:
-                return await registry.execute(call.name, call.arguments)
+            if type(implementation) is not ExploreRepositoryTool or implementation.tool_backend is not self:
+                return ToolResult.fail('CAPABILITY_UNSATISFIED', 'Explore must use the parent tool backend.')
+            return await registry.execute(call.name, call.arguments)
         if call.name in safe_control and registry.provenance(call.name).get('source') == 'builtin':
             return await registry.execute(call.name, call.arguments)
         if self.mode == 'local-trusted':

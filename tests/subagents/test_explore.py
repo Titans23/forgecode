@@ -255,11 +255,11 @@ def test_raw_exploration_stays_out_of_parent_result(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize('mode', ['workspace-write', 'read-only', 'local-trusted'])
 def test_explore_borrows_parent_backend_and_parent_can_continue(tmp_path, mode):
-    from forge.tools.file_backend import FileToolBackend
-    from forge.tools.base import ToolRegistry, ToolResult
+    from forge.tools.file_backend import FileToolBackend, PolicyToolBackend
+    from forge.tools.base import ToolRegistry
 
     class Observer:
-        native = SimpleNamespace(mode=mode) if mode != 'local-trusted' else None
+        policy = {'execution_mode': mode}
         closed = False
 
         async def close(self):
@@ -267,7 +267,8 @@ def test_explore_borrows_parent_backend_and_parent_can_continue(tmp_path, mode):
             return {'state': 'clean'}
 
     observer = Observer()
-    backend = FileToolBackend(observer)
+    backend = FileToolBackend(observer) if mode == 'local-trusted' else PolicyToolBackend(observer)
+    assert backend.mode == mode
     client = FakeExploreClient(valid_report())
     tool = ExploreRepositoryTool(tmp_path, client_factory=lambda: client, tool_backend=backend)
     registry = ToolRegistry([tool])
@@ -284,10 +285,12 @@ def test_explore_borrows_parent_backend_and_parent_can_continue(tmp_path, mode):
     asyncio.run(run())
 
 
-def test_restricted_backend_rejects_explore_with_another_execution_boundary(tmp_path):
-    from forge.tools.file_backend import FileToolBackend
+@pytest.mark.parametrize('mode', ['workspace-write', 'read-only', 'local-trusted'])
+def test_backend_rejects_explore_with_another_execution_boundary(tmp_path, mode):
+    from forge.tools.file_backend import FileToolBackend, PolicyToolBackend
     from forge.tools.base import ToolRegistry
-    backend = FileToolBackend(SimpleNamespace(native=SimpleNamespace(mode='workspace-write')))
+    observer = SimpleNamespace(policy={'execution_mode': mode})
+    backend = FileToolBackend(observer) if mode == 'local-trusted' else PolicyToolBackend(observer)
     client = FakeExploreClient(valid_report())
     tool = ExploreRepositoryTool(tmp_path, client_factory=lambda: client)
     result = asyncio.run(backend.execute(ToolCall(0, 'unbound', tool.name,

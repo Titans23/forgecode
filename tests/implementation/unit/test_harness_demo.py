@@ -48,7 +48,10 @@ def test_scripted_model_emits_explicit_synthetic_usage():
     demo = load_demo()
     async def collect():
         return [event async for event in demo.ScriptedClient().stream([])]
-    usage, call, terminal = asyncio.run(collect())
+    usage, read, call, terminal = asyncio.run(collect())
+    assert read.tool_call.name == 'read_file' and read.tool_call.index == 0
+    assert read.tool_call.arguments['path'] == call.tool_call.arguments['path'] == 'value.txt'
+    assert call.tool_call.index == 1
     assert isinstance(terminal, demo.ModelResponseCompleted)
     assert isinstance(usage, demo.ModelUsageUpdate)
     assert usage.usage == demo.TokenUsage(10, 2)

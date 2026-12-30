@@ -1,9 +1,9 @@
 {
   "baseline_commit": "e37e09a514f3bfdf7888e45ea25a3dcc10d961b3",
-  "tool_definitions_review": "run_command explains the 120-second default for finite commands, explicit limits for longer installs and builds, and foreground execution and readiness for managed services. Session services use a positive timeout or run without a command timeout when omitted or null. Hashes cover the actual Windows and Linux base tool definitions.",
+  "tool_definitions_review": "run_command explains the 120-second default for finite commands, explicit limits for longer installs and builds, and foreground execution and readiness for managed services. Session services use a positive timeout or run without a command timeout when omitted or null. Command descriptions identify persistent host execution. Per-operation permission descriptions distinguish scoped file writes from host access. Hashes cover the actual Windows and Linux base tool definitions.",
   "tool_definitions_sha256_by_os": {
-    "nt": "c76286675e6e2f762e7777f764b4ae5d061c577ca777684e53c482f194774c7a",
-    "posix": "1f87f6b72a2b4101fd83c2cedabd4dcc32a5fb04f0a67044b73c1450ac444a3f"
+    "nt": "6e2877dcc272b652b7cd6bca94a37d305df2feeb6f4613d9d95edb70bc988f33",
+    "posix": "f2c46f1995c438b29428b4b610f46e9acb1c180f5fc5ddfb13073c3d5cbd10b9"
   },
   "tools": [
     "list_directory",

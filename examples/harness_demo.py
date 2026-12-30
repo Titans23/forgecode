@@ -55,7 +55,9 @@ class ScriptedClient:
         name, arguments = steps[self.calls - 1]
         # Protocol fixture values only, never measured provider token costs.
         yield ModelUsageUpdate(usage=TokenUsage(10, 2))
-        yield ModelToolCallCompleted(ToolCall(0, f'demo-{self.calls}', name, arguments))
+        if self.calls == 1:
+            yield ModelToolCallCompleted(ToolCall(0, 'demo-read', 'read_file', {'path': 'value.txt'}))
+        yield ModelToolCallCompleted(ToolCall(1 if self.calls == 1 else 0, f'demo-{self.calls}', name, arguments))
         yield ModelResponseCompleted('tool_use')
 
 

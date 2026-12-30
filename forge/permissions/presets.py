@@ -37,7 +37,7 @@ def current_permission(manager) -> PermissionPreset | None:
 def describe_permissions(manager) -> str:
     preset = current_permission(manager)
     lines = ([f'权限：{preset.label} ({preset.name})', preset.description] if preset else
-             ['权限：自定义组合', f'沙盒：{manager.execution_mode or "未配置"}；审批策略：{manager.mode}'])
+             ['权限：自定义组合', f'访问模式：{manager.execution_mode or "未配置"}；审批策略：{manager.mode}'])
     counts = (len(manager.user_rules), len(manager.project_rules), len(manager.session_rules))
     if any(counts):
         lines.append(f'附加规则：用户 {counts[0]}，项目 {counts[1]}，会话 {counts[2]}。')

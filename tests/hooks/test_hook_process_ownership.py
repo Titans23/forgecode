@@ -1,4 +1,4 @@
-"""Real Hook subprocess ownership, without model calls or sandbox claims."""
+"""Real Hook subprocess ownership, without model calls."""
 import asyncio
 import json
 import os
@@ -26,7 +26,7 @@ def hook_with_child(root: Path, mode: str) -> HookSpec:
         "from pathlib import Path\n"
         "import json, subprocess, sys, time\n"
         "json.load(sys.stdin)\n"
-        "subprocess.Popen([sys.executable, 'child.py'], stdin=subprocess.DEVNULL, "
+        "subprocess.Popen([sys.executable, '-I', '-S', 'child.py'], stdin=subprocess.DEVNULL, "
         "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
         "while not Path('heartbeat').exists(): time.sleep(.01)\n"
         "if sys.argv[1] == 'normal':\n"
@@ -39,7 +39,8 @@ def hook_with_child(root: Path, mode: str) -> HookSpec:
         "    while not Path('stop').exists() and time.monotonic() < deadline: time.sleep(.02)\n",
         encoding='utf-8',
     )
-    return HookSpec(id='owned-tree', command=(sys.executable, str(script), mode),
+    # Both scripts use only the standard library. Skip site startup inside the timeout.
+    return HookSpec(id='owned-tree', command=(sys.executable, '-I', '-S', str(script), mode),
         timeout_seconds=2 if mode == 'timeout' else 8)
 
 

@@ -30,9 +30,9 @@ class ToolInput(BaseModel):
 
 class SandboxInput(ToolInput):
     sandbox_permissions: Literal['workspace-write', 'danger-full-access'] | None = Field(
-        default=None, description='Request a wider sandbox mode for this operation only, with justification. '
-        'After an actual sandbox denial or initialization failure, request the narrowest wider mode needed '
-        'for the same operation. Explicit one-shot approval is required; the session default stays unchanged. '
+        default=None, description='Request the narrowest wider access for this operation only. '
+        'workspace-write allows scoped file writes. danger-full-access runs on the host. '
+        'Explicit one-shot approval is required. The session default stays unchanged. '
         'Do not retry an indeterminate operation or resubmit a rejected/unavailable approval.')
     justification: str | None = Field(default=None, min_length=1, max_length=2000,
         description='Required with sandbox_permissions: explain why this exact operation needs wider access.')

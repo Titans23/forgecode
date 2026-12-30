@@ -94,7 +94,7 @@ _NOTICE_COMMANDS = {
     '/history': ('History', 'session_history'),
     '/skills': ('Skills', 'skill_list'),
     '/mcp': ('MCP Servers', 'mcp_status'),
-    '/sandbox': ('Sandbox', 'permission_status'),
+    '/sandbox': ('Permissions', 'permission_status'),
     '/approval': ('Approval', 'permission_status'),
     '/checkpoints': ('Checkpoints', 'checkpoint_history'),
 }
@@ -586,7 +586,7 @@ async def _run_interactive_chat(
             if prompt.startswith('/sandbox '):
                 try:
                     mode = await resolved_session.select_sandbox(prompt[len('/sandbox '):].strip())
-                    resolved_terminal.show_notice('Sandbox', f'Session sandbox mode set to {mode}.')
+                    resolved_terminal.show_notice('Permissions', f'Session access mode set to {mode}.')
                 except (ValueError, RuntimeError, OSError) as error:
                     resolved_terminal.show_error(error)
                 continue
@@ -911,7 +911,7 @@ async def stop_interactive_session_async(
     if close_runtime is not None:
         cleanup = await close_runtime(reason=reason)
         if isinstance(cleanup, dict) and cleanup.get('state') != 'clean':
-            raise RuntimeError(f'Sandbox cleanup could not be confirmed: {cleanup.get("state")}')
+            raise RuntimeError(f'Process cleanup could not be confirmed: {cleanup.get("state")}')
     else:
         end = getattr(session, 'session_end', None)
         if end is not None:

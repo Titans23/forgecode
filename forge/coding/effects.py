@@ -70,7 +70,7 @@ class CodingEffects(RegistryEffects):
                         or not callable(getattr(self.backend, 'open_approved', None))
                         or not callable(getattr(self.backend, 'close_approved', None))):
                     return ToolResult.fail('permission_denied',
-                        'This execution provider cannot widen the current sandbox to the requested mode.')
+                        'This execution provider cannot grant the requested access mode.')
                 wider_mode = target
                 consequence = ('本次操作将使用宿主权限执行，不受工作区文件策略限制。' if target == 'full-access'
                                else '本次操作将允许写入已授权的工作区范围。')

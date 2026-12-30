@@ -409,19 +409,20 @@ def test_provider_configuration_uses_shared_resolver_and_factory(tmp_path, monke
         'deepseek', 'configured-model', 'https://example.test/v1')
     assert result.run_configuration['provider'] == 'deepseek' and client.closed
 
-
-
-
-def test_restricted_evaluation_never_falls_back_or_requests_model(tmp_path):
-    from forge.config import ForgeConfig
+@pytest.mark.parametrize('mode', ['read-only', 'workspace-write'])
+def test_restricted_evaluation_never_falls_back_or_requests_model(tmp_path, monkeypatch, mode):
     case = make_case(initialize_project(tmp_path))
+    def unexpected(*args, **kwargs):
+        pytest.fail('Restricted evaluation started fixture preparation or model construction')
+    monkeypatch.setattr('evals.runner.PreparedFixture', unexpected)
     client = FakeModelClient([ModelTextDelta('must not request')])
+    kwargs = {'client': client} if mode == 'read-only' else {'model_client_factory': unexpected}
     result = asyncio.run(run_case(case, project_root=tmp_path, output_dir=tmp_path / 'out',
-        config=ForgeConfig(api_key='offline', model_id='fixture'),
-        model_client_factory=lambda *a, **k: client))
+        sandbox=mode, fixture_setup=unexpected, **kwargs))
     assert not result.passed and 'Restricted process execution' in result.error
-    assert len(client.responses) == 1 and client.closed
-    assert result.cleanup['state'] == 'clean'
+    assert result.stop_reason == 'SANDBOX_UNAVAILABLE'
+    assert result.journal is None and result.setup is None and result.cleanup is None
+    assert len(client.responses) == 1 and client.closed == (mode == 'read-only')
 
 
 def test_cancelled_model_closes_client_and_persists_failed_attempt(tmp_path):

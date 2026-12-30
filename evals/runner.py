@@ -353,6 +353,17 @@ async def run_case(
     try:
         if client is not None and model_client_factory is not None:
             raise ValueError('Choose client or model_client_factory, not both')
+        # Preparing the fixture itself can invoke Git and dependency installers.
+        if sandbox not in ('full-access', 'danger-full-access'):
+            from forge.tools.file_backend import UNAVAILABLE
+            outcome.run_configuration = {'sandbox': sandbox, 'injected_client': client is not None}
+            outcome.stop_reason = 'SANDBOX_UNAVAILABLE'
+            outcome.error = UNAVAILABLE
+            outcome.reasons.append(UNAVAILABLE)
+            close = getattr(client, 'aclose', None)
+            if close is not None:
+                await close()
+            return outcome
         if config is None:
             if client is None:
                 config = ForgeConfig.from_env(model_environment(project_root / '.env'))
@@ -661,7 +672,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         '--sandbox', choices=('read-only', 'workspace-write', 'full-access'), default='workspace-write',
-        help='Execution boundary for agent and graders; full-access must be explicitly selected.',
+        help='File-only modes stop before fixture setup. Select full-access only for a trusted host evaluation.',
     )
     parser.add_argument(
         '--case',

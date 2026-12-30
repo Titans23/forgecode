@@ -23,17 +23,17 @@ from forge.runtime.workspace import WorkspaceTracker
 shell_join = subprocess.list2cmdline if sys.platform == 'win32' else shlex.join
 
 
-@pytest.mark.parametrize('sandbox', [False, True])
-def test_command_description_matches_profile_and_large_file_capability(tmp_path, sandbox):
+@pytest.mark.parametrize('writable', [False, True])
+def test_command_description_matches_profile_and_large_file_capability(tmp_path, writable):
     tool = RunCommandTool(tmp_path, execution_profile=(
-        ExecutionProfile.sandbox() if sandbox else ExecutionProfile.host()))
+        ExecutionProfile.writable_host() if writable else ExecutionProfile.host()))
     description = tool.definition['description']
-    assert ('Current execution profile: disposable sandbox' in description) == sandbox
-    assert ('Current execution profile: host' in description) == (not sandbox)
+    assert 'Authorized commands run on the host' in description
+    assert ('Changes can persist' in description) == writable
     command = shell_join([sys.executable, '-c',
         "from pathlib import Path; Path('samples.csv').write_text('1,2,3\\n' * 10000)"])
     result = asyncio.run(tool.run({'command': command}))
-    if sandbox:
+    if writable:
         assert result.success
         assert (tmp_path / 'samples.csv').stat().st_size > 30_000
     else:
@@ -281,7 +281,7 @@ def test_run_command_execution_profile_controls_setup_writes(
     result = run(
         RunCommandTool(
             tmp_path,
-            execution_profile=ExecutionProfile.sandbox(),
+            execution_profile=ExecutionProfile.writable_host(),
         ).run({'command': command, 'stdin': script})
     )
 

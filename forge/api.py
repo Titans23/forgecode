@@ -1,7 +1,7 @@
 """Small programmatic entry shared by terminal, SDK and evaluation consumers.
 
 The Journal and Conversation remain the facts for a session and active turn.
-Profiles select entry behavior; sandbox permissions are an independent explicit input.
+Profiles select entry behavior; file and process permissions are an independent explicit input.
 """
 from __future__ import annotations
 
@@ -146,7 +146,7 @@ async def _open_runtime(options, *, approval_handler=None, model_client_factory=
             backend.observer.service_handoff_dir = Path(options.service_handoff_dir)
         writes = tuple(map(Path, policy['filesystem']['write_roots']))
         permissions = PermissionManager(root, mode=options.approval, approval_handler=approval_handler,
-            execution_mode=options.sandbox, authorized_write_roots=tuple(map(Path, policy['filesystem']['write_roots'])),
+            execution_mode=options.sandbox, authorized_write_roots=writes,
             load_stored_rules=options.profile.name != 'evaluation')
         bindings = RuntimeBindings(config=config, data_root=data, model_client_factory=startup.create,
             permission_manager=permissions, backend=backend, owns_tool_backend=owns_backend,
@@ -157,7 +157,7 @@ async def _open_runtime(options, *, approval_handler=None, model_client_factory=
             model_environment=session_credentials(options))
         from forge.runtime.profile import ExecutionProfile
         conversation, journal, state = runtime_factory(root, bindings=bindings,
-            execution_profile=ExecutionProfile.sandbox() if writes or options.sandbox == 'full-access' else ExecutionProfile.host(),
+            execution_profile=ExecutionProfile.writable_host() if writes or options.sandbox == 'full-access' else ExecutionProfile.host(),
             **({'agent': options.agent} if options.agent != AgentDefinition() else {}), **resume)
         conversation.session_options = options
         conversation.execution_policy = policy

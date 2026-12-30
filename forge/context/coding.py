@@ -89,14 +89,17 @@ def permission_context(permissions) -> str:
             f'`/permission {switch}` before asking '
             'you to implement it.'
         )
+    access = permissions.execution_mode
     return (
         '[ForgeCode Permission Mode]\n'
-        f'Approval policy: {mode}. Sandbox mode: {permissions.execution_mode or "unconfigured"}. '
-        'Ordinary file and command access follows the sandbox policy. '
+        f'Approval policy: {mode}. Access mode: {access or "unconfigured"}. '
+        + ('File-only access. Shell, verification and Git commands cannot run under this policy. '
+           if access in ('read-only', 'workspace-write') else
+           'Authorized commands run on the host. Changes can persist. ')
         + ('Approval prompts are disabled; do not request sandbox_permissions. '
            if mode == 'never' else
-           'After a real sandbox denial, request the narrowest wider mode with sandbox_permissions and justification; '
-           'approval applies to that operation only. Missing or rejected approval is final. ')
+           'If wider access is necessary, use sandbox_permissions with a justification for the exact operation. '
+           'Approval applies to that operation only. Missing or rejected approval is final. ')
         + 'Explicit caller rules and task constraints still apply.'
     )
 

@@ -99,8 +99,9 @@ def test_user_changes_are_preserved_as_stale_outputs(tmp_path, change):
     else:
         (tmp_path / 'new-user-file').write_bytes(b'user edit')
     expected = path.read_bytes()
-    with pytest.raises(ContractError, match='changed while'):
+    with pytest.raises(ContractError, match='Workspace changed') as failure:
         state.apply(tree)
+    assert failure.value.kind == 'STALE_REVISION'
     assert path.read_bytes() == expected
 
 

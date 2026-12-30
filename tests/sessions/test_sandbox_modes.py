@@ -82,6 +82,7 @@ def test_missing_component_preserves_file_policy_and_resumed_restrictions(tmp_pa
             for mode in ('read-only', 'workspace-write'):
                 assert restored.backend.mode == mode
                 assert restored.conversation.permission_manager.execution_mode == mode
+                assert 'File-only access' in restored.conversation._permission_system_context()
                 command = ToolCall(0, 'run', 'run_command', {'command': 'echo unexpected > started'})
                 denied = await restored.backend.execute(command, registry)
                 assert not denied.success and denied.error.code == 'SANDBOX_UNAVAILABLE', denied

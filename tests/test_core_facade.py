@@ -41,7 +41,7 @@ def test_original_validation_order_and_provider_privacy(tmp_path):
         SessionOptions()
     assert AgentDefinition().base == AgentDefinition(base="core").name == "coding"
     assert AgentDefinition.core().name == "core"
-    with pytest.raises(ValueError, match="requires a sandbox provider"):
+    with pytest.raises(ValueError, match="requires a file permission provider"):
         SessionOptions(tmp_path, sandbox="read-only", agent=AgentDefinition(sandbox_provider=None))
     for key in ("read_roots", "write_roots"):
         with pytest.raises(ValueError, match="filesystem roots"):
