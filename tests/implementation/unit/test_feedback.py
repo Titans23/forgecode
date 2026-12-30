@@ -50,6 +50,46 @@ def test_planning_does_not_run_tests_or_write_evidence(monkeypatch, capsys, tmp_
     assert report['targets'] == ['tests'] and report['status'] == 'planned'
 
 
+def test_focused_plan_uses_real_smoke_nodes_and_no_gate(monkeypatch, capsys):
+    monkeypatch.setattr(impl, '_prepare_selection', lambda: pytest.fail('plan cannot run checks'))
+    assert impl.main(['focused', '--plan']) == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert plan['status'] == 'planned' and not plan['ci_evidence']
+    assert 'focused' not in impl.SUITES and len(plan['groups']) == 3
+    for group in plan['groups']:
+        assert len({target.partition('::')[0] for target in group}) == 1
+        for target in group:
+            path, symbol = target.split('::')
+            assert 'def ' + symbol.partition('[')[0] + '(' in (ROOT / path).read_text('utf-8')
+    assert any(target.endswith('[correct]') for target in plan['groups'][1])
+
+
+def test_focused_paths_expand_without_selection_overlap():
+    groups = feedback.focused_groups(ROOT, ['evals/runner.py', 'tests/evals/test_runner.py', 'forge/validation.py'])
+    targets = [t for group in groups for t in group]
+    assert 'tests/evals' in targets and not any(t.startswith('tests/evals/') for t in targets)
+    assert 'tests/test_customization.py' in targets and not any('test_customization.py::' in t for t in targets)
+    assert len(set(targets)) == len(targets)
+    for path in ('forge/coding/agent.py', 'forge/permissions/policy.py', 'does-not-exist'):
+        assert feedback.focused_groups(ROOT, ['forge/config.py', path]) == [['tests']]
+    assert 'tests/test_customization.py' in feedback.related(ROOT, ['forge/development.py'])
+    assert any('test_provider_configuration' in t for t in feedback.related(ROOT, ['forge/runtime/providers.py']))
+
+
+@pytest.mark.parametrize('states, expected', [
+    (['pass'] * 3, 'pass'), (['pass', 'blocked', 'pass'], 'blocked'), (['blocked', 'pass', 'fail'], 'fail')])
+def test_focused_runs_each_group_once_and_propagates_nonpass(monkeypatch, states, expected):
+    prepared = []
+    groups = feedback.focused_groups(ROOT, [])
+    monkeypatch.setattr(impl, '_prepare_selection', lambda: prepared.append(True))
+    monkeypatch.setattr(impl, 'command', lambda args: 'abc')
+    monkeypatch.setattr(impl, '_run_selection', lambda mode, targets: {
+        'status': states[groups.index(targets)], 'targets': targets})
+    report = impl.feedback('focused', [])
+    assert report['status'] == expected and report['git_commit'] == 'abc' and not report['ci_evidence']
+    assert [r['targets'] for r in report['groups']] == groups and prepared == [True]
+
+
 def test_layers_are_advisory_and_native_is_reserved():
     examples = {'unit': 'a', 'packaging': 'test_npm_archive', 'contract': 'test_core_identity',
                 'integration': 'test_api', 'evaluation': 'evals/test_runner', 'process': 'test_process_worker',

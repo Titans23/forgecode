@@ -279,28 +279,56 @@ def _test_command(output, targets, temporary, *, inventory):
 
 def feedback(mode, paths, *, plan=False):
     """Developer feedback never issues a gate evidence ID."""
-    from scripts.feedback import QUICK, related
+    from scripts.feedback import QUICK, focused_groups, related
+    if mode == 'focused':
+        groups = focused_groups(ROOT, paths)
+        if plan:
+            return {'mode': mode, 'groups': groups, 'ci_evidence': False, 'status': 'planned'}
+        _prepare_selection()
+        return _run_focused(groups)
     targets = list(QUICK) if mode == 'quick' else related(ROOT, paths)
     if plan:
         return {'mode': mode, 'targets': targets, 'ci_evidence': False, 'status': 'planned'}
     return run_selection(mode, targets)
 
 
-def run_selection(mode, targets):
-    """A focused run never issues a full regression evidence ID."""
+def _run_focused(groups):
+    from concurrent.futures import ThreadPoolExecutor
+
+    started = perf_counter()
+    head = command(['git', 'rev-parse', 'HEAD'])
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        reports = list(pool.map(lambda group: _run_selection('focused', group), groups))
+    states = {r['status'] for r in reports}
+    return {'mode': 'focused', 'ci_evidence': False, 'git_commit': head, 'platform': sys.platform,
+            'seconds': round(perf_counter() - started, 3), 'groups': reports,
+            'status': 'fail' if 'fail' in states else 'blocked' if 'blocked' in states else 'pass'}
+
+
+def _prepare_selection():
     from forge.core_artifact import verify_project_lock
     from scripts.materialize_core import materialize
-    report = {'mode': mode, 'targets': targets, 'ci_evidence': False}
     verify_project_lock(ROOT)
     materialize(ROOT)
+
+
+def run_selection(mode, targets):
+    """A focused run never issues a full regression evidence ID."""
+    _prepare_selection()
+    return _run_selection(mode, targets)
+
+
+def _run_selection(mode, targets):
+    report = {'mode': mode, 'targets': targets, 'ci_evidence': False}
     output = _new_output()
     scratch = output / 'tmp'
     scratch.mkdir()
     owner = scratch.lstat()
     command = _test_command(output, targets, scratch / 'work', inventory=True)
+    env = dict(os.environ, FORGE_DATA_DIR=str(scratch / 'data')) if mode == 'focused' else None
     with (output / 'stdout.log').open('w', encoding='utf-8') as stdout, (output / 'stderr.log').open('w', encoding='utf-8') as stderr:
         try:
-            code = subprocess.run(command, cwd=ROOT, stdout=stdout, stderr=stderr, timeout=1800).returncode
+            code = subprocess.run(command, cwd=ROOT, stdout=stdout, stderr=stderr, timeout=1800, env=env).returncode
         except subprocess.TimeoutExpired:
             stderr.write('Focused test selection exceeded 1800 seconds.\n')
             code = 1
@@ -431,11 +459,11 @@ def main(argv: list[str] | None = None) -> int:
     doctor_parser.add_argument('--scope', choices=['development'], default='development')
     doctor_parser.add_argument('--check-network', action='store_true')
     subs.add_parser('status', help='Read task progress and dependency readiness')
-    for mode in ('quick', 'related'):
+    for mode in ('quick', 'related', 'focused'):
         local = subs.add_parser(mode, help='Run local tests without issuing CI evidence')
         local.add_argument('--plan', action='store_true', help='Only show the selected tests')
-        if mode == 'related':
-            local.add_argument('paths', nargs='+', help='Changed files relative to the project root')
+        if mode != 'quick':
+            local.add_argument('paths', nargs='+' if mode == 'related' else '*', help='Changed files relative to the project root')
     contract_parser = subs.add_parser('contracts', help='Generate shared contracts or check drift')
     contract_parser.add_argument('--check', action='store_true')
     gate_parser = subs.add_parser('gate', help='Check implementation or release evidence without running tasks')
@@ -447,7 +475,7 @@ def main(argv: list[str] | None = None) -> int:
     selection.add_argument('--task', metavar='ID', help='Run the suites registered for this task in progress.json')
     args = parser.parse_args(argv)
     try:
-        if args.command in ('quick', 'related'):
+        if args.command in ('quick', 'related', 'focused'):
             report = feedback(args.command, getattr(args, 'paths', []), plan=args.plan)
             if args.plan:
                 print(json.dumps(report, ensure_ascii=False, indent=2))

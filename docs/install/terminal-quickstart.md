@@ -252,10 +252,12 @@ uv run --no-sync python scripts/check_core_release.py --manifest /path/to/manife
 | 场景 | 命令 |
 |---|---|
 | 检查配置、锁、类型、事件、权限、会话恢复和一次工具回合 | `uv run --no-sync python scripts/impl.py quick` |
+| 并行检查本地评测、SWE 合成任务与插件业务验收 | `uv run --no-sync python scripts/impl.py focused` |
+| 查看首轮检查及指定路径需要追加的用例 | `uv run --no-sync python scripts/impl.py focused --plan forge/development.py` |
 | 预览按变更路径选择的用例，不运行测试 | `uv run --no-sync python scripts/impl.py related --plan forge/runtime/providers.py` |
 | 按一个或多个变更路径运行关联回归 | `uv run --no-sync python scripts/impl.py related forge/runtime/providers.py` |
 
-`related` 对未知路径、共享执行内核以及权限、持久化等跨模块变更扩大到完整 Python 回归。可先用 `--plan` 预览范围。两种本地入口都保留测试 ID 清单和 JUnit，不签发 CI 凭证。本地清单记录实际收集的测试。安装交付和真实外部评测仍单独验收。
+`related` 对未知路径、共享执行内核以及权限、持久化等跨模块变更扩大到完整 Python 回归。可先用 `--plan` 预览范围。不带路径的 `focused` 只运行三组首轮检查，每组有独立的临时目录。指定路径后还会合并 `related` 的范围并去重。评测逻辑变更会追加修复、判分、泄漏和清理用例，插件开发或交付变更会跑完整插件定制测试。共享或未知路径仍扩大到完整回归。三个本地入口都保留测试 ID 清单和 JUnit，不签发 CI 凭证。本地清单记录实际收集的测试。安装交付和真实外部评测仍单独验收。
 
 ### 验收证据
 

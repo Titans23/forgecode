@@ -18,19 +18,71 @@ QUICK = (
     'tests/runtime/test_core_turn_boundary.py::test_read_only_round_trip',
 )
 
+# Explicit local smoke checks. Parameterized tests run all rows unless a row is named.
+_RUNNER = 'tests/evals/test_runner.py'
+_NATIVE = 'tests/evals/test_native_swe.py'
+_PLUGINS = 'tests/test_customization.py'
+_FOCUSED = {
+    _RUNNER: (
+        'test_cached_projects_do_not_share_git_state_or_hidden_files',
+        'test_load_case_validates_real_yaml',
+        'test_prepared_fixture_uses_commit_and_hides_tests',
+        'test_run_case_passes_with_fake_agent_and_independent_hidden_test',
+        'test_public_prompt_distinguishes_syntax_and_forbidden_test_edits',
+        'test_eval_repair_is_explicit_bounded_integer_with_zero_default',
+        'test_restricted_evaluation_never_falls_back_or_requests_model',
+        'test_cancelled_model_closes_client_and_persists_failed_attempt',
+        'test_fixture_scope_cannot_escape_owned_directory',
+        'test_router_initialization_failure_closes_already_created_model',
+        'test_hidden_restore_rejects_agent_created_hardlink',
+        'test_run_case_preserves_trajectory_when_model_fails',
+        'test_missing_yaml_explains_local_case_extra',
+    ),
+    _NATIVE: (
+        'test_native_case_preserves_explicit_behavior_requirements',
+        'test_shared_runner_independent_grading_and_invalid_attempts[correct]',
+        'test_candidate_roundtrip_preserves_additions_deletions_and_content_hashes',
+        'test_shared_factory_zero_retries_makes_one_transport_attempt',
+    ),
+    _PLUGINS: (
+        'test_independent_business_check_and_layered_expiration',
+        'test_import_rejects_traversal_before_creating_destination',
+        'test_cli_requires_explicit_trust',
+        'test_restricted_development_stops_before_writing_or_requesting_a_model',
+        'test_development_requires_separate_host_opt_in',
+    ),
+}
+
+
+def focused_groups(root, changes):
+    """Keep module ownership disjoint. Broader changes take precedence over smoke IDs."""
+    extra = related(root, changes) if changes else []
+    if extra == ['tests']:
+        return [extra]
+    targets = _unique([*extra, *(f'{path}::{name}' for path, names in _FOCUSED.items() for name in names)])
+    groups = [[], [], []]
+    for target in targets:
+        path = target.partition('::')[0]
+        index = 0 if path in (_RUNNER, 'tests/evals') else 1 if path == _NATIVE else 2
+        groups[index].append(target)
+    return [group for group in groups if group]
+
+
 # Explicit, conservative routes. Unmapped or shared changes require full regression.
 _ROUTES = {
+    'forge/development.py': (_PLUGINS, 'tests/test_plugins.py'),
     'forge/plugin_cli.py': ('tests/test_customization.py', 'tests/test_plugins.py', 'tests/test_cli.py'),
     'forge/tools/finish.py': ('tests/tools/test_finish.py', 'tests/runtime/test_workspace_completion.py',
                               'tests/runtime/test_turn_contract.py'),
     'forge/tools/search.py': ('tests/tools/test_filesystem_search.py', 'tests/tools/test_search_budget.py',
                               'tests/runtime/test_permission_boundaries.py'),
-    'forge/config.py': ('tests/test_config.py', 'tests/test_model_selection.py', 'tests/test_cli.py'),
+    'forge/config.py': (_RUNNER + '::test_provider_configuration_uses_shared_resolver_and_factory', 'tests/test_config.py', 'tests/test_model_selection.py', 'tests/test_cli.py'),
     'forge/coding/model_strategy.py': ('tests/test_model_selection.py', 'tests/subagents/test_explore.py',
                                        'tests/test_core_identity.py', 'tests/runtime/test_shared_usage.py'),
     'forge/runtime/model_registry.py': ('tests/test_model_selection.py', 'tests/runtime/test_model_boundary.py',
                                         'tests/runtime/test_native_providers.py', 'tests/runtime/test_transport_retry.py'),
-    'forge/runtime/providers.py': ('tests/runtime/test_transport_retry.py', 'tests/runtime/test_native_providers.py',
+    'forge/runtime/providers.py': (_RUNNER + '::test_provider_configuration_uses_shared_resolver_and_factory',
+                                   'tests/runtime/test_transport_retry.py', 'tests/runtime/test_native_providers.py',
                                'tests/runtime/test_model_client.py', 'tests/runtime/test_stream_diagnostics.py'),
     'forge/validation.py': ('tests/test_customization.py', 'tests/test_dual_wheel.py', 'tests/test_core_artifact.py'),
     'forge/delivery.py': ('tests/test_customization.py', 'tests/test_dual_wheel.py', 'tests/test_core_artifact.py'),
