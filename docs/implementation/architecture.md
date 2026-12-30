@@ -16,7 +16,7 @@ ForgeCode 是 Python 编程应用，使用独立发行的 Python 运行时 Forge
 
 普通 `verify` 记录命令、退出码、输出、耗时和工作区状态。严格验收由 `completion="strict"` 或调用方的 `TaskPolicy` 装配。两者共用命令与授权路径。低层 `VerifyTool` 和 `create_default_registry` 保留原有接口，分别可用 `strict=False` 和 `strict_verification=False` 选择简化接口。
 
-[制品锁](../../core-artifact.lock)固定 ForgeCore 的仓库、提交、版本、文件名和摘要。Python 应用 wheel 精确依赖 Core，npm 包内含两份 wheel。缓存绑定制品、启动工具、平台、Python 与依赖约束。Harbor 快照纳入锁及配套制品。旧版本按[回退步骤](../install/terminal-quickstart.md#回退安装组合)恢复，保留原 Journal 和数据库。
+[制品锁](../../core-artifact.lock)固定 ForgeCore 的仓库、提交、版本、文件名和摘要。[ForgeCore 0.1.4](https://github.com/Titans23/forgecore/releases/tag/v0.1.4) 使用版本化清单，消费端核对包内路径摘要、事件契约版本和每个 RECORD 条目。旧锁沿用精确清单。Python 应用 wheel 精确依赖 Core，npm 包内含两份 wheel。缓存绑定制品、启动工具、平台、Python 与依赖约束。Harbor 快照纳入锁及配套制品。旧版本按[回退步骤](../install/terminal-quickstart.md#回退安装组合)恢复，保留原 Journal 和数据库。
 
 `finish_task` 中由模型提出的验收条件仅在调用方启用 `require_acceptance_reconciliation` 时注册和核对。普通模式不会因引用措辞不匹配而把 completed 改成 partial。已显式配置的完成检查、调用方要求和有限命令等待仍生效。模型声明 partial/failed 保持原状，完成声明也不代表官方判分通过。
 
@@ -30,8 +30,8 @@ ForgeCode 是 Python 编程应用，使用独立发行的 Python 运行时 Forge
 | `forge_core/runtime/agent_loop.py`、`runner.py` | Python 回合循环与模型、工具事件消费 |
 | `forge_core/events/model.py`、`conversation.py` | 模型与会话事件的唯一定义，两个 `runtime/state.py` 保留兼容导出 |
 | `forge_core/runtime/executor.py`、`tool_batch.py` | 参数、授权、Hook、派发与有序结算 |
-| `forge/coding/agent.py`、`composition.py` | 编程会话、策略装配和宿主资源释放 |
-| `forge/config.py`、`sessions/controls.py` | 宿主别名、凭据解析、切换、恢复与检查点 |
+| `forge/coding/agent.py`、`composition.py` | `HostedConversation` 接入中立控制，编程组合另装配工作区、任务、工具和完成策略 |
+| `forge/config.py`、`sessions/controls.py` | 宿主别名、凭据、权限、会话服务重绑与检查点。历史转换与模型切换由 `forge_core/runtime/factory.py` 负责 |
 | `coding/completion.py`、`verification.py`、`delivery.py`、`check_contracts.py` | 编程完成条件、验收证据、交付判断与检查继承 |
 | `coding/workspace.py`、`coding/environment.py`、`coding/intent_router.py` | 工作区变化、执行环境与可选意图分析 |
 | `forge_core/context/`、`forge_core/sessions/` | 请求窗口、压缩、Journal v2、追加锁、队列与故障恢复 |
@@ -43,7 +43,7 @@ ForgeCode 是 Python 编程应用，使用独立发行的 Python 运行时 Forge
 | `benchmark`、`evals` | 官方基准与本地夹具的独立判分 |
 | `application`、`engine` | 旧 RPC、SQLite 和历史读取兼容 |
 
-独立 SDK 通过 `forge_core.api.HarnessSession.open` 使用私有 `data_root`，传入 `provider_config` 或显式客户端工厂。默认 Agent 是 `core`。ForgeCode 的 `forge.api` 默认使用 `coding`，负责工作区、模型选择、凭据解析与审批。两者共用会话的流、队列、取消、关闭及分支恢复机制。
+独立 SDK 通过 `forge_core.api.HarnessSession.open` 使用私有 `data_root`，传入 `provider_config`、`model_plan` 与 `profiles` 的组合或显式客户端工厂。默认 Agent 是 `core`。ForgeCode 的 `forge.api` 默认使用 `coding`，负责工作区、模型选择、凭据解析与审批。两者共用会话的流、队列、取消、关闭及分支恢复机制。
 
 调用路径为 `open_runtime → create_runtime → Conversation.stream → TurnRunner → ToolExecutor`。装配失败时由 `ModelStartup` 关闭所持客户端，成功后交由 Conversation 管理。前台子会话继承有效授权和期限，用量归入父回合，借用的客户端和后端由原所有者关闭。
 
@@ -73,6 +73,8 @@ ForgeCode 是 Python 编程应用，使用独立发行的 Python 运行时 Forge
 
 ### 旧入口与可选组件
 
+兼容模块保留原类型身份。新业务代码直接导入 Core 公开接口。仅 `forge/runtime/runner.py` 继续转发历史调用方使用的 `_place_request_context` 和 `_CallerDeadlineExceeded`，随旧入口退役一并移除。宿主的 `CodingPolicy` 根据实际工具实现决定结果预览，插件使用同名工具不会触发内置命令处理。
+
 ForgeCode 在同一份 Python wheel 内隔离历史查询和在线 RPC。基础 SDK 保留旧导入路径、共享契约和 15 个数据库迁移。安装 `[cli]` 或 `[terminal]` 可使用 `forge history` 和 `forge engine`。验包时逐项核对 `application`、`engine` 和迁移文件的内容。ForgeCore 独立交付。
 
 | 入口与调用方 | 保留范围与替代边界 |
@@ -96,8 +98,8 @@ ForgeCode 在同一份 Python wheel 内隔离历史查询和在线 RPC。基础 
 
 | 责任 | 所在模块 |
 |---|---|
-| 主会话、探索、压缩和子 Agent 的模型策略 | `forge/coding/model_strategy.py` 把角色、模型选择、能力和禁用项转换为 `ModelPlan`。切换备用候选必须显式授权 |
-| 模型基础设施 | `forge_core/models/` 提供 `ModelClient`、`ProviderRegistry` 和 `ModelGateway`。按授权绑定凭据并加载传输。显式注入的工厂优先 |
+| 主会话、探索、压缩和子 Agent 的模型策略 | `forge/coding/model_strategy.py` 把角色、模型选择、能力和禁用项转换为 `ModelPlan`。可选的 `SessionOptions.model_strategy` 返回完整计划，每个候选都须匹配已授权配置，并显式指定回退原因。显式工厂优先 |
+| 模型基础设施 | `forge_core/models/` 提供 只读 `PROVIDERS` 目录、`ProviderConfig`、`ProviderRegistry` 和 `ModelGateway`。按需创建客户端。通用地址禁止凭据、查询串和片段 |
 | 事件与投影 | `forge_core/events/model.py` 定义模型事件，`conversation.py` 定义会话事件。编程端产生工作区、审批与验证事实。CLI、渠道和 JSON 消费公开投影 |
 | 模型协议 | Core 适配 Anthropic、Chat Completions、Responses、DeepSeek 和 Gemini。Chat 流解析由 OpenAI 与 DeepSeek 共用。私有续传只在有效终态后保存，跨模型切换采用可移植投影 |
 
@@ -114,6 +116,8 @@ ContextManager 负责请求窗口、内容归档和压缩。共享循环给出�
 Harness 没有累计模型次数、工具次数、token 或回合总时长预算。TurnState/ObservedModelClient 只记录实际用量；单次命令默认 120 秒且可显式延长，网络超时、取消、模型容量与评测器期限独立保留。
 
 ### Journal、恢复与导出
+
+首回合前已提交的排队输入也可自动恢复。`SessionStore.read_records` 和 `read_payload` 供历史诊断与投影使用。`sessions.trajectory.request_accounting` 按实际请求统计，区分全角色观测与旧根会话记录，未知用量保持未知。
 
 Journal 是默认执行事实源，CLI/SDK 不再自动写第二份 trajectory。模型输入快照可按摘要重建；正文/思考/参数增量实时显示、分批落盘，终态、重试、取消及消费者关闭排空缓冲。授权和工具执行事实保持同步持久化。突然硬退出可能丢失最后尚未落盘的诊断分片，不能据其缺失推断工具未执行。
 

@@ -105,8 +105,8 @@
       <text class="card-title" x="598" y="470">会话装配</text>
       <text class="code" x="598" y="505">open_runtime</text>
       <text class="code" x="598" y="532">→ create_runtime</text>
-      <text class="body" x="598" y="559">创建或恢复 Conversation</text>
-      <text class="body" x="598" y="586">绑定工具、模型、权限与会话记录</text>
+      <text class="body" x="598" y="559">Core 创建或恢复 Conversation</text>
+      <text class="body" x="598" y="586">宿主绑定角色计划、工具和权限</text>
       <a href="../forge/runtime/factory.py">
         <text class="source" x="598" y="632">forge/runtime/factory.py</text>
       </a>
@@ -114,8 +114,8 @@
     <g class="card">
       <rect class="card-bg blue" x="1052" y="428" width="454" height="220" rx="13"/>
       <text class="card-title" x="1076" y="470">模型与工具回路</text>
-      <text class="body" x="1076" y="505">TurnRunner 构造并发出请求</text>
-      <text class="body" x="1076" y="532">模型流式返回正文或工具调用</text>
+      <text class="body" x="1076" y="505">TurnRunner 调用 ModelGateway</text>
+      <text class="body" x="1076" y="532">网关按授权计划路由并返回事件</text>
       <text class="body" x="1076" y="559">ToolExecutor 校验与执行</text>
       <text class="body" x="1076" y="586">工具结果追加到下一次模型输入</text>
       <a href="https://github.com/Titans23/forgecore/blob/main/python/src/forge_core/runtime/runner.py">

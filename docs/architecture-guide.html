@@ -354,7 +354,7 @@
        Rendering uses text nodes; this file has no external scripts or model calls. -->
   <script id="guide-data" type="application/json">
 {
-  "revision": "04fbe35b85a68f4b0a0c0506fcc61d9c89b6eb03",
+  "revision": "bf09cfaed9ffea16af375f142546237f4e1f6988",
   "version": "1.0.0",
   "date": "2026-12-30",
   "articles": [
@@ -1363,13 +1363,13 @@
       "label": "会话公共 API",
       "path": "forge/api.py",
       "symbol": "SessionOptions",
-      "line": 40
+      "line": 41
     },
     "composition": {
       "label": "AgentDefinition",
       "path": "forge/agents.py",
       "symbol": "AgentDefinition",
-      "line": 24
+      "line": 25
     },
     "runner": {
       "label": "ForgeCore · TurnRunner",
@@ -1423,7 +1423,7 @@
       "label": "ForgeCore · 轨迹导出",
       "path": "python/src/forge_core/sessions/trajectory.py",
       "symbol": "journal_to_openai",
-      "line": 248
+      "line": 323
     },
     "context": {
       "label": "上下文压缩",
@@ -1586,16 +1586,16 @@
         {
           "path": "forge/api.py",
           "symbol": "HarnessSession.open",
-          "line": 231,
-          "end": 235,
+          "line": 241,
+          "end": 245,
           "code": "    async def open(cls, options: SessionOptions, *, approval_handler=None, model_client_factory=None,\n                   trajectory_recorder: TrajectoryRecorder | None = None, **resume):\n        conversation, journal, _, backend = await open_runtime(options,\n            approval_handler=approval_handler, model_client_factory=model_client_factory, **resume)\n        return cls(conversation, journal, backend, trajectory_recorder)",
           "note": "跟踪 open_runtime 返回的四个对象。"
         },
         {
           "path": "python/src/forge_core/api.py",
           "symbol": "HarnessSession.run",
-          "line": 195,
-          "end": 202,
+          "line": 206,
+          "end": 213,
           "code": "    async def run(self, prompt: UserInput) -> TurnResult:\n        result = None\n        async for event in self.stream(prompt):\n            if isinstance(event, TurnCompleted):\n                result = event.result\n        if result is None:\n            raise RuntimeError('Harness ended without a terminal result')\n        return result",
           "note": "观察缺失终态时如何处理。"
         }
@@ -1630,9 +1630,9 @@
       "summary": "把能力选择装配成一个实际运行时。",
       "concept": "AgentDefinition 描述需要什么能力，SessionOptions 描述这次运行的环境。create_runtime 将这些声明变成可执行对象。",
       "implementation": [
-        "core 不创建任务、仓库、检查点、工作状态或命令作业。coding 用 features 选择领域能力，用 tools 在构造前筛选工具。",
+        "AgentConfig 提供通用字段。中立组合用 HostedConversation 接入宿主控制，无需创建工作区或任务。coding 组合按 features 选择领域能力，并按 tools 筛选工具。",
         "新建和恢复共用 create_runtime；ModelStartup 在构造失败时关闭客户端，成功后转交 Conversation。strict 完成策略需要 tasks/repository。",
-        "普通 coding 默认 danger-full-access + never；显式写入范围、自定义提供方或受限模式继续遵循其选择。审批与用量独立。"
+        "普通 coding 默认 full-access + never；显式写入范围、自定义提供方或受限模式继续遵循其选择。审批与用量独立。"
       ],
       "steps": [
         [
@@ -1683,16 +1683,16 @@
         {
           "path": "forge/agents.py",
           "symbol": "AgentDefinition",
-          "line": 24,
-          "end": 40,
-          "code": "class AgentDefinition:\n    name: str = 'coding'\n    base: Literal['coding', 'core'] = 'coding'\n    system_prompt: str | None = None\n    tools: tuple[str, ...] | None = None\n    plugins: tuple[PluginSpec, ...] = ()\n    role_models: dict[str, str] = field(default_factory=dict)\n    completion: Literal['normal', 'strict'] = 'normal'\n    context_options: dict = field(default_factory=dict)\n    max_parallel_tools: int = 10\n    sandbox_provider: str | None = 'auto'\n    features: tuple[str, ...] | None = None\n\n    def __post_init__(self):\n        if self.features is not None:\n            if not isinstance(self.features, tuple) or not all(isinstance(item, str) for item in self.features):\n                raise ValueError('Features must be a tuple of names')",
+          "line": 25,
+          "end": 41,
+          "code": "class AgentDefinition(AgentConfig):\n    name: str = 'coding'\n    base: Literal['coding', 'core'] = 'coding'\n    sandbox_provider: str | None = 'auto'\n\n    def __post_init__(self):\n        AgentConfig.__post_init__(self)\n        if self.features is not None:\n            if not isinstance(self.features, tuple) or not all(isinstance(item, str) for item in self.features):\n                raise ValueError('Features must be a tuple of names')\n            unknown = set(self.features) - CODING_FEATURES\n            if unknown or self.base == 'core' and self.features:\n                raise ValueError('Coding features require the coding base and known feature names')\n            if self.completion == 'strict' and not {'tasks', 'repository'}.issubset(self.features):\n                raise ValueError('Strict completion requires tasks and repository features')\n        if self.base not in {'coding', 'core'}:\n            raise ValueError('Agent base must be coding or core')",
           "note": "先看声明字段，再看 __post_init__ 的组合约束。"
         },
         {
           "path": "forge/runtime/factory.py",
           "symbol": "create_runtime",
-          "line": 105,
-          "end": 121,
+          "line": 139,
+          "end": 155,
           "code": "    if model_override is not None and not fork_session:\n        raise ValueError('model_override requires fork_session=True.')\n    agent = agent or AgentDefinition()\n    if task_policy is None and agent.completion == 'strict':\n        from forge.coding.completion import TaskPolicy\n        task_policy = TaskPolicy(require_verification=True, require_positive_verification=True,\n                                 max_delivery_repairs=2, forbidden_paths=())\n    config = bindings.config if bindings and bindings.config else ForgeConfig.from_env(model_environment(root / '.env'))\n    client_factory = bindings.model_client_factory if bindings and bindings.model_client_factory else create_model_client\n    store = SessionStore(root, data_root=bindings.data_root) if bindings else SessionStore(root)\n    from forge.coding.composition import CodingComposition\n    from forge.sessions.controls import portable_history\n    composition = CodingComposition(\n        root=root, agent=agent, store=store, client_factory=client_factory, config=config,\n        bindings=bindings, task_policy=task_policy, execution_profile=execution_profile,\n        allow_container_writes=allow_container_writes, conversation_factory=conversation_factory,\n        task_relation=task_relation, load_mcp_servers=load_runtime_mcp_servers,",
           "note": "核对应用配置和严格验收的选择，再追到交给 Core 的组合对象。"
         },
@@ -1799,8 +1799,8 @@
         {
           "path": "forge/protocol.py",
           "symbol": "validate",
-          "line": 48,
-          "end": 50,
+          "line": 51,
+          "end": 53,
           "code": "def validate(name: str, value):\n    _check_tree(value)\n    return _validate_contract(name, value)",
           "note": "从契约名称追到实际 schema 校验。"
         },
@@ -1896,16 +1896,16 @@
         {
           "path": "python/src/forge_core/runtime/agent_loop.py",
           "symbol": "Conversation.stream",
-          "line": 131,
-          "end": 147,
-          "code": "    async def stream(self, prompt: UserInput, *, input_id=None) -> AsyncIterator[ConversationEvent]:\n        '''Compatibility entry point delegated to the turn runner.'''\n        prompt = normalize_input(prompt)\n        if self._running or self._close_task is not None:\n            raise RuntimeError('Conversation is closed or already running a turn')\n        if input_id is not None and not any(item['id'] == input_id and item['content'] == prompt\n                                           for item in self.inbox.pending):\n            raise ValueError('Queued input is missing or differs from the submitted content')\n        if isinstance(prompt, list) and any(block['type'] == 'image' for block in prompt):\n            if not self._accepts_images():\n                raise ValueError('Configured model adapter does not support image input')\n        from forge_core.runtime.runner import TurnRunner\n        runner = TurnRunner(self)\n        from forge_core.observability.events import current\n        inherited=current()\n        recorder=(self.recorder_type(self.session_journal,scope=getattr(self.session_journal,'observation_scope',None),\n                  scope_sink=getattr(self.session_journal,'observation_scope_sink',None)) if self.session_journal else inherited)",
+          "line": 150,
+          "end": 166,
+          "code": "    async def stream(self, prompt: UserInput, *, input_id=None) -> AsyncIterator[ConversationEvent]:\n        '''Compatibility entry point delegated to the turn runner.'''\n        prompt = normalize_input(prompt)\n        if self._running or self._close_task is not None or getattr(self, '_switching', False):\n            raise RuntimeError('Conversation is closed or already running a turn')\n        if input_id is not None and not any(item['id'] == input_id and item['content'] == prompt\n                                           for item in self.inbox.pending):\n            raise ValueError('Queued input is missing or differs from the submitted content')\n        if isinstance(prompt, list) and any(block['type'] == 'image' for block in prompt):\n            if not self._accepts_images():\n                raise ValueError('Configured model adapter does not support image input')\n        from forge_core.runtime.runner import TurnRunner\n        runner = TurnRunner(self)\n        from forge_core.observability.events import current\n        inherited=current()\n        recorder=(self.recorder_type(self.session_journal,scope=getattr(self.session_journal,'observation_scope',None),\n                  scope_sink=getattr(self.session_journal,'observation_scope_sink',None)) if self.session_journal else inherited)",
           "note": "观察何时创建 TurnRunner 和发布事件。"
         },
         {
           "path": "python/src/forge_core/runtime/agent_loop.py",
           "symbol": "Conversation.runtime_close",
-          "line": 326,
-          "end": 330,
+          "line": 345,
+          "end": 349,
           "code": "    async def runtime_close(self, *, reason: str = 'exit') -> dict | None:\n        \"\"\"Drain the owned resources once; children only close their own clients.\"\"\"\n        if self._close_task is None:\n            self._close_task = asyncio.create_task(self._close_runtime(reason=reason))\n        return await asyncio.shield(self._close_task)",
           "note": "检查会话关闭期间如何复用清理任务。"
         },
@@ -2014,8 +2014,8 @@
           "symbol": "schedule_calls",
           "note": "查看调度器如何跟踪待执行项和已完成项。",
           "line": 26,
-          "end": 42,
-          "code": "async def schedule_calls(calls, executor, prepare, *, limit, completed):\n    '''Only this task prepares/finalizes; child tasks own tool bodies and cleanup.\n\n    ``completed`` also receives drained outcomes when the consumer closes, so a\n    started operation is never replaced with a fabricated unexecuted result.\n    '''\n    slots: dict[int, Slot] = {}\n    next_start = next_commit = 0\n    stopped = False\n    held = None\n\n    def group(call):\n        if (limit > 1 and not call.arguments.get('sandbox_permissions')\n                and executor.registry.is_concurrency_safe(call.name, call.arguments)):\n            return executor.registry.effect(call.name)\n        return None\n"
+          "end": 41,
+          "code": "async def schedule_calls(calls, executor, prepare, *, limit, completed):\n    '''Only this task prepares/finalizes; child tasks own tool bodies and cleanup.\n\n    ``completed`` also receives drained outcomes when the consumer closes, so a\n    started operation is never replaced with a fabricated unexecuted result.\n    '''\n    slots: dict[int, Slot] = {}\n    next_start = next_commit = 0\n    stopped = False\n    held = None\n\n    def group(call):\n        if (limit > 1 and not call.arguments.get('sandbox_permissions')\n                and executor.registry.is_concurrency_safe(call.name, call.arguments)):\n            return executor.registry.effect(call.name)\n        return None"
         }
       ],
       "tests": [
@@ -2140,7 +2140,7 @@
       "summary": "将不同提供方映射到同一个 ModelClient 契约。",
       "concept": "模型别名封装提供方、模型 ID、端点和凭据引用。运行时按选择加载适配器，主 Agent 和不同角色可以使用不同别名。",
       "implementation": [
-        "ForgeCode 将角色和能力要求映射成 ModelPlan。ForgeCore 的 ModelGateway 按授权执行路由、限流和重试。ProviderRegistry 按需创建传输，支持内置适配器与插件工厂。",
+        "ForgeCode 通过 SessionOptions.model_strategy 或默认角色别名生成完整的 ModelPlan。Core 只按显式授权绑定候选，失败原因匹配且尚无可见输出时才允许重试或换源。PROVIDERS 提供协议元数据，ProviderRegistry 按需创建传输。",
         "set_model 只在空闲会话边界执行。它检查目标能力与窗口，把可见历史转换成可移植形式，并把有效选择写入 Journal。旧会话恢复使用保存的选择。"
       ],
       "steps": [
@@ -2190,8 +2190,8 @@
           "note": "应用侧将当前角色和能力要求转换为模型计划。",
           "path": "forge/coding/model_strategy.py",
           "line": 21,
-          "end": 36,
-          "code": "    def __call__(self, request: ModelRequest) -> ModelPlan:\n        alias = self.roles.get(request.role) or request.selected\n        alternates = self.fallbacks.get(request.role, ()) if self.fallback_on else ()\n        candidates = []\n        for name in (alias, *alternates):\n            target = self.targets.get(name)\n            if target is None:\n                raise ConfigurationError(f'Unknown model alias: {name}')\n            if request.forbidden.intersection((name, target.provider, target.model, target.credential_ref)):\n                if not candidates:\n                    raise ConfigurationError('Selected model is prohibited by the caller')\n                continue\n            candidates.append(target)\n        return ModelPlan(tuple(candidates), request.requirements, self.fallback_on,\n                         self.max_retries, self.timeout_seconds)\n"
+          "end": 35,
+          "code": "    def __call__(self, request: ModelRequest) -> ModelPlan:\n        alias = self.roles.get(request.role) or request.selected\n        alternates = self.fallbacks.get(request.role, ()) if self.fallback_on else ()\n        candidates = []\n        for name in (alias, *alternates):\n            target = self.targets.get(name)\n            if target is None:\n                raise ConfigurationError(f'Unknown model alias: {name}')\n            if request.forbidden.intersection((name, target.provider, target.model, target.credential_ref)):\n                if not candidates:\n                    raise ConfigurationError('Selected model is prohibited by the caller')\n                continue\n            candidates.append(target)\n        return ModelPlan(tuple(candidates), request.requirements, self.fallback_on,\n                         self.max_retries, self.timeout_seconds)"
         },
         {
           "symbol": "ModelGateway.stream",
@@ -2199,22 +2199,22 @@
           "path": "python/src/forge_core/models/gateway.py",
           "line": 163,
           "end": 179,
-          "code": "    async def stream(self, messages, tools=None, system=None):\n        targets = eligible_targets(self._plan, self._grants, images=contains_images(messages), tools=bool(tools))\n        routes = [(t, lambda t=t: self._get(t)) for t in targets]\n        if targets[0] != self._plan.candidates[0]:\n            messages = [{k: v for k, v in m.items() if k != 'provider_state'} for m in messages]\n        timeout = self._plan.timeout_seconds\n        loop = asyncio.get_running_loop()\n        deadline = loop.time() + timeout if timeout else None\n        async with aclosing(_attempts(routes, messages, tools, system, self._plan.max_retries,\n                                      self._plan.fallback_on, self._limiter)) as source:\n            while True:\n                try:\n                    # Do not cancel the caller while it renders or persists an event.\n                    if deadline is not None and loop.time() >= deadline:\n                        raise TimeoutError\n                    async with asyncio.timeout_at(deadline):\n                        event = await anext(source)"
+          "code": "    async def stream(self, messages, tools=None, system=None):\n        # Check the actual history on each call. A smaller fallback must not\n        # inherit the primary model's context capacity.\n        estimate = 0\n        if len(self._plan.candidates) > 1:\n            from forge_core.context.manager import context_stats\n            estimate = context_stats(messages, system_prompt=system or '', tools=tools).estimated_tokens\n        targets = eligible_targets(self._plan, self._grants, images=contains_images(messages),\n                                   tools=bool(tools), input_tokens=estimate)\n        routes = [(t, lambda t=t: self._get(t)) for t in targets]\n        if targets[0] != self._plan.candidates[0]:\n            messages = [{k: v for k, v in m.items() if k != 'provider_state'} for m in messages]\n        timeout = self._plan.timeout_seconds\n        loop = asyncio.get_running_loop()\n        deadline = loop.time() + timeout if timeout else None\n        async with aclosing(_attempts(routes, messages, tools, system, self._plan.max_retries,\n                                      self._plan.fallback_on, self._limiter)) as source:"
         },
         {
           "path": "python/src/forge_core/models/registry.py",
           "symbol": "ProviderRegistry.create",
-          "line": 55,
-          "end": 71,
-          "code": "    def create(self, config, *, max_tokens=None, max_retries=2):\n        \"\"\"Low-level transport factory. A gateway binding always requests zero retries.\"\"\"\n        if type(max_retries) is not int or max_retries < 0:\n            raise ValueError('max_retries must be a nonnegative integer')\n        provider = config.provider\n        if provider not in BUILTINS:\n            factory = self._factories.get(provider, self._plugins.get(provider))\n            if factory is None:\n                raise ProviderError('unknown_provider', 'Provider is not registered')\n            return factory(config, max_tokens=max_tokens, max_retries=max_retries)\n        extra = provider if provider in ('gemini', 'anthropic') else 'openai'\n        try:\n            if provider == 'anthropic':\n                from .providers.anthropic import AnthropicModelClient\n                return AnthropicModelClient.from_config(config, max_tokens=max_tokens, max_retries=max_retries)\n            if provider == 'gemini':\n                from .providers.gemini import GeminiModelClient",
+          "line": 88,
+          "end": 104,
+          "code": "    def create(self, config, *, max_tokens=None, max_retries=2):\n        \"\"\"Low-level transport factory. A gateway binding always requests zero retries.\"\"\"\n        if type(max_retries) is not int or max_retries < 0:\n            raise ValueError('max_retries must be a nonnegative integer')\n        provider = config.provider\n        if provider not in BUILTINS:\n            factory = self._factories.get(provider, self._plugins.get(provider))\n            if factory is None:\n                raise ProviderError('unknown_provider', 'Provider is not registered')\n            return factory(config, max_tokens=max_tokens, max_retries=max_retries)\n        extra = PROVIDERS[provider].extra\n        try:\n            if provider == 'anthropic':\n                from .providers.anthropic import AnthropicModelClient\n                return AnthropicModelClient.from_config(config, max_tokens=max_tokens, max_retries=max_retries)\n            if provider == 'gemini':\n                from .providers.gemini import GeminiModelClient",
           "note": "查看依赖延迟导入和工厂分派。"
         },
         {
           "path": "forge/sessions/controls.py",
           "symbol": "select_model",
-          "line": 460,
-          "end": 476,
-          "code": "async def select_model(conversation, alias):\n    conversation._require_idle()\n    conversation._require_jobs_idle()\n    if conversation._close_task is not None:\n        raise RuntimeError('Session is closing')\n    config, selection = config_for_alias(conversation, alias)\n    if config == conversation.model_config and alias == conversation.model_alias:\n        return {'alias': alias, 'provider': config.provider, 'model': config.model_id, 'changed': False}\n    from forge_core.runtime.startup import ModelStartup\n    previous_clients = {id(c) for c in conversation._model_clients() if c is not None}\n    pending = ModelStartup(conversation.model_factory)\n    client = pending.create(config)\n    router_client = None\n    try:\n        if id(client) in previous_clients and config != conversation.model_config:\n            raise ConfigurationError('A different model needs a separate transport')\n        if conversation.intent_router is not None:",
+          "line": 418,
+          "end": 436,
+          "code": "async def select_model(conversation, alias):\n    conversation._require_idle()\n    conversation._require_jobs_idle()\n    if conversation._close_task is not None:\n        raise RuntimeError('Session is closing')\n    config, selection = config_for_alias(conversation, alias)\n    if config == conversation.model_config and alias == conversation.model_alias:\n        return {'alias': alias, 'provider': config.provider, 'model': config.model_id, 'changed': False}\n    public = {**(asdict(selection) if selection else {}), 'provider': config.provider, 'model': config.model_id,\n            'base_url': config.base_url, 'context_window': config.context_window, 'max_tokens': config.max_tokens,\n            'reasoning_effort': config.reasoning_effort, 'chat_token_field': config.chat_token_field,\n            'input_modalities': config.input_modalities}\n    await switch_model(\n        conversation, lambda: conversation.model_factory(config), alias=alias, selection=public,\n        create_router=(lambda: conversation.model_factory(config, max_tokens=600))\n            if conversation.intent_router is not None else None,\n        approve_images='image' in (config.input_modalities or ()), invalid=ConfigurationError)\n    conversation.model_config = config\n    conversation.model_alias = alias",
           "note": "切换前检查模型别名、会话状态和历史兼容性。"
         }
       ],
@@ -2692,16 +2692,16 @@
         {
           "path": "python/src/forge_core/plugins.py",
           "symbol": "PluginHost.load",
-          "line": 243,
-          "end": 259,
+          "line": 250,
+          "end": 266,
           "code": "    async def load(self, specifications):\n        if self._closing is not None or self.loaded:\n            raise PluginError('Plugin scope is closed or already loaded')\n        try:\n            entries = {}\n            for spec in specifications:\n                manifest, entry = describe_plugin(spec)\n                name = manifest['id']\n                if name in entries:\n                    raise PluginError(f'Duplicate plugin: {name}')\n                entries[name] = (spec, manifest, entry)\n            ordered, visiting = [], set()\n            def visit(name):\n                if name in visiting:\n                    raise PluginError(f'Plugin dependency cycle: {name}')\n                if name in ordered:\n                    return",
           "note": "跟踪加载顺序与失败回滚。"
         },
         {
           "path": "python/src/forge_core/plugins.py",
           "symbol": "PluginContext.register_sandbox_provider",
-          "line": 185,
-          "end": 187,
+          "line": 191,
+          "end": 193,
           "code": "    def register_sandbox_provider(self, name, factory):\n        self._require_active()\n        self._host.register_sandbox_provider(self, name, factory)",
           "note": "查看保留名、激活阶段和资源撤销约束。"
         }
@@ -2928,7 +2928,7 @@
       "summary": "把子任务的权限、用量和清理归入父回合。",
       "concept": "受管子任务适合把一个前台请求分成几个职责明确的小任务。Explore 则专门读取代码，返回受约束的探索结果。",
       "implementation": [
-        "run_child 要求父回合正在运行。子 Agent 的插件和工具范围必须继承或收窄，coding 子任务必须继承父执行提供方，角色模型由父 Agent 的 role_models 选择。",
+        "run_child 要求父回合正在运行。子 Agent 的插件和工具范围必须继承或收窄，coding 子任务必须继承父执行提供方，角色模型由父会话的策略或 role_models 选择。",
         "通过 parent_turn 汇总子任务用量，不存在累计父预算。子会话复制父权限并收集结果和清理状态；Explore 固定只读工具，借用父后端。"
       ],
       "steps": [
@@ -2976,8 +2976,8 @@
         {
           "path": "python/src/forge_core/runtime/agent_loop.py",
           "symbol": "Conversation.run_child",
-          "line": 91,
-          "end": 93,
+          "line": 110,
+          "end": 112,
           "code": "    async def run_child(self, prompt, definition, *, role=\"worker\"):\n        from forge_core.runtime.children import run_child\n        return await run_child(self, prompt, definition, role=role)",
           "note": "先读能力继承检查，再追踪 parent_turn。"
         },
@@ -3028,7 +3028,7 @@
       "summary": "保存发生过的操作，并为恢复和回退提供事实。",
       "concept": "Journal 是追加式执行记录，保存消息、工具意图、结果与停止原因。文件检查点保存修改前的文件状态，两者服务于不同的恢复需求。",
       "implementation": [
-        "执行意图先于副作用持久化，结果随后追加。SessionStore 重建消息、可选任务与待办输入，标记未知工具结果。",
+        "执行意图先于副作用持久化，结果随后追加。SessionStore 可以在首回合前恢复已提交的排队输入。旧会话仍可按标识打开，未完成的工具不会自动重放。",
         "恢复读取模型选择和权限，检查点仅在选用的 coding 组合中可用；不自动重放工具。新建/恢复事件记录产品版本，历史缺失字段保持未知。"
       ],
       "steps": [
@@ -3186,8 +3186,8 @@
         {
           "path": "tests/implementation/unit/test_architecture_boundaries.py",
           "symbol": "test_repository_dependencies_respect_boundaries",
-          "line": 108,
-          "end": 108,
+          "line": 110,
+          "end": 110,
           "code": "",
           "note": "公共内核的依赖方向由架构检查约束。"
         }
@@ -3353,8 +3353,8 @@
           "path": "evals/runner.py",
           "symbol": "observed_requests",
           "line": 473,
-          "end": 489,
-          "code": "def observed_requests(journal):\n    \"\"\"Read existing all-role observations; old root-only logs remain explicit.\"\"\"\n    records = SessionStore._read_records(journal)\n    direct, observations, terminal_counts = [], [], []\n    tool_ids = set()\n    from forge.observability.usage_ledger import token_usage\n    for record in records:\n        kind = record.get('type')\n        if kind not in {'observation', 'model_request_started', 'model_request_finished', 'tool_started', 'turn_completed'}:\n            continue\n        payload = SessionStore._payload(record, journal)\n        if kind == 'turn_completed':\n            count = (payload.get('statistics') or {}).get('model_requests')\n            if count is not None:\n                terminal_counts.append(count)\n        elif kind != 'observation':\n            direct.append((kind, payload))",
+          "end": 481,
+          "code": "def observed_requests(journal):\n    from forge_core.sessions.trajectory import request_accounting\n    data = request_accounting(journal)\n    all_roles = data.pop('all_roles')\n    data['tool_scope'] = ('All-role Journal observation tool intents.' if all_roles else\n                          'Legacy root-only tool events; nested coverage is not established.')\n    data['scope'] = ('All-role Journal observations; usage normalized by the shared provider normalizer.' if all_roles else\n                     'Legacy root-only Journal events; terminal shared totals checked when available.')\n    return data",
           "note": "查看请求覆盖和未知用量的汇总。"
         }
       ],
@@ -3437,9 +3437,9 @@
         {
           "path": "python/src/forge_core/runtime/policy.py",
           "symbol": "NeutralPolicy._completion_reasons",
-          "line": 71,
-          "end": 84,
-          "code": "    async def _completion_reasons(self) -> tuple[str, ...]:\n        import inspect\n        reasons = list(await self._workspace_completion_reasons())\n        for name, callback in self.checks.items():\n            try:\n                result = callback()\n                if inspect.isawaitable(result):\n                    result = await asyncio.wait_for(result, 120)\n                if not isinstance(result, (list, tuple)) or not all(isinstance(x, str) for x in result):\n                    raise ValueError('Completion check must return a sequence of reasons')\n                reasons.extend(f'{name}: {item}' for item in result)\n            except Exception as error:\n                reasons.append(f'{name}: check failed ({type(error).__name__})')\n        return tuple(reasons)",
+          "line": 74,
+          "end": 87,
+          "code": "    async def _completion_reasons(self) -> tuple[str, ...]:\n        import inspect\n        reasons = list(await self.completion_requirements())\n        for name, callback in self.checks.items():\n            try:\n                result = callback()\n                if inspect.isawaitable(result):\n                    result = await asyncio.wait_for(result, 120)\n                if not isinstance(result, (list, tuple)) or not all(isinstance(x, str) for x in result):\n                    raise ValueError('Completion check must return a sequence of reasons')\n                reasons.extend(f'{name}: {item}' for item in result)\n            except Exception as error:\n                reasons.append(f'{name}: check failed ({type(error).__name__})')\n        return tuple(reasons)",
           "note": "看内建完成检查如何与附加回调组合。"
         },
         {
@@ -3547,8 +3547,8 @@
         {
           "path": "tests/test_customization.py",
           "symbol": "test_independent_business_check_and_layered_expiration",
-          "line": 25,
-          "end": 25,
+          "line": 59,
+          "end": 59,
           "code": "",
           "note": "自测通过但业务失败会被发现，结果按绑定范围过期。"
         }
@@ -3639,8 +3639,8 @@
         {
           "path": "tests/test_customization.py",
           "symbol": "test_delivery_does_not_enable_or_trust_old_environment",
-          "line": 53,
-          "end": 53,
+          "line": 83,
+          "end": 83,
           "code": "",
           "note": "导入后插件保持未启用，旧环境通过结论不直接沿用。"
         }
@@ -3732,8 +3732,8 @@
           "path": "python/src/forge_core/sessions/trajectory.py",
           "symbol": "journal_to_openai",
           "note": "观察成功、失败、取消和未完成尝试的导出。",
-          "line": 248,
-          "end": 264,
+          "line": 323,
+          "end": 339,
           "code": "def journal_to_openai(path: Path, *, secrets=()) -> list[dict]:\n    \"\"\"OpenAI messages JSONL rows, one per attempt, including partial failures.\n\n    Messages contain the observed input and response. Diagnostics, partial tool\n    arguments and full execution results remain in metadata, never invented as\n    valid assistant tool calls. This is an export, not a replay or training gate.\n    \"\"\"\n    from hashlib import sha256\n    from forge_core.models.providers.chat_stream import chat_messages\n    from forge_core.observability.options import redact\n    events = journal_events(path)\n    completeness = journal_completeness(events, truncated_tail=not path.read_bytes().endswith(b'\\n'))\n    snapshots, requests, finishes, text, reasoning, partial, results, states = {}, [], {}, {}, {}, {}, {}, {}\n    turns, terminals = {}, {}\n    jobs = {}\n    for event in events:\n        kind, payload, turn = event['type'], event['payload'], event.get('turn_id')"
         }
       ],
@@ -3979,13 +3979,13 @@
                 "path": "forge/api.py",
                 "symbol": "HarnessSession.open",
                 "definition_line": 231,
-                "line": 231,
-                "end": 235,
+                "line": 241,
+                "end": 245,
                 "code": "    async def open(cls, options: SessionOptions, *, approval_handler=None, model_client_factory=None,\n                   trajectory_recorder: TrajectoryRecorder | None = None, **resume):\n        conversation, journal, _, backend = await open_runtime(options,\n            approval_handler=approval_handler, model_client_factory=model_client_factory, **resume)\n        return cls(conversation, journal, backend, trajectory_recorder)",
                 "note": "这五行是阅读起点：等待 open_runtime 返回现成组件，再包装为一个会话对象。它没有自己复制模型循环。",
                 "highlights": [
-                  233,
-                  235
+                  243,
+                  245
                 ]
               }
             },
@@ -3996,15 +3996,15 @@
                 "path": "forge/api.py",
                 "symbol": "SessionOptions.__post_init__",
                 "definition_line": 54,
-                "line": 54,
-                "end": 72,
+                "line": 56,
+                "end": 74,
                 "code": "    def __post_init__(self):\n        if self.caller_deadline is not None:\n            import math\n            if isinstance(self.caller_deadline, bool) or not math.isfinite(self.caller_deadline):\n                raise ValueError('caller_deadline must be a finite monotonic timestamp')\n        if self.sandbox is None:\n            scoped = self.write_roots is not None or self.agent.sandbox_provider not in (None, 'file-policy')\n            object.__setattr__(self, 'sandbox', 'workspace-write' if scoped else 'full-access')\n        if self.sandbox == 'danger-full-access':\n            object.__setattr__(self, 'sandbox', 'full-access')\n        if self.sandbox not in ('read-only', 'workspace-write', 'full-access'):\n            raise ValueError('Sandbox must be read-only, workspace-write or full-access')\n        if self.approval is None:\n            object.__setattr__(self, 'approval', 'never' if self.sandbox == 'full-access' else 'ask')\n        if self.approval not in ('ask', 'never', 'plan', 'supervised', 'auto'):\n            raise ValueError('Approval must be ask or never (legacy: plan, supervised, auto)')\n        if self.agent.base == 'coding' and self.root is None:\n            raise ValueError('The coding agent requires a workspace')\n        if self.agent.base == 'coding' and self.sandbox != 'full-access' and self.agent.sandbox_provider is None:",
                 "note": "注意 full-access、workspace-write 和 approval 的条件。Agent 的能力选择与执行权限是两个字段。",
                 "highlights": [
-                  59,
-                  60,
                   61,
-                  67
+                  62,
+                  63,
+                  69
                 ]
               }
             }
@@ -4085,14 +4085,14 @@
                 "path": "python/src/forge_core/runtime/agent_loop.py",
                 "symbol": "Conversation.stream",
                 "definition_line": 131,
-                "line": 131,
-                "end": 151,
-                "code": "    async def stream(self, prompt: UserInput, *, input_id=None) -> AsyncIterator[ConversationEvent]:\n        '''Compatibility entry point delegated to the turn runner.'''\n        prompt = normalize_input(prompt)\n        if self._running or self._close_task is not None:\n            raise RuntimeError('Conversation is closed or already running a turn')\n        if input_id is not None and not any(item['id'] == input_id and item['content'] == prompt\n                                           for item in self.inbox.pending):\n            raise ValueError('Queued input is missing or differs from the submitted content')\n        if isinstance(prompt, list) and any(block['type'] == 'image' for block in prompt):\n            if not self._accepts_images():\n                raise ValueError('Configured model adapter does not support image input')\n        from forge_core.runtime.runner import TurnRunner\n        runner = TurnRunner(self)\n        from forge_core.observability.events import current\n        inherited=current()\n        recorder=(self.recorder_type(self.session_journal,scope=getattr(self.session_journal,'observation_scope',None),\n                  scope_sink=getattr(self.session_journal,'observation_scope_sink',None)) if self.session_journal else inherited)\n        # Admission may await a host lease. Reserve the session before yielding control.\n        runner.state.goal = input_text(prompt)\n        runner.ctx.messages[:] = self.messages\n        self._running = True",
+                "line": 150,
+                "end": 170,
+                "code": "    async def stream(self, prompt: UserInput, *, input_id=None) -> AsyncIterator[ConversationEvent]:\n        '''Compatibility entry point delegated to the turn runner.'''\n        prompt = normalize_input(prompt)\n        if self._running or self._close_task is not None or getattr(self, '_switching', False):\n            raise RuntimeError('Conversation is closed or already running a turn')\n        if input_id is not None and not any(item['id'] == input_id and item['content'] == prompt\n                                           for item in self.inbox.pending):\n            raise ValueError('Queued input is missing or differs from the submitted content')\n        if isinstance(prompt, list) and any(block['type'] == 'image' for block in prompt):\n            if not self._accepts_images():\n                raise ValueError('Configured model adapter does not support image input')\n        from forge_core.runtime.runner import TurnRunner\n        runner = TurnRunner(self)\n        from forge_core.observability.events import current\n        inherited=current()\n        recorder=(self.recorder_type(self.session_journal,scope=getattr(self.session_journal,'observation_scope',None),\n                  scope_sink=getattr(self.session_journal,'observation_scope_sink',None)) if self.session_journal else inherited)\n        # Admission may await a host lease. Reserve the session before yielding control.\n        runner.state.goal = input_text(prompt)\n        runner.ctx.messages[:] = self.messages\n        self._running = True",
                 "note": "入口检查位于真正运行之前。TurnRunner(self) 说明它复用现有会话资源，而不是另开一套客户端。",
                 "highlights": [
-                  134,
-                  143,
-                  151
+                  153,
+                  162,
+                  170
                 ]
               }
             },
@@ -4379,8 +4379,8 @@
                 "symbol": "TurnRunner._append_results",
                 "definition_line": 591,
                 "line": 591,
-                "end": 597,
-                "code": "    def _append_results(self, results) -> None:\n        message = build_tool_result_message(results)\n        self.conversation.context.persist_tool_result_message(message)\n        self.messages.append(message)\n        if self.journal is not None:\n            self.journal.record_tool_result_message(message, self.conversation.active_task)\n        self._commit_messages()",
+                "end": 598,
+                "code": "    def _append_results(self, results) -> None:\n        project = getattr(self.policy, 'project_streams', None)\n        message = build_tool_result_message(results, project_streams=project)\n        self.conversation.context.persist_tool_result_message(message)\n        self.messages.append(message)\n        if self.journal is not None:\n            self.journal.record_tool_result_message(message, self.conversation.active_task)\n        self._commit_messages()",
                 "note": "build_tool_result_message 保留调用配对，persist_tool_result_message 先保存，messages.append 再交给下一次请求。",
                 "highlights": [
                   592,
@@ -4430,14 +4430,14 @@
                 "path": "python/src/forge_core/runtime/runner.py",
                 "symbol": "TurnRunner._finish",
                 "definition_line": 614,
-                "line": 629,
-                "end": 641,
+                "line": 630,
+                "end": 642,
                 "code": "        event = TurnCompleted(TurnResult(\n            text=text, status=status, stop_reason=reason,\n            usage=self.state.usage, last_request_usage=self.state.last_request_usage,\n            model_calls=self.state.model_calls, tool_calls=tuple(self.calls),\n            changed_paths=self.policy.changed_paths,\n            verification=evidence[-1] if evidence else None, verification_history=evidence,\n            completion_reasons=reasons, statistics=self.state.statistics(),\n            completion_report=report,\n        ))\n        # Persist the fully populated result before a CLI/channel sees it.\n        c.record_session_event(event)\n        self.finished = True\n        return event",
                 "note": "TurnResult 聚合文本、用量、调用与证据；record_session_event 位于 return 之前，保证返回的终态有对应记录。",
                 "highlights": [
-                  629,
-                  639,
-                  641
+                  630,
+                  640,
+                  642
                 ]
               }
             },
@@ -4938,7 +4938,7 @@
       "sandbox"
     ]
   ],
-  "coreRevision": "16268e29eb9a0f3c6019a3f8b6e576e776cc73b6",
+  "coreRevision": "5b4f64e3e0129e45c7c18b114b16ae071aadc126",
   "metaReview": "2026-11-13"
 }
   </script>
